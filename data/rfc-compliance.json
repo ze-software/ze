@@ -1,25 +1,81 @@
 {
   "gate": {
     "ok": false,
-    "error-count": 1,
+    "error-count": 11,
     "gated-must": 4948,
     "enrolled-rfcs": 214,
-    "test-tags": 11309,
-    "message": "rfc-requirements: 1 violation(s)",
+    "test-tags": 11312,
+    "message": "rfc-requirements: 11 violation(s)",
     "violations": [
-      "internal/component/vpp: `go vet` cannot type-check this package, and a package holding RFC requirement tags depends on it, so those tests cannot run either. go vet said: internal/component/vpp/lifecycle.go:1383:10: goto handleLoss jumps over declaration of wasWithdrawn at internal/component/vpp/lifecycle.go:1387:16 / internal/component/vpp/lifecycle.go:1383:10: goto handleLoss jumps over declaration of wasWithdrawn at internal/component/vpp/lifecycle.go:1387:16. Fix the package so `./le verify deps unit-cached` compiles it, then re-run `./le rfc check`"
+      "standards/rfc/short/rfc4301.md:566: RFC4301-5.1-5 is annotated {gap} but IS tested (internal/component/ike/engine/rfc4301_outbound_steps_linux_test.go:194, internal/component/ike/engine/rfc4301_outbound_steps_linux_test.go:243); the annotation is stale -- remove it",
+      "standards/rfc/short/rfc3948.md:216: RFC3948-3.1.2-1 has a SHIFTED audit verdict -- the tagged unit is byte-identical and only the file around it moved (internal/le/interoplab/ipsec/checkers.go::checkNATTTransportInnerChecksum, internal/le/interoplab/ipsec/checkers.go::checkNATTTunnelInnerChecksum), so nothing was re-judged. Re-stamp it mechanically: ./le rfc reseal stem rfc3948",
+      "standards/rfc/short/rfc3948.md:217: RFC3948-3.1.2-2 has a SHIFTED audit verdict -- the tagged unit is byte-identical and only the file around it moved (internal/le/interoplab/ipsec/checkers.go::checkNATTTransportInnerChecksum, internal/le/interoplab/ipsec/checkers.go::checkNATTTunnelInnerChecksum), so nothing was re-judged. Re-stamp it mechanically: ./le rfc reseal stem rfc3948",
+      "standards/rfc/short/rfc4301.md:507: RFC4301-5.2-1 has a STALE audit verdict -- what it judged changed: internal/component/ike/engine/apply.go::clearPolicyInterface (func-scoped). This is NOT a line shift and ./le rfc reseal will refuse it. Re-read rfc4301 with the ze-rfc-audit skill (ai/skills/ze-rfc-audit.md)",
+      "standards/rfc/short/rfc4301.md:563: RFC4301-5-1 has a STALE audit verdict -- what it judged changed: internal/component/ike/engine/apply.go::clearPolicyInterface (func-scoped). This is NOT a line shift and ./le rfc reseal will refuse it. Re-read rfc4301 with the ze-rfc-audit skill (ai/skills/ze-rfc-audit.md)",
+      "standards/rfc/short/rfc4301.md:568: RFC4301-5.1-7 has a STALE audit verdict -- what it judged changed: internal/component/ike/engine/child.go::installChildSA (func-scoped). This is NOT a line shift and ./le rfc reseal will refuse it. Re-read rfc4301 with the ze-rfc-audit skill (ai/skills/ze-rfc-audit.md)",
+      "standards/rfc/short/rfc4301.md:574: RFC4301-5.2-9 has a STALE audit verdict -- what it judged changed: internal/component/ike/engine/apply.go::clearPolicyInterface (func-scoped). This is NOT a line shift and ./le rfc reseal will refuse it. Re-read rfc4301 with the ze-rfc-audit skill (ai/skills/ze-rfc-audit.md)",
+      "standards/rfc/short/rfc4724.md:411: RFC4724-4.1-2 has a STALE audit verdict -- what it judged changed: internal/plugins/fib/vpp/routesource.go::routeSource.readLeftovers (func-scoped). This is NOT a line shift and ./le rfc reseal will refuse it. Re-read rfc4724 with the ze-rfc-audit skill (ai/skills/ze-rfc-audit.md)",
+      "standards/rfc/short/rfc4724.md:412: RFC4724-4.1-3 has a STALE audit verdict -- what it judged changed: internal/plugins/fib/vpp/routesource.go::routeSource.readLeftovers (func-scoped). This is NOT a line shift and ./le rfc reseal will refuse it. Re-read rfc4724 with the ze-rfc-audit skill (ai/skills/ze-rfc-audit.md)",
+      "standards/rfc/short/rfc4724.md:415: RFC4724-4.1-6 has a STALE audit verdict -- what it judged changed: internal/plugins/fib/vpp/routesource.go::routeSource.readLeftovers (func-scoped). This is NOT a line shift and ./le rfc reseal will refuse it. Re-read rfc4724 with the ze-rfc-audit skill (ai/skills/ze-rfc-audit.md)",
+      "standards/rfc/short/rfc7296.md:510: RFC7296-2.7-1 has a SHIFTED audit verdict -- the tagged unit is byte-identical and only the file around it moved (internal/le/interoplab/ipsec/checkers.go::checkESNBothOffered, internal/le/interoplab/ipsec/checkers.go::checkESNExtendedOnlyRefused), so nothing was re-judged. Re-stamp it mechanically: ./le rfc reseal stem rfc7296"
     ],
     "findings": [
       {
-        "message": "internal/component/vpp: `go vet` cannot type-check this package, and a package holding RFC requirement tags depends on it, so those tests cannot run either. go vet said: internal/component/vpp/lifecycle.go:1383:10: goto handleLoss jumps over declaration of wasWithdrawn at internal/component/vpp/lifecycle.go:1387:16 / internal/component/vpp/lifecycle.go:1383:10: goto handleLoss jumps over declaration of wasWithdrawn at internal/component/vpp/lifecycle.go:1387:16. Fix the package so `./le verify deps unit-cached` compiles it, then re-run `./le rfc check`",
+        "message": "standards/rfc/short/rfc4301.md:566: RFC4301-5.1-5 is annotated {gap} but IS tested (internal/component/ike/engine/rfc4301_outbound_steps_linux_test.go:194, internal/component/ike/engine/rfc4301_outbound_steps_linux_test.go:243); the annotation is stale -- remove it",
+        "where": "standards/rfc/short/rfc4301.md:566",
+        "rid": "RFC4301-5.1-5",
+        "level": "MUST",
+        "section": "5.1",
+        "text": "If there is a match, then process the packet as specified by the matching cache entry, i.e., BYPASS, DISCARD, or PROTECT using AH or ESP. (§5.1)",
+        "issue": "is annotated {gap} and IS tested, so the annotation is stale",
         "check": "test-evidence"
+      },
+      {
+        "message": "standards/rfc/short/rfc3948.md:216: RFC3948-3.1.2-1 has a SHIFTED audit verdict -- the tagged unit is byte-identical and only the file around it moved (internal/le/interoplab/ipsec/checkers.go::checkNATTTransportInnerChecksum, internal/le/interoplab/ipsec/checkers.go::checkNATTTunnelInnerChecksum), so nothing was re-judged. Re-stamp it mechanically: ./le rfc reseal stem rfc3948",
+        "check": "audits"
+      },
+      {
+        "message": "standards/rfc/short/rfc3948.md:217: RFC3948-3.1.2-2 has a SHIFTED audit verdict -- the tagged unit is byte-identical and only the file around it moved (internal/le/interoplab/ipsec/checkers.go::checkNATTTransportInnerChecksum, internal/le/interoplab/ipsec/checkers.go::checkNATTTunnelInnerChecksum), so nothing was re-judged. Re-stamp it mechanically: ./le rfc reseal stem rfc3948",
+        "check": "audits"
+      },
+      {
+        "message": "standards/rfc/short/rfc4301.md:507: RFC4301-5.2-1 has a STALE audit verdict -- what it judged changed: internal/component/ike/engine/apply.go::clearPolicyInterface (func-scoped). This is NOT a line shift and ./le rfc reseal will refuse it. Re-read rfc4301 with the ze-rfc-audit skill (ai/skills/ze-rfc-audit.md)",
+        "check": "audits"
+      },
+      {
+        "message": "standards/rfc/short/rfc4301.md:563: RFC4301-5-1 has a STALE audit verdict -- what it judged changed: internal/component/ike/engine/apply.go::clearPolicyInterface (func-scoped). This is NOT a line shift and ./le rfc reseal will refuse it. Re-read rfc4301 with the ze-rfc-audit skill (ai/skills/ze-rfc-audit.md)",
+        "check": "audits"
+      },
+      {
+        "message": "standards/rfc/short/rfc4301.md:568: RFC4301-5.1-7 has a STALE audit verdict -- what it judged changed: internal/component/ike/engine/child.go::installChildSA (func-scoped). This is NOT a line shift and ./le rfc reseal will refuse it. Re-read rfc4301 with the ze-rfc-audit skill (ai/skills/ze-rfc-audit.md)",
+        "check": "audits"
+      },
+      {
+        "message": "standards/rfc/short/rfc4301.md:574: RFC4301-5.2-9 has a STALE audit verdict -- what it judged changed: internal/component/ike/engine/apply.go::clearPolicyInterface (func-scoped). This is NOT a line shift and ./le rfc reseal will refuse it. Re-read rfc4301 with the ze-rfc-audit skill (ai/skills/ze-rfc-audit.md)",
+        "check": "audits"
+      },
+      {
+        "message": "standards/rfc/short/rfc4724.md:411: RFC4724-4.1-2 has a STALE audit verdict -- what it judged changed: internal/plugins/fib/vpp/routesource.go::routeSource.readLeftovers (func-scoped). This is NOT a line shift and ./le rfc reseal will refuse it. Re-read rfc4724 with the ze-rfc-audit skill (ai/skills/ze-rfc-audit.md)",
+        "check": "audits"
+      },
+      {
+        "message": "standards/rfc/short/rfc4724.md:412: RFC4724-4.1-3 has a STALE audit verdict -- what it judged changed: internal/plugins/fib/vpp/routesource.go::routeSource.readLeftovers (func-scoped). This is NOT a line shift and ./le rfc reseal will refuse it. Re-read rfc4724 with the ze-rfc-audit skill (ai/skills/ze-rfc-audit.md)",
+        "check": "audits"
+      },
+      {
+        "message": "standards/rfc/short/rfc4724.md:415: RFC4724-4.1-6 has a STALE audit verdict -- what it judged changed: internal/plugins/fib/vpp/routesource.go::routeSource.readLeftovers (func-scoped). This is NOT a line shift and ./le rfc reseal will refuse it. Re-read rfc4724 with the ze-rfc-audit skill (ai/skills/ze-rfc-audit.md)",
+        "check": "audits"
+      },
+      {
+        "message": "standards/rfc/short/rfc7296.md:510: RFC7296-2.7-1 has a SHIFTED audit verdict -- the tagged unit is byte-identical and only the file around it moved (internal/le/interoplab/ipsec/checkers.go::checkESNBothOffered, internal/le/interoplab/ipsec/checkers.go::checkESNExtendedOnlyRefused), so nothing was re-judged. Re-stamp it mechanically: ./le rfc reseal stem rfc7296",
+        "check": "audits"
       }
     ]
   },
   "satisfaction": [
     {
       "key": "both_polarities",
-      "count": 2599
+      "count": 2598
     },
     {
       "key": "single_polarity",
@@ -27,7 +83,7 @@
     },
     {
       "key": "gap",
-      "count": 1308
+      "count": 1309
     },
     {
       "key": "partial-scope",
@@ -63,7 +119,7 @@
     }
   ],
   "gaps": {
-    "requirements": 1308,
+    "requirements": 1309,
     "rfcs": 114,
     "top-rfcs": [
       {
@@ -118,9 +174,9 @@
   },
   "audit": {
     "verdicts": 2429,
-    "fresh": 2429,
-    "shifted": 0,
-    "stale": 0,
+    "fresh": 2419,
+    "shifted": 3,
+    "stale": 7,
     "missing": 2519
   },
   "verify": {

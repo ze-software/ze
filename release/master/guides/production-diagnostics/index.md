@@ -1434,16 +1434,15 @@ interval at once, with no restart. The first check runs one full interval after
 Ze starts or after the interval changes, so a router that is still installing its
 routes is not reported.
 
-**On a router that forwards with VPP, `fib-vpp` drift checks pause packet forwarding while VPP lists its
-routes:** about 4.5 seconds for 1,000,000 routes, and less for a smaller table, which is long enough
-for aggressive BFD timers to treat as a peer failure. Because a router must keep forwarding traffic
-uninterrupted, `fib-vpp` is declared manual-only: the background sweep, `show doctor`, `show system
-diagnostics`, `ze://diagnostics`, `request support archive`, and bare `show system drift` skip `fib-vpp`
-and report it as `unavailable` without touching VPP. Non-disruptive Linux kernel checks (`fib-kernel`,
-`firewall`, `interface`, `ipsec`) continue running normally in all automatic and general sweeps. Run
-`show system drift | limit subsystem fib-vpp` when you explicitly want to inspect VPP route drift during
-a maintenance window.
-<!-- source: internal/plugins/fib/vpp/drift.go -- driftManualReason, checkDriftWhile, compareWithVPP -->
+**On a router that forwards with VPP:** on Ze's patched VPP (`0114-fib-mp-safe-route-dumps`),
+`fib-vpp` drift checks and `show doctor` (`fib-vpp-linux-routes`) run their FIB dumps MP-safe without
+taking the worker barrier, so dedicated worker threads keep forwarding traffic uninterrupted. Two
+caveats remain: on a multi-worker VPP, a full 1,000,000-route dump still keeps the control-plane main
+thread busy for ~4.5 seconds (delaying concurrent route installs or VRF teardown commits during the
+dump); and on a single-threaded VPP (`workers 0`), the main thread also forwards packets. Set
+`drift-interval 0` on a single-threaded VPP with a full table to turn off periodic sweeps, and check on
+demand with `show system drift | limit subsystem fib-vpp`.
+<!-- source: internal/plugins/fib/vpp/drift.go -- checkDriftWhile, compareWithVPP -->
 <!-- source: internal/component/plugin/server/drift.go -- collectPluginDriftWithin, manualDriftReport -->
 <!-- source: internal/component/cmd/show/diagnostics.go -- diagnosticsDoctor -->
 <!-- source: internal/component/mcp/resources.go -- readDiagnosticsResource -->
@@ -1482,12 +1481,14 @@ Predicates that require live kernel packet state (such as `tcp-flags`, `icmp-typ
 
 Ze keeps a 16-entry circular ring of offending wire frames (up to 4 KiB per frame, stored as hex) captured on cold error and panic paths. It records BGP RFC 7606 malformed UPDATEs, BGP header and length errors, and raw wire frames attached to recovered `taskguard` panics.
 
+When a malformed NLRI forces a BGP session reset, the captured `packets` entry also includes the optional `family` (such as `l2vpn/evpn`) and `route-hex` (hexadecimal octets of the offending route) fields alongside `peer`, `action` (`session-reset`), `reason`, and the full UPDATE `hex`.
+
 ```
 show system bad-packets
 show system bad-packets | first 10
 show system bad-packets | limit protocol bgp
 ```
-<!-- source: internal/core/badpacket/badpacket.go -- Record, Snapshot, MaxRecords, MaxPayloadBytes -->
+<!-- source: internal/core/badpacket/badpacket.go -- PacketRecord, Record, RecordWithRouteInInstance, Snapshot, MaxRecords, MaxPayloadBytes -->
 <!-- source: internal/component/cmd/show/bad_packets.go -- handleShowSystemBadPackets -->
 <!-- source: internal/core/taskguard/guard.go -- Guard.record -->
 

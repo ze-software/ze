@@ -70,7 +70,7 @@ RFC 7296 wire codec for the base exchange payloads (SA, KE, Nonce, ID, AUTH, CER
 
 Web page at `/show/vpn/ipsec/` with SA table. While a `vpn` block is configured, health reports down when the IKE engine does not run, and degraded for a peer that is not established, for drift or for an unknown dataplane observation. Prometheus retains the belief gauges `ze_ipsec_sa_count`, `ze_ipsec_tunnel_up`, and `ze_ipsec_tunnel_degraded`. Kernel gauges `ze_ipsec_dataplane_sa_count{if_id}` and `ze_ipsec_dataplane_drift{peer}` remove their series when observation fails.
 
-Show commands reach the shared pipe layer; `ze help command '|' json` publishes each command's operators. Address operators require declared address fields. `ze_ipsec_virtual_ip_leases{pool}` counts the virtual IP addresses live IKE SAs hold in each `remote-access pool`, and `ze doctor` warns under `ipsec-virtual-ip-pool` when one family of a pool is at least 90% held, and under `ipsec-unauthenticated-input` for a peer whose handshake in progress dropped messages that failed their integrity check, and under `ipsec-peer-malformed-message` for a peer whose live IKE SA received authenticated messages that do not parse.
+Show commands reach the shared pipe layer; `ze help command '|' json` publishes each command's operators. Address operators require declared address fields. `ze_ipsec_virtual_ip_leases{pool}` counts the virtual IP addresses live IKE SAs hold in each `remote-access pool`, and `ze doctor` warns under `ipsec-virtual-ip-pool` when one family of a pool is at least 90% held, under `ipsec-unauthenticated-input` for a peer whose handshake in progress dropped messages that failed their integrity check, under `ipsec-peer-malformed-message` for a peer whose live IKE SA received authenticated messages that do not parse, under `doctor-ipsec-tunnel-unnamed` for a policy-based peer without a `traffic-selector` (including VPP's WAN-half drop warning) or with a selector whose remote prefix covers its local prefix without a `bypass`, and under `doctor-ipsec-tunnel-same-prefix` (alongside the runtime `Warn` log) while a Linux policy-based Child SA is up with the same prefix on both sides.
 
 **Scope gaps:**
 
@@ -897,7 +897,7 @@ Ze contacts no registry that the configuration does not name: `update resolve ri
 
 ### BGP Protocol
 
-*Partial · Experimental · protocol · 39 tests · 15 interop*
+*Partial · Experimental · protocol · 40 tests · 16 interop*
 
 `bgp-rib` carries ordinary BGP transit between peers, and needs no `bus` block for
 it. A peer whose `bus` block narrows the messages must keep those that `bgp-rib`
@@ -1353,7 +1353,7 @@ The bound is load-bearing rather than cosmetic, because `ApplyAll` holds one pro
 
 ### Interfaces
 
-*Complete · Experimental · daemon · 26 tests · 8 interop*
+*Complete · Experimental · daemon · 27 tests · 8 interop*
 
 The PPPoE client answers access-network LCP renegotiation on the existing session.
 Standalone tests cover repeated authentication, IPCP and complete result
@@ -1430,7 +1430,10 @@ kernel path: `bond_integration_linux_test.go` plus
 (`backend vpp`, `ze_vpp`) is implemented with `vpp.plugins.lacp`,
 `doctor-vpp-lacp`, LCP pairing on bonds, member role guards, and `OnDrain`
 withdrawal on managed VPP stops. `TestVPPBondLACPDeployment` proves an `802.3ad`
-bond against real VPP v26.06.
+bond against real VPP v26.06, and `TestVPPLinkFollowsTheCableDeployment` proves
+against real VPP v26.06 that an `active-backup` bond and its VLAN keep
+`admin up` while losing operational `up` (`interface/down`) when all bond members
+go down, and recover (`interface/up`) when a member returns.
 
 The VPP backend (`interface backend vpp`, `ze_vpp`) also implements named `network { instance }` tables (`ip_table_add_del` for IPv4 and IPv6, `sw_interface_set_table`, address-preserving live rebind, teardown ordering, and boot/reconnect reconciliation via `ip_table_dump` + `sw_interface_get_table`), table-scoped FIB readbacks (`default`/`254` mapped to `fib vpp table-id`, named instances to `1000..1999`), tunnel and WireGuard underlay table separation onto `fib vpp table-id` with `wireguard fwmark` refused as kernel-only (`ze:backend "kernel"`), conditional LCP Linux VRF mirroring and TAP enslavement when `vpp.lcp.enabled`, empty `vpp.lcp.netns`, and `fib kernel` hold, `BridgeSetSTP` skip on `BridgeSTPUnreported` (`stp true` refused), bridge domains with a BVI loopback, and untagged and per-VLAN `pipe` `cross-connect` pairs (`pipe_create`/`pipe_delete`/`pipe_dump`), which can join a `bridge` or, unbridged and with `vpp.lcp.enabled`, carry BGP and host listeners. Ze refuses QoS maps on their `vlan-id` units and a `bridge` that holds both ends of one pair.
 

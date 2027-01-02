@@ -33,7 +33,7 @@ SID. Ze does not allocate egress Service SIDs or install endpoint behaviors.
 | Validation | Malformed SRv6 Service TLVs trigger treat-as-withdraw (RFC 9252 Section 3.4) |
 | Propagation | Label-Index Reserved and Flags are cleared on every transmission on IPv4/IPv6 labeled unicast, including relay; on every other family the Label-Index TLV is unrecognized and leaves octet-equal. Originator SRGB and unknown TLVs remain byte-identical. A next-hop change removes only the SRv6 Service TLVs (types 5 and 6), with the whole attribute leaving if no TLV remains; the SR domain boundary strips it whole |
 | Linux FIB | SEG6 lwtunnel encap via netlink |
-| VPP FIB | Single-Service-SID encapsulation policy, deterministic local BSID allocated from a configured `segment-routing srv6 locator` prefix (fail-closed when unset, ambiguous, or exhausted), and per-prefix/table steering; shared policies are removed after their last reference |
+| VPP FIB | Single-Service-SID encapsulation policy, deterministic local BSID allocated from a configured `routing segment srv6 locator` prefix (fail-closed when unset, ambiguous, or exhausted), and per-prefix/table steering; shared policies are removed after their last reference |
 
 ## Configuration
 
@@ -83,18 +83,20 @@ it does not reach a peer in this one.
 
 No additional configuration is needed for IBGP sessions or Linux FIB
 programming. A resolvable best-path Service SID selects ingress encapsulation.
-VPP requires `interface backend vpp` and a local SRv6 locator prefix under top-level
-`segment-routing { srv6 { locator <name> { prefix <ipv6-prefix>; } } }`, plus
+VPP requires `interface backend vpp` and a local SRv6 locator prefix under
+`routing { segment { srv6 { locator <name> { prefix <ipv6-prefix>; } } } }`, plus
 an IPv6 underlay route, encapsulation source, and the relevant tables:
 
 ```ze
 vpp { enabled true; }
 interface { backend vpp; }
 
-segment-routing {
-    srv6 {
-        locator local {
-            prefix 2001:db8:96::/64;
+routing {
+    segment {
+        srv6 {
+            locator local {
+                prefix 2001:db8:96::/64;
+            }
         }
     }
 }
@@ -483,7 +485,7 @@ prefix, the missing option, and `ze doctor`.
 Routes with an SRv6 SID use VPP's SR policies. Ze creates one encapsulation
 policy for each service SID, under a deterministic local binding SID (BSID)
 allocated sequentially from the active configured
-`segment-routing srv6 locator` prefix starting at host offset `1` (reserving
+`routing segment srv6 locator` prefix starting at host offset `1` (reserving
 host offset `0` and skipping the remote Service SID, owned policies, and live
 VPP policies). It then steers each prefix to that BSID. The BSID is never the
 service SID, and Ze never falls back to a random address when no locator is

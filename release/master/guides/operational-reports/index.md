@@ -275,10 +275,25 @@ Inspect the peer's address families and codecs. Removing that source peer from
 the configuration releases its mappings.
 
 A `doctor-bgp-forward-write-refused` event identifies a forwarding worker
-that could not arm its socket deadline or admit a pending write. Inspect the
-named destination and its worker log. A subsequent batch can succeed on the
-same connection. A failed socket write that retires the stream leaves a
-`doctor-bgp-peer-congested` finding for that connection.
+that could not arm its socket deadline or admit a pending write. Its subject names
+the destination peer. Inspect the named destination and its worker log. A
+subsequent batch can succeed on the same connection. A failed socket write that
+retires the stream leaves a `doctor-bgp-peer-congested` finding for that
+connection.
+
+A `doctor-bgp-forward-suppressed` event identifies an item-scoped non-transport
+write refusal that did not drop the destination session. Its subject is
+`source -> destination`, and Ze emits it at most once per second per pair with
+the accumulated `not delivered` route count and affected address family while
+withdrawing only the failed source's routes so sibling peers stay unaffected.
+
+Selected-route dissemination refusals from `bgp-rib` emit a rate-limited (1/s)
+Warn log naming the destination `peer`, `source`, `family`, `refusal` code, and
+offending `route-hex`, settle the key so End-of-RIB finishes without stalling,
+and retire any previously sent version.
+<!-- source: internal/component/bgp/reactor/doctor_refusals.go -- recordForwardWorkerRefusal, reportSelectedRefusal -->
+<!-- source: internal/component/bgp/reactor/forward_path_origin_diagnostic.go -- reportForwardSuppressedPair, reportForwardWriteRefusal -->
+<!-- source: internal/component/bgp/plugins/rib/rib_selected_dispatch.go -- warnSelectedRefusalLocked -->
 
 
 ## Related tasks

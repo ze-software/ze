@@ -1258,14 +1258,14 @@ option <code>--system-diagnostics-drift-interval</code> overrides both. A commit
 interval at once, with no restart. The first check runs one full interval after
 Ze starts or after the interval changes, so a router that is still installing its
 routes is not reported.</p>
-<p><strong>On a router that forwards with VPP, <code>fib-vpp</code> drift checks pause packet forwarding while VPP lists its
-routes:</strong> about 4.5 seconds for 1,000,000 routes, and less for a smaller table, which is long enough
-for aggressive BFD timers to treat as a peer failure. Because a router must keep forwarding traffic
-uninterrupted, <code>fib-vpp</code> is declared manual-only: the background sweep, <code>show doctor</code>, <code>show system diagnostics</code>, <code>ze://diagnostics</code>, <code>request support archive</code>, and bare <code>show system drift</code> skip <code>fib-vpp</code>
-and report it as <code>unavailable</code> without touching VPP. Non-disruptive Linux kernel checks (<code>fib-kernel</code>,
-<code>firewall</code>, <code>interface</code>, <code>ipsec</code>) continue running normally in all automatic and general sweeps. Run
-<code>show system drift | limit subsystem fib-vpp</code> when you explicitly want to inspect VPP route drift during
-a maintenance window.</p>
+<p><strong>On a router that forwards with VPP:</strong> on Ze's patched VPP (<code>0114-fib-mp-safe-route-dumps</code>),
+<code>fib-vpp</code> drift checks and <code>show doctor</code> (<code>fib-vpp-linux-routes</code>) run their FIB dumps MP-safe without
+taking the worker barrier, so dedicated worker threads keep forwarding traffic uninterrupted. Two
+caveats remain: on a multi-worker VPP, a full 1,000,000-route dump still keeps the control-plane main
+thread busy for ~4.5 seconds (delaying concurrent route installs or VRF teardown commits during the
+dump); and on a single-threaded VPP (<code>workers 0</code>), the main thread also forwards packets. Set
+<code>drift-interval 0</code> on a single-threaded VPP with a full table to turn off periodic sweeps, and check on
+demand with <code>show system drift | limit subsystem fib-vpp</code>.</p>
 <table>
 <thead>
 <tr>
@@ -1304,6 +1304,7 @@ show firewall trace table &lt;name&gt; chain input protocol udp source-port 5300
 <p>Predicates that require live kernel packet state (such as <code>tcp-flags</code>, <code>icmp-type</code>, or <code>ipsec-transform</code>) are not guessed. They are marked <code>unevaluated: true</code> on the step and <code>incomplete: true</code> on the result.</p>
 <h2 id="bad-packet-reproducers">Bad-Packet Reproducers</h2>
 <p>Ze keeps a 16-entry circular ring of offending wire frames (up to 4 KiB per frame, stored as hex) captured on cold error and panic paths. It records BGP RFC 7606 malformed UPDATEs, BGP header and length errors, and raw wire frames attached to recovered <code>taskguard</code> panics.</p>
+<p>When a malformed NLRI forces a BGP session reset, the captured <code>packets</code> entry also includes the optional <code>family</code> (such as <code>l2vpn/evpn</code>) and <code>route-hex</code> (hexadecimal octets of the offending route) fields alongside <code>peer</code>, <code>action</code> (<code>session-reset</code>), <code>reason</code>, and the full UPDATE <code>hex</code>.</p>
 <pre><code>show system bad-packets
 show system bad-packets | first 10
 show system bad-packets | limit protocol bgp
@@ -1529,7 +1530,7 @@ show host | platform | json
                     <span class="footer-copyright">© 2025-2027 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 2 January 2027 11:52 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 2 January 2027 15:45 UTC</span>
                 </div>
             </div>
         </footer>

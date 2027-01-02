@@ -116,7 +116,7 @@
 <ol>
 <li><a href="#dummy-fib-backend-fib-dummy">Dummy FIB Backend (fib dummy)</a></li>
 </ol></li>
-<li><a href="#segment-routing-segment-routing">Segment Routing (segment-routing)</a></li>
+<li><a href="#segment-routing-routing-segment">Segment Routing (routing segment)</a></li>
 <li><a href="#static-routes">Static Routes</a></li>
 <li><a href="#mpls">MPLS</a>
 <ol>
@@ -3578,13 +3578,14 @@ added <code>fib-kernel</code> automatically) and commit.</li>
 <p>Inspect held routes with <code>show fib dummy</code> (every row carries <code>programmed</code> set to
 <code>no</code>) and cumulative totals with <code>show fib dummy | counters</code> (<code>forwarding</code> is
 always <code>none</code>).</p>
-<h2 id="segment-routing-segment-routing">Segment Routing (<code>segment-routing</code>)</h2>
-<p>Configure local SRv6 locator prefixes under the top-level <code>segment-routing</code>
-container:</p>
-<pre><code class="language-ze">segment-routing {
-    srv6 {
-        locator local {
-            prefix 2001:db8:96::/64;
+<h2 id="segment-routing-routing-segment">Segment Routing (<code>routing segment</code>)</h2>
+<p>Configure local SRv6 locator prefixes under <code>routing { segment { ... } }</code>:</p>
+<pre><code class="language-ze">routing {
+    segment {
+        srv6 {
+            locator local {
+                prefix 2001:db8:96::/64;
+            }
         }
     }
 }
@@ -3601,10 +3602,12 @@ locator is defined:</p>
 <pre><code class="language-ze">interface {
     backend vpp;
 }
-segment-routing {
-    srv6 {
-        locator local {
-            prefix 2001:db8:96::/64;
+routing {
+    segment {
+        srv6 {
+            locator local {
+                prefix 2001:db8:96::/64;
+            }
         }
     }
 }
@@ -3616,7 +3619,7 @@ fib {
     }
 }
 </code></pre>
-<p>Configuring <code>segment-routing { srv6 { locator ... } }</code> alone does not load
+<p>Configuring <code>routing { segment { srv6 { locator ... } } }</code> alone does not load
 <code>fib-vpp</code> on kernel-dataplane routers.</p>
 <h2 id="static-routes">Static Routes</h2>
 <p>Routes can be configured directly per peer:</p>
@@ -8638,7 +8641,7 @@ switching the live sessions.</p>
                     <span class="footer-copyright">© 2025-2027 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 2 January 2027 09:00 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 2 January 2027 15:45 UTC</span>
                 </div>
             </div>
         </footer>

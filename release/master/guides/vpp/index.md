@@ -627,6 +627,15 @@ order:
 The routes of the main table do not wait: `fib-vpp` sends them as soon as VPP
 answers.
 
+On VPP, an interface is `up` when it is turned on (`ADMIN_UP`) and has link
+(`LINK_UP`), and `down` otherwise. VLAN sub-interfaces follow their parent's
+link state and share its transition events (`interface/down` and
+`interface/up`). During a brief VPP restart Ze keeps its prior interface state
+silent for routing protocols while links come back; after repeated crashes
+(`vpp/withdrawn`), Ze withdraws every interface down and announces `up` again
+only after the recovery stability wait (`vpp/recovered`), never from an event
+received while withdrawn.
+
 With `firewall backend vpp`, the recreated VPP links stay admin down (and
 waiting tunnels carry the `ze-hold/deny` deny-all ACL) until the firewall
 applies again and binds their ACLs, so VPP does not forward unfiltered traffic
@@ -638,8 +647,9 @@ the unanswered try and the waiting links, and routing protocols are not told so
 their routes stay in place during recovery. When the finding stays because VPP
 never answers the firewall again, [restart VPP](#restarting-vpp-by-hand). If VPP refuses the rules (or
 refuses to raise a filtered link), Ze stops retrying on a timer, publishes
-`interface/down` for those links, and `ze show doctor` names the part that is
-missing and the fix:
+`interface/down` once for each waiting link that was never announced up (leaving
+an already-up link untouched if VPP still holds link up), and `ze show doctor`
+names the part that is missing and the fix:
 
 If you commit a `firewall` or `traffic control` change while VPP is not
 connected, the commit succeeds immediately without waiting: Ze records the
@@ -1273,7 +1283,7 @@ fib {
 | `fib.vpp.table-id` | uint32 | `0` | The VPP table that holds the routes of the main (`default`) instance. `0` is the default VRF. `1000` to `1999` are refused, because Ze keeps these numbers for named [network instances](../network-instances/index.md), which create and bind VPP IPv4/IPv6 FIB tables `1000..1999` via `ip_table_add_del` and `sw_interface_set_table`. A new `fib.vpp.table-id` takes effect when VPP next connects or Ze restarts. |
 | `fib.vpp.batch-size` | uint16 (`1..65535`) | `256` | Maximum number of coalesced route changes dispatched to VPP per writer lock hold. Rapid updates to the same prefix and table collapse within `batch-interval-ms`, and chunks of up to `batch-size` routes release the lock between chunks so `show fib vpp`, doctor checks, and synchronous MPLS label entries do not starve. Setting `1` dispatches each change immediately with no cross-emission accumulation. Changes apply live on commit without restarting VPP. |
 | `fib.vpp.batch-interval-ms` | uint16 (`1..60000` ms) | `10` | Maximum time in milliseconds to coalesce incoming route changes before dispatching a partial batch. The timer starts when the queue becomes non-empty and never resets on later arrivals. Ignored when `batch-size` is `1` and the queue is empty. Changes apply live on commit without restarting VPP. |
-| `fib.vpp.srv6.locator` | leafref (`/segment-routing/srv6/locator/name`) | unset | Optional selector naming which configured `segment-routing srv6 locator` prefix supplies local VPP binding SIDs. Optional when one locator is configured (auto-selected); required when multiple locators are configured. Changes apply live on commit without restarting VPP. <!-- source: internal/plugins/fib/vpp/yang/ze-fib-vpp-conf.yang -- augments /fib:fib --> <!-- source: internal/plugins/fib/vpp/batcher.go -- routeBatcher, coalesceChange --> <!-- source: internal/plugins/fib/vpp/srv6.go -- resolveActiveLocator --> |
+| `fib.vpp.srv6.locator` | leafref (`/routing/segment/srv6/locator/name`) | unset | Optional selector naming which configured `routing segment srv6 locator` prefix supplies local VPP binding SIDs. Optional when one locator is configured (auto-selected); required when multiple locators are configured. Changes apply live on commit without restarting VPP. <!-- source: internal/plugins/fib/vpp/yang/ze-fib-vpp-conf.yang -- augments /fib:fib --> <!-- source: internal/plugins/fib/vpp/batcher.go -- routeBatcher, coalesceChange --> <!-- source: internal/plugins/fib/vpp/srv6.go -- resolveActiveLocator --> |
 
 There is no `enabled` setting: the block being present is the switch, as for the
 other route writers. With `interface { backend vpp; }`, Ze also loads `fib-vpp`
@@ -1446,7 +1456,7 @@ same endpoints. `vppctl show interface` lists it. When a commit is refused for i
 
 The received egress Service SID is the policy's segment. Ze allocates a
 deterministic local binding SID (BSID) sequentially inside the active
-configured `segment-routing srv6 locator` prefix starting at host offset `1`
+configured `routing segment srv6 locator` prefix starting at host offset `1`
 (reserving host offset `0` and skipping the remote Service SID, owned policies,
 and live VPP policies), and shares the policy across prefixes using that SID.
 Replacement installs new steering before releasing the old policy; withdrawal
@@ -1455,18 +1465,20 @@ Service SIDs or install remote endpoint behaviors.
 
 Configure at least one local SRv6 locator prefix (canonical IPv6 `/16`..`/126`,
 disjoint and outside `::/96`, `::ffff:0:0/96`, `fe80::/10`, and `ff00::/8`).
-`fib-vpp` reads `segment-routing/srv6` via `ConfigReads`, so writing
-`segment-routing` on a Linux kernel router does not auto-load `fib-vpp`. The
+`fib-vpp` reads `routing/segment/srv6` via `ConfigReads`, so writing
+`routing segment` on a Linux kernel router does not auto-load `fib-vpp`. The
 `fib vpp` block needs `interface backend vpp`:
 
 ```ze
 vpp { enabled true; }
 interface { backend vpp; }
 
-segment-routing {
-  srv6 {
-    locator local {
-      prefix 2001:db8:96::/64;
+routing {
+  segment {
+    srv6 {
+      locator local {
+        prefix 2001:db8:96::/64;
+      }
     }
   }
 }
@@ -1488,11 +1500,11 @@ selects that sole locator automatically. When zero locators are configured,
 when multiple locators exist without `fib vpp srv6 locator`, or when the active
 locator prefix has no free binding SIDs, `fib-vpp` fails closed before writing
 durable state or calling VPP and reports the exact
-`set segment-routing srv6 locator ...` or `set fib vpp srv6 locator ...` fix in
+`set routing segment srv6 locator ...` or `set fib vpp srv6 locator ...` fix in
 `ze show doctor` under `doctor-fib-vpp-srv6-refused`. Withdrawals and
 SRv6-to-IP replacements still succeed without an active locator.
 
-Changes to `segment-routing srv6 locator` and `fib vpp srv6 locator` apply live
+Changes to `routing segment srv6 locator` and `fib vpp srv6 locator` apply live
 without restarting VPP or blocking commits. Existing confirmed policies from a
 former locator remain owned and keep forwarding (including across restarts),
 `ze show doctor` warns under `doctor-fib-vpp-srv6-former-locator` naming each
@@ -1741,13 +1753,14 @@ Three places expose VPP state through ze:
    a route typed by hand in Linux, because VPP does not say whether it holds Ze's route
    too.
 
-   VPP stops forwarding while it lists its routes: about 4.5 seconds for 1,000,000
-   routes, and less for a smaller table. Because a router must keep forwarding
-   packets uninterrupted, `fib-vpp` is declared manual-only: the background sweep of
-   `system diagnostics drift-interval`, `show doctor`, `show system diagnostics`,
-   `request support archive`, and bare `show system drift` skip `fib-vpp` without
-   contacting VPP and report it as `unavailable`. Only an explicit
-   `show system drift | limit subsystem fib-vpp` runs the dump.
+   On Ze's patched VPP (`0114`), read-only FIB dumps are MP-safe and take no worker
+   barrier, so worker threads keep forwarding traffic uninterrupted both during
+   periodic `fib-vpp` sweeps and during `show doctor` (`fib-vpp-linux-routes`). At
+   1,000,000 routes the dump still occupies VPP's main control-plane thread for
+   about 4.5 seconds (and on single-threaded `workers 0` deployments the main thread
+   handles forwarding too). On a single-threaded VPP with a large table,
+   `set system diagnostics drift-interval 0` stops the background runs. See
+   [Background checks](../production-diagnostics/index.md#background-checks).
 
    A commit of `fib vpp` does not wait for a check that runs. A commit that removes a
    network instance with routes needs an answer from VPP, which gives none while it lists

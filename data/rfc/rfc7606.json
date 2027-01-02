@@ -35,9 +35,9 @@
     }
   },
   "proven-by-kind": {
-    "functional": 5,
+    "functional": 7,
     "interop": 2,
-    "unit": 45
+    "unit": 43
   },
   "unmet": []
 }

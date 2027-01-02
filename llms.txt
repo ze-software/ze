@@ -14,8 +14,8 @@ This file collects information for AI tools in one place. It describes the produ
 - Dataplane: Linux netlink sockets, nftables, eBPF, AF_PACKET, psample, optional VPP integrations, and namespace-aware testing.
 - Release state: pre-release, main-branch builds, no tagged stable release yet.
 - License and repos: AGPLv3. Canonical repository: https://github.com/ze-software/ze. Discord: https://discord.gg/T8s7CjPDne.
-- Current generated counts: 89 shipped or experimental feature cards, 566 CLI commands, 38 config sections, 99 plugin registrations, 71 direct Go dependencies, 50 update reports.
-- Test evidence counts: 70,600+ unit tests, 140+ fuzz targets, 4,500+ end-to-end transcript steps, 510+ interop scenarios across 8 lab suites; the main recorded set has 15 test images, and other suites use additional images.
+- Current generated counts: 89 shipped or experimental feature cards, 566 CLI commands, 37 config sections, 99 plugin registrations, 71 direct Go dependencies, 50 update reports.
+- Test evidence counts: 70,700+ unit tests, 140+ fuzz targets, 4,500+ end-to-end transcript steps, 510+ interop scenarios across 8 lab suites; the main recorded set has 15 test images, and other suites use additional images.
 - Plans for the release and later improvements (a plan does not mean a feature is ready): [roadmap](https://ze-software.net/project/roadmap/index.md), [snapshot JSON](https://ze-software.net/data/release-roadmap.json).
 - Generated date: 2027-01-02.
 
@@ -23,7 +23,7 @@ This file collects information for AI tools in one place. It describes the produ
 
 Ze tests behavior at several levels because bugs appear at different boundaries.
 
-- Local Go tests: package behavior, parser rules, encoders, state transitions, validation paths, and error shapes. Current scale: 70,600+ unit tests.
+- Local Go tests: package behavior, parser rules, encoders, state transitions, validation paths, and error shapes. Current scale: 70,700+ unit tests.
 - Race, coverage, and fuzz: fuzz targets are normal Go tests with generated input. Current scale: 140+ fuzz targets.
 - gomu mutation checks: mutate production Go code and rerun tests to find weak assertions. gomu is advisory, not the default CI gate.
 - Functional `.ci` transcripts: drive processes, CLI commands, files, HTTP, syslog, peers, daemons, exits, and BGP wire expectations. BGP failures are decoded structurally, not shown as raw hex only.
@@ -173,9 +173,8 @@ Top-level YANG-derived config roots. Child names are direct children only, enoug
 - `pppoe`: PPPoE access concentrator settings (RFC 2516). This block with any content in it enables the subsystem. Use 'enabled false' to disable it explicitly. Use 'enabled true' as a filler when no other settings are needed. Children: ac-name, allow-no-auth, auth-method, authentication-allow, cookie-timeout, enabled, interface, lcp, max-sessions, max-sessions-per-mac, padi-rate-limit, service-name, shaper.
 - `redistribute`: Route redistribution between protocols. Each destination protocol has its own container that holds the import rules. To add a destination protocol, add a key here. Children: destination.
 - `rib`: System RIB configuration. The system RIB takes the best route each protocol offers and selects one system best for each prefix. The FIB plugins program that winner into the kernel through the netlink... Children: distance, fib-withhold, filter.
-- `routing`: Named routing tables and standalone routing rules. Named kernel routing tables and standalone fwmark policy routing rules. Define named tables under routing { table { ... } } and standalone kernel ip rules under routing { rule {... Children: rule, table.
+- `routing`: Routing tables, routing rules, and Segment Routing settings. Shared routing configuration: named kernel routing tables (routing { table { ... } }), standalone fwmark policy routing rules (routing { rule { ... } }), and augmented routing... Children: rule, segment, table.
 - `rsvp-te`: RSVP-TE traffic engineering configuration RSVP-TE traffic engineering configuration. Signaling is IPv4 only. Without a router-id the engine stays idle, and no tunnel and no bypass signals. RSVP-TE does not consume a... Children: bypass, interface, refresh-multiplier, refresh-period, reservation-policy, router-id, tunnel.
-- `segment-routing`: Segment Routing configuration. Top-level Segment Routing settings shared across forwarding backends and routing protocols. Children: srv6.
 - `service`: Network services hosted by Ze. The settings of the network services that Ze hosts. Each service module adds its own configuration here. Children: as112, dhcp-server, dns-resolver, geodns, image-server, tftp-server.
 - `static`: Static route configuration. Ze programs each route into the kernel through netlink, or into the VPP dataplane, and marks it with the static protocol number. A route the backend cannot program is skipped and... Children: filter, table.
 - `storage`: Storage device management The container holds the smart block alone. Ze reads it at config load and at each reload, and starts or stops the health manager to match. Children: smart.
@@ -1468,7 +1467,7 @@ Every link points to the page Markdown mirror first. The web URL is the human-re
 ### Live system
 - [Reference index](https://ze-software.net/release/master/reference/index.md): Commands, configuration, plugins, standards, and feature status (web: https://ze-software.net/release/master/reference/)
 - [CLI reference](https://ze-software.net/release/master/reference/cli/index.md): 566 commands, generated from Ze's live binary (web: https://ze-software.net/release/master/reference/cli/)
-- [Configuration reference](https://ze-software.net/release/master/reference/configuration/index.md): 38 sections, generated from Ze's YANG schemas (web: https://ze-software.net/release/master/reference/configuration/)
+- [Configuration reference](https://ze-software.net/release/master/reference/configuration/index.md): 37 sections, generated from Ze's YANG schemas (web: https://ze-software.net/release/master/reference/configuration/)
 - [Plugin catalog](https://ze-software.net/release/master/reference/plugins/index.md): Find runtime plugins by purpose, config, or dependency (web: https://ze-software.net/release/master/reference/plugins/)
 ### Standards and lookup
 - [Feature status](https://ze-software.net/release/master/reference/feature-status/index.md): Scope, limitations and test evidence for each feature (web: https://ze-software.net/release/master/reference/feature-status/)

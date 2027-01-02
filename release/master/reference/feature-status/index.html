@@ -233,7 +233,7 @@
 <p><code>show vpn ipsec</code> (with <code>| status</code>, <code>| summary</code> and <code>| limit peer &lt;name&gt;</code>), <code>clear vpn ipsec sa all</code>, <code>clear vpn ipsec sa peer &lt;name&gt;</code> (the bare form is refused), <code>monitor vpn ipsec</code> (live SA event stream). When no IKEv2 engine runs, <code>show vpn ipsec</code> and <code>clear vpn ipsec sa</code> refuse with <code>ipsec engine not running</code> and <code>fix: show vpn ipsec | status</code>. That refusal registers via <code>command.RegisterFailures</code>. <code>show vpn ipsec | status</code> and <code>show vpn ipsec | summary</code> report <code>engine-running: false</code> with zero counts.</p>
 <p><code>show vpn ipsec dataplane sa/policy/drift</code> reads the state that the Linux kernel or VPP holds and compares expected Child SAs with the SAD. The noop backend reports unsupported enumeration. SA displays carry kernel byte and packet counters, with null for unavailable measurements, and <code>show vpn ipsec</code> lists a peer's leased inner address under <code>virtual-ip</code>. <code>show vpn ipsec</code> reports negotiated ESN under <code>child-sa.esn</code>. <code>show vpn ipsec dataplane sa</code> reports the installed dataplane ESN state in its <code>esn</code> column and JSON key.</p>
 <p>Web page at <code>/show/vpn/ipsec/</code> with SA table. While a <code>vpn</code> block is configured, health reports down when the IKE engine does not run, and degraded for a peer that is not established, for drift or for an unknown dataplane observation. Prometheus retains the belief gauges <code>ze_ipsec_sa_count</code>, <code>ze_ipsec_tunnel_up</code>, and <code>ze_ipsec_tunnel_degraded</code>. Kernel gauges <code>ze_ipsec_dataplane_sa_count{if_id}</code> and <code>ze_ipsec_dataplane_drift{peer}</code> remove their series when observation fails.</p>
-<p>Show commands reach the shared pipe layer; <code>ze help command '|' json</code> publishes each command's operators. Address operators require declared address fields. <code>ze_ipsec_virtual_ip_leases{pool}</code> counts the virtual IP addresses live IKE SAs hold in each <code>remote-access pool</code>, and <code>ze doctor</code> warns under <code>ipsec-virtual-ip-pool</code> when one family of a pool is at least 90% held, and under <code>ipsec-unauthenticated-input</code> for a peer whose handshake in progress dropped messages that failed their integrity check, and under <code>ipsec-peer-malformed-message</code> for a peer whose live IKE SA received authenticated messages that do not parse.</p>
+<p>Show commands reach the shared pipe layer; <code>ze help command '|' json</code> publishes each command's operators. Address operators require declared address fields. <code>ze_ipsec_virtual_ip_leases{pool}</code> counts the virtual IP addresses live IKE SAs hold in each <code>remote-access pool</code>, and <code>ze doctor</code> warns under <code>ipsec-virtual-ip-pool</code> when one family of a pool is at least 90% held, under <code>ipsec-unauthenticated-input</code> for a peer whose handshake in progress dropped messages that failed their integrity check, under <code>ipsec-peer-malformed-message</code> for a peer whose live IKE SA received authenticated messages that do not parse, under <code>doctor-ipsec-tunnel-unnamed</code> for a policy-based peer without a <code>traffic-selector</code> (including VPP's WAN-half drop warning) or with a selector whose remote prefix covers its local prefix without a <code>bypass</code>, and under <code>doctor-ipsec-tunnel-same-prefix</code> (alongside the runtime <code>Warn</code> log) while a Linux policy-based Child SA is up with the same prefix on both sides.</p>
 </div>
 <div class="fs-gaps">
 <p class="fs-gaps-title"><a href="#term-partial">Scope gaps</a></p>
@@ -2114,8 +2114,8 @@ publication. Loose files retain direct offline restoration.</p>
 <a class="fs-badge fs-badge-partial" href="#term-partial" title="What Partial means">Partial</a>
 <a class="fs-badge fs-badge-experimental" href="#term-experimental" title="What Experimental means">Experimental</a>
 <span class="fs-pill fs-pill-kind">protocol</span>
-<span class="fs-pill">39 tests</span>
-<span class="fs-pill">15 interop</span>
+<span class="fs-pill">40 tests</span>
+<span class="fs-pill">16 interop</span>
 <span class="fs-pill">7 RFCs</span>
 </div>
 </div>
@@ -2213,7 +2213,7 @@ suppressed for anyone.</p>
 <div class="fs-refs">
 <div class="fs-ref-row"><span class="fs-refs-label">Documentation</span><div class="fs-ref-links"><a href="../../features/bgp-protocol/">features/bgp-protocol</a></div></div>
 <div class="fs-ref-row"><span class="fs-refs-label">RFC compliance</span><div class="fs-ref-links"><a class="fs-rfc-link" href="../../quality/rfc-compliance/rfc4271/">RFC 4271</a><a class="fs-rfc-link" href="../../quality/rfc-compliance/rfc4760/">RFC 4760</a><a class="fs-rfc-link" href="../../quality/rfc-compliance/rfc6793/">RFC 6793</a><a class="fs-rfc-link" href="../../quality/rfc-compliance/rfc4724/">RFC 4724</a><a class="fs-rfc-link" href="../../quality/rfc-compliance/rfc7606/">RFC 7606</a><a class="fs-rfc-link" href="../../quality/rfc-compliance/rfc8654/">RFC 8654</a><a class="fs-rfc-link" href="../../quality/rfc-compliance/rfc8212/">RFC 8212</a></div></div>
-<div class="fs-ref-row"><span class="fs-refs-label">Evidence</span><span class="fs-evidence-text">39 real-path tests · 15 interop scenarios</span></div>
+<div class="fs-ref-row"><span class="fs-refs-label">Evidence</span><span class="fs-evidence-text">40 real-path tests · 16 interop scenarios</span></div>
 </div>
 </div>
 </details>
@@ -3058,7 +3058,7 @@ If you replace a running <code>fib kernel</code> writer whose <code>flush-on-sto
 <a class="fs-badge fs-badge-complete" href="#term-complete" title="What Complete means">Complete</a>
 <a class="fs-badge fs-badge-experimental" href="#term-experimental" title="What Experimental means">Experimental</a>
 <span class="fs-pill fs-pill-kind">daemon</span>
-<span class="fs-pill">26 tests</span>
+<span class="fs-pill">27 tests</span>
 <span class="fs-pill">8 interop</span>
 </div>
 </div>
@@ -3135,13 +3135,16 @@ kernel path: <code>bond_integration_linux_test.go</code> plus
 (<code>backend vpp</code>, <code>ze_vpp</code>) is implemented with <code>vpp.plugins.lacp</code>,
 <code>doctor-vpp-lacp</code>, LCP pairing on bonds, member role guards, and <code>OnDrain</code>
 withdrawal on managed VPP stops. <code>TestVPPBondLACPDeployment</code> proves an <code>802.3ad</code>
-bond against real VPP v26.06.</p>
+bond against real VPP v26.06, and <code>TestVPPLinkFollowsTheCableDeployment</code> proves
+against real VPP v26.06 that an <code>active-backup</code> bond and its VLAN keep
+<code>admin up</code> while losing operational <code>up</code> (<code>interface/down</code>) when all bond members
+go down, and recover (<code>interface/up</code>) when a member returns.</p>
 <p>The VPP backend (<code>interface backend vpp</code>, <code>ze_vpp</code>) also implements named <code>network { instance }</code> tables (<code>ip_table_add_del</code> for IPv4 and IPv6, <code>sw_interface_set_table</code>, address-preserving live rebind, teardown ordering, and boot/reconnect reconciliation via <code>ip_table_dump</code> + <code>sw_interface_get_table</code>), table-scoped FIB readbacks (<code>default</code>/<code>254</code> mapped to <code>fib vpp table-id</code>, named instances to <code>1000..1999</code>), tunnel and WireGuard underlay table separation onto <code>fib vpp table-id</code> with <code>wireguard fwmark</code> refused as kernel-only (<code>ze:backend "kernel"</code>), conditional LCP Linux VRF mirroring and TAP enslavement when <code>vpp.lcp.enabled</code>, empty <code>vpp.lcp.netns</code>, and <code>fib kernel</code> hold, <code>BridgeSetSTP</code> skip on <code>BridgeSTPUnreported</code> (<code>stp true</code> refused), bridge domains with a BVI loopback, and untagged and per-VLAN <code>pipe</code> <code>cross-connect</code> pairs (<code>pipe_create</code>/<code>pipe_delete</code>/<code>pipe_dump</code>), which can join a <code>bridge</code> or, unbridged and with <code>vpp.lcp.enabled</code>, carry BGP and host listeners. Ze refuses QoS maps on their <code>vlan-id</code> units and a <code>bridge</code> that holds both ends of one pair.</p>
 <p>Linux interface management via netlink: ethernet, dummy, veth, bridge, loopback, VLAN (with 802.1p ingress/egress QoS maps translating PCP to internal priority and back, and named class-of-service profiles via the cos plugin with interface-level inheritance and per-unit override/opt-out; dynamic per-subscriber CoS via RADIUS Filter-Id "cos:&lt;name&gt;" or vendor-specific attributes (Cisco-AVPair, Juniper ERX, Nokia, Huawei) applied on session-up with mid-session CoA changes and session-down revert; MikroTik Mikrotik-Rate-Limit VSA for shaper rate extraction), 9 tunnel kinds (GRE, GRETAP, IP6GRE, IP6GRETAP, IPIP, SIT, IP6TNL, IPIP6, VXLAN with a 24-bit VNI over UDP 4789 per RFC 7348), each carrying an outer-header TTL of 64 when the config names none, so an encapsulated packet survives a multi-hop underlay; <code>ttl 0</code> still asks the kernel to inherit the inner packet's TTL, and the default reaches kernel-backed tunnels only, because the VPP tunnel calls carry no TTL field, so a commit that names a <code>ttl</code> on a vpp-backed tunnel is refused by path rather than accepted and dropped, and WireGuard (declarative peers with <code>$9$</code>-encoded keys); DHCP (config-driven, routes, DNS, NTP discovery), NTP client (clock sync, RTC, time persistence, max-step safety cap), monitoring, migration, mirroring, per-interface offload and steering (GRO, GSO, SG, TSO, LRO, hw-tc-offload via kernel ethtool ioctl; RPS, RFS via sysfs; boolean three-state: true/false/absent), per-family reverse path filtering (<code>rpf-check strict|loose|disable</code> in ipv4/ipv6 containers, IPv4 through the <code>rp_filter</code> sysctl, plus uRPF on VPP; IPv6 through an nftables fib lookup, refused on VPP), per-interface rate tracking (1s sampler with <code>show interface rate</code>, <code>monitor interface rate</code>, web rate columns), Prometheus metrics for the traffic and the link of every configured interface, which stay and say <code>missing</code> while its card is not there. Local privileged integration covers first-apply non-adoption, reload deletion scoped to previously managed links, and rollback of created kernel links after partial apply failure; target-runner evidence is still required before production deployment claims. Every kernel route the interface layer installs (DHCP, RA, PPPoE, PPP) carries <code>rtm_protocol</code> 253, the <code>ze-iface</code> producer id, and a delete matches on that protocol, so one producer's expiry cannot remove an operator static route. A default route learned on a unit takes metric 254 by default (<code>route-priority</code>, range 0..4294966271), on an interface unit and on a <code>pppoe-client</code>. The NTP client is compile-out-able with <code>ze_ntp</code> (the <code>show system</code> NTP block reads it through the nil-safe registry seam) and the class-of-service profiles with <code>ze_cos</code>; the dynamic per-subscriber CoS handler additionally requires <code>ze_l2tp</code> (a BNG feature: no sessions, no dynamic CoS).</p>
 </div>
 <div class="fs-refs">
 <div class="fs-ref-row"><span class="fs-refs-label">Documentation</span><div class="fs-ref-links"><a href="../../features/interfaces/">features/interfaces</a><a href="../../guides/pppoe/">guide/pppoe</a></div></div>
-<div class="fs-ref-row"><span class="fs-refs-label">Evidence</span><span class="fs-evidence-text">26 real-path tests · 8 interop scenarios</span></div>
+<div class="fs-ref-row"><span class="fs-refs-label">Evidence</span><span class="fs-evidence-text">27 real-path tests · 8 interop scenarios</span></div>
 </div>
 </div>
 </details>
@@ -4851,7 +4854,7 @@ part, and adds them up over that window.</p>
                     <span class="footer-copyright">© 2025-2027 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 27 December 2026 10:42 UTC · Updated 2 January 2027 09:55 UTC</span>
+                    <span class="footer-published">Published 27 December 2026 10:42 UTC · Updated 2 January 2027 15:45 UTC</span>
                 </div>
             </div>
         </footer>

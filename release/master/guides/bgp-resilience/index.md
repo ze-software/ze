@@ -128,6 +128,27 @@ ADD-PATH advertises more than one path for a prefix. Multipath installs equal-co
 
 Verify send and receive modes, path identifiers, best-path state, and installed ECMP next hops separately. See [ADD-PATH](../add-path/index.md) and the [BGP protocol page](../../features/bgp-protocol/index.md) for current support.
 
+## Malformed-NLRI session isolation
+
+When one neighbor sends a syntactically invalid or unkeyable NLRI (for example,
+an EVPN route whose inner prefix length exceeds its family bounds), Ze resets
+only that neighbor's session with `NOTIFICATION 3/9` and isolates sibling peers
+and forward workers so healthy announcements and withdrawals keep flowing. The
+offending peer reconnects with exponential backoff (`5s` up to `60s`) in
+`Peer.run`.
+
+Inspect the trigger and remediate the sender before traffic flaps repeatedly:
+
+1. Check `show system bad-packets | json` (or Warn logs matching `RFC 7606
+   session-reset`) for `peer`, `family`, `reason`, and `route-hex`.
+2. Verify whether the sender is corrupting a single address family or route type.
+3. Disable the affected peer or address family (`shutdown` or removing the
+   family from `session family`) until the remote speaker is fixed.
+<!-- source: internal/component/bgp/reactor/peer_run.go -- Peer.run -->
+<!-- source: internal/component/bgp/reactor/session_validation.go -- rfc7606ResetNotificationWithRoute -->
+<!-- source: internal/component/bgp/reactor/session_validation_nlritype.go -- typedNLRIEdit -->
+<!-- source: internal/core/badpacket/badpacket.go -- RecordWithRouteInInstance -->
+
 ## Failure checklist
 
 During a maintenance test:

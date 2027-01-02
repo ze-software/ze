@@ -1536,7 +1536,7 @@ first attempt that fails after a minute, so an ordinary start raises nothing.
 lost address gives one warning in the log. The message names the interface and the
 address family, says since when, and gives the reason that Ze can see: the interface is
 turned off, its link is down, its network card is not there, its PPPoE session is down, or
-no server answers. On VPP a pulled cable reads as a server that does not answer. The fault
+no server answers. The fault
 ends when an address arrives, or when DHCP is removed from the interface. IPv4 and IPv6
 are separate faults. A server that only ever leases an IPv6 prefix raises none, but a
 prefix does not hide the loss of an address. The metric <code>ze_iface_dhcp_address_held</code> shows
@@ -3637,8 +3637,13 @@ an empty name map, <code>ze show doctor</code> reports <code>doctor-iface-vpp-na
 VPP is stopped or unreachable.</p>
 <p>The firewall, the traffic control and the static routes in named tables follow:
 each is applied again once this pass has ended, even when it failed, because the
-interfaces that exist still need their filters. <code>iface.FollowDataplaneRestored</code>
-is how they wait for it.</p>
+interfaces that exist still need their filters. The same followers also apply
+again after a commit undo (<code>switchBack</code>) or failed backend leave (<code>leaveBackend</code>)
+returns the interfaces to VPP, once that apply ends or once a deferred return
+owed apply finishes. <code>iface.FollowDataplaneRestored</code> is how they wait for it,
+and <code>RestoreFollower.InterfacesWaitForVPP</code> answers whether interfaces currently
+wait for VPP to receive a pending apply (false when nothing is owed, when only
+the undo of a refused commit is owed, or when VPP already refused the owed apply).</p>
 <p>Under <code>firewall backend vpp</code>, the VPP interface backend asks <code>vpp.LinkHold</code>
 before raising any interface: newly created or restarted VPP links stay admin
 down until the firewall binds its ACLs (with parents raised before their VLAN
@@ -3646,13 +3651,20 @@ sub-interfaces), and newly created IPIP, GRE, and WireGuard tunnels receive a
 waiting deny ACL before returning from creation so no packet crosses while the
 tunnel is down. Every interface creation and deletion invalidates any filtered
 mark on a reused <code>sw_if_index</code>, <code>DataplaneRestarted</code> reads the same-process
-verdict directly from <code>vpp.LinkHold</code>, and the interface monitor suppresses
-<code>interface/down</code> while Ze still has a try to come (emitting <code>interface/down</code>
-once on refusal and catching up <code>interface/up</code> for links raised while no monitor
-was listening). When the hold turns off, <code>ReleaseWaitingLinksWhenHoldOff</code> sweeps
+verdict directly from <code>vpp.LinkHold</code>, and the interface monitor checks VPP's live
+flags (<code>ADMIN_UP</code> and <code>LINK_UP</code>) through its look worker rather than reading
+<code>SwInterfaceEvent.Flags</code> as state: a new waiting link was never announced <code>up</code>, so
+it emits no <code>interface/down</code> while waiting or on an initial port without a cable,
+publishes <code>interface/down</code> once on refusal if never announced, emits
+<code>interface/up</code> once when the link is raised with carrier (including when a monitor
+starts for links raised while no monitor was listening), and leaves an up link
+whose firewall re-apply refuses still up while VPP keeps carrier. When the hold
+turns off, <code>ReleaseWaitingLinksWhenHoldOff</code> sweeps
 leftover deny ACLs and raises waiting links.</p>
+<!-- test: internal/component/iface/restored_test.go TestInterfacesSayWhetherTheyWaitForVPP, TestReturnToVPPTellsTheFollowers -->
 <!-- test: internal/plugins/iface/vpp/restored_test.go TestDataplaneRestartedWhenTheProcessIsUnknown, TestClosedBackendRefusesACall -->
 <!-- test: internal/plugins/iface/vpp/link_hold_test.go TestSetAdminUpWaitsForTheFilter, TestEveryCreateDropsTheMark, TestRaiseUsesTheConnectionOfTheMoment, TestUnansweredRaiseIsAMissingAnswer, TestMonitorIsSilentForAWaitingLink, TestLinkLeftDownIsPublishedDown, TestMonitorThatStartsReadsTheWaitingLinks -->
+<!-- test: internal/plugins/iface/vpp/monitor_look_test.go TestLookAnnouncesEachChangeOnce, TestWaitingLinkIsAnnouncedByItsHold, TestWaitingLinkThatWasUpIsAnnouncedDownOnce -->
 <p>An MTU on a NIC goes to its link first (<code>hw_interface_set_mtu</code>), which hands
 the frame size to the driver, so a NIC that takes no larger frame refuses it and
 the commit fails naming the interface, the asked MTU, the link MTU VPP reports
@@ -3801,7 +3813,7 @@ available through ordinary interface discovery without gaining this lease.</p>
                     <span class="footer-copyright">© 2025-2027 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 2 January 2027 09:04 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 2 January 2027 15:45 UTC</span>
                 </div>
             </div>
         </footer>

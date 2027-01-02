@@ -125419,7 +125419,7 @@
         "error"
       ]
     ],
-    "description": "Runs read-only dataplane drift checks comparing Ze's intended state against\nlive programmed state across non-disruptive registered subsystems. Subsystems\ndeclared manual-only because checking them disrupts packet forwarding (such as\nfib-vpp, which pauses VPP packet forwarding while dumping routes) are skipped\nby bare sweeps and automatic checks; pass '| limit subsystem <name>' to\ninspect one on demand.",
+    "description": "Runs read-only dataplane drift checks comparing Ze's intended state against\nlive programmed state across non-disruptive registered subsystems. Subsystems\ndeclared manual-only because checking them disrupts packet forwarding are\nskipped by bare sweeps and automatic checks; pass '| limit subsystem <name>' to\ninspect one on demand.",
     "grammar": [
       {
         "kind": "keyword",

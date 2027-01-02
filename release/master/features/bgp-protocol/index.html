@@ -924,6 +924,19 @@ undecoded TLV 237) keeps the route unverified and warns with
 <p>When the length fields do not agree with the section the NLRI boundaries are
 unknowable, so no decision is made rather than one being guessed, and RFC 7606
 Section 5.3 resets the session.</p>
+<p>After <code>RetainUpdate</code> removes any discarded types, <code>typedNLRIEdit</code> runs a
+zero-allocation keyability check via <code>nlrisplit.RegisteredReceiveKey</code> for all
+typed and labeled families (skipping plain IPv4/IPv6 unicast and multicast, which
+<code>ValidateUpdateRFC7606Peer</code> already checks). If any route lacks a valid family
+key—including an EVPN route with invalid inner MAC, IP, or prefix lengths, an
+over-long labeled/VPN prefix, or a VPLS NLRI whose body length is not 17
+octets—Ze immediately resets only that peer's session with <code>NOTIFICATION 3/9</code>,
+logs an <code>RFC 7606 session-reset</code> warning naming <code>peer</code>, <code>family</code>, <code>reason</code>, and
+<code>route-hex</code>, and captures both the UPDATE and offending route octets via
+<code>badpacket.RecordWithRouteInInstance</code>. Sibling peers, the RIB, and forwarding
+workers stay isolated and never receive the unkeyable route. Proven end-to-end by
+<code>test/plugin/bgp-malformed-key-isolates-peers.ci</code> and against GoBGP by
+<code>bgp-nlri-malformed-key-reset-gobgp</code>.</p>
 <h3 id="rfc-7911-path-identifier-regeneration">RFC 7911 Path Identifier regeneration</h3>
 <p>RFC 7911 Section 2 requires a speaker that re-advertises a route to generate its
 own Path Identifier, assigned so that (prefix, identifier) uniquely names a path
@@ -1103,7 +1116,7 @@ whether an enabled peer's capture directory is usable
                     <span class="footer-copyright">© 2025-2027 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 2 January 2027 09:00 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 2 January 2027 15:45 UTC</span>
                 </div>
             </div>
         </footer>

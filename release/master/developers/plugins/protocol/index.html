@@ -2564,10 +2564,14 @@ Both transports return one ordered final receipt per route. Outcome <code>1</cod
 records a physical announcement. Outcome <code>5</code> records an ordinary local
 origin whose identical output remains installed at the requested revision.
 Keep that route eligible for withdrawal and refresh. Outcomes <code>2</code> (suppressed)
-and <code>3</code> (absent) confirm retirement. Outcome <code>4</code> (stale revision) requires
+and <code>3</code> (absent) confirm retirement; outcome <code>3</code> may also carry <code>refusal</code> <code>4</code>
+when a route lacks a valid family key. Outcome <code>4</code> (stale revision) requires
 reconciliation. Outcome <code>7</code> (refused) says that Ze cannot send this route to this
 peer and has withdrawn the earlier version. Its <code>refusal</code> field gives the cause:
-<code>1</code> size, <code>2</code> next hop, <code>3</code> build. Do not send the route again until it changes.
+<code>1</code> size, <code>2</code> next hop, <code>3</code> build, <code>4</code> key. Do not send the route again until it
+changes. Outcome <code>8</code> (retry) reports a transient per-route refusal that did not
+end the session; keep that key pending and retry it later without holding up
+sibling keys.
 Success must follow final writer
 completion. Never wait for a sent-event callback to finish the RPC: a lifecycle
 callback may already hold that plugin delivery loop. An unsupported reactor
@@ -3153,7 +3157,7 @@ source provenance before Ze can advertise origin arbitration.</p>
                     <span class="footer-copyright">© 2025-2027 Thomas Mangin.</span>
                     <a href="../../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 2 January 2027 09:00 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 2 January 2027 15:45 UTC</span>
                 </div>
             </div>
         </footer>

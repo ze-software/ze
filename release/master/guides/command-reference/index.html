@@ -1799,7 +1799,7 @@ ze show system kernel              # running Linux kernel metadata, mitigations,
 </tr>
 <tr>
 <td><code>show system bad-packets</code></td>
-<td><code>packets</code> (newest-first, up to 16: <code>id</code>, <code>captured-at</code>, <code>protocol</code>, <code>peer</code>, <code>message-type</code>, <code>action</code>, <code>reason</code>, <code>length</code>, <code>truncated</code>, <code>hex</code>), <code>count</code>, <code>total-recorded</code>, <code>capacity</code>; accepts <code>| first &lt;1..16&gt;</code> and <code>| limit protocol &lt;name&gt;</code></td>
+<td><code>packets</code> (newest-first, up to 16: <code>id</code>, <code>captured-at</code>, <code>protocol</code>, optional <code>network-instance</code>, optional <code>family</code>, optional <code>route-hex</code>, <code>peer</code>, <code>message-type</code>, <code>action</code>, <code>reason</code>, <code>length</code>, <code>truncated</code>, <code>hex</code>), <code>count</code>, <code>total-recorded</code>, <code>capacity</code>; accepts <code>| first &lt;1..16&gt;</code> and <code>| limit protocol &lt;name&gt;</code></td>
 </tr>
 <tr>
 <td><code>show system kernel</code></td>
@@ -8947,7 +8947,7 @@ active after enabling debug or applying a profile.</p>
                     <span class="footer-copyright">© 2025-2027 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 2 January 2027 09:00 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 2 January 2027 15:45 UTC</span>
                 </div>
             </div>
         </footer>

@@ -1,6 +1,6 @@
 # Configuration Reference
 
-The complete Ze configuration as one tree: 38 top-level sections (27 provided by plugins, the rest core), generated live from the YANG schema with `ze yang tree`. This is about the structure of the configuration -- every section, searchable and inspectable. See [the Configuration guide](https://ze-software.net/release/master/features/bgp-configuration/) for a narrative walkthrough of BGP peer config specifically.
+The complete Ze configuration as one tree: 37 top-level sections (27 provided by plugins, the rest core), generated live from the YANG schema with `ze yang tree`. This is about the structure of the configuration -- every section, searchable and inspectable. See [the Configuration guide](https://ze-software.net/release/master/features/bgp-configuration/) for a narrative walkthrough of BGP peer config specifically.
 
 ## anomaly
 
@@ -3173,6 +3173,10 @@ Declares message bus endpoints, central participant filters, and the hub transpo
   - **deny-from** `address-member[]`: Source addresses, prefixes or @groups to deny
     Deny these hosts, prefixes or @groups. Write none alone to deny nobody. A more specific allow prefix wins. A tie denies access.
     - `none`: Match nobody. Use this value alone.
+  - **group <name>** `list`: Named managed device groups.
+    Named managed device groups assigning an optional configuration template. At most 1024 entries, enforced by the hub model check.
+    - **template** `leafref`: Template name assigned to this group.
+      Optional template assigned to members of this group. A group with no template gives its members no configuration.
   - **history** `container`: Managed device sample interval, retention, and storage budgets.
     Configures periodic device metric sampling and the bounded hub-side metric history store. The hub advertises the configured interval to managed clients on each successful config fetch. Setting interval to 0 disables sample collection while leaving configuration sync intact.
     - **device-budget-bytes** `uint64`: Maximum persisted history bytes per managed device.
@@ -3189,6 +3193,8 @@ Declares message bus endpoints, central participant filters, and the hub transpo
       Name of a pki certificate the managed-client listener on this block serves. An empty name serves a certificate this daemon's own certificate authority issues, and reissues as it ages. Export that authority root with 'show pki local-ca pem' and name it in each client's pki ca block, so a client validates the chain rather than one certificate.
     - **client <name>** `list`: Accepted remote managed clients
       Each entry names a managed client this hub accepts, and the token that client presents. One entry turns the block into a managed config listener. That listener answers a config fetch. It pushes a change notice when the client's stored config is written. The config it serves is the stored file 'client-<name>.conf', so the entry name is what routes a config to a client. Every server block that carries client entries serves one certificate, and a config that names two different ones is refused.
+      - **group** `leafref`: Device group assigned to this managed client.
+        Optional device group assigned to this managed client. Every server block that declares this client must assign the same group.
       - **label <key>** `list`: Labels assigned to the device
         Operator labels for this managed device. Give the device the same labels on every server block that declares it.
         - **value** `string`: Value of this label
@@ -3207,6 +3213,10 @@ Declares message bus endpoints, central participant filters, and the hub transpo
     Configures the centralized hub fleet task retention settings.
     - **max-finished** `uint32`: Maximum retained finished fleet tasks (1..384).
       Maximum number of finished fleet tasks retained in the hub store before oldest finished tasks are evicted on completion or configuration reload. Allowed range is 1..384.
+  - **template <name>** `list`: Named configuration templates for managed devices.
+    Named configuration templates rendered per managed device group. At most 256 entries, enforced by the hub model check so startup keeps the hub running on overflow.
+    - **source** `string`: Configuration template source text.
+      Configuration text with placeholders ({{.DeviceName}}, {{.Group}}, {{.Labels.<key>}}), 1 byte to 64 KiB. Secrets must be encoded ($9$ or bcrypt hash); clear secrets and display placeholders are refused.
 - **participant <path>** `list`: Central bus delivery and filtering rules for a participant path.
   Applies bus delivery and filtering rules centrally to any participant or bus subtree identified by its short-form path (for example '/bus/endpoint/collector'). Compiles with any bus block written directly on the participant into one filter; disagreeing content for the same field is refused at commit naming both lines, while identical content is accepted.
   - **receive** `container`: Inbound message bus delivery and filtering rules.
@@ -4057,7 +4067,7 @@ The FIB is where Ze sends the best routes the system RIB chose. Each container u
   - **srv6** `container`: SRv6 service-policy settings for VPP FIB.
     SRv6 service-policy settings for the VPP FIB writer, selecting which configured local SRv6 locator prefix supplies local binding SIDs when more than one locator is defined.
     - **locator** `leafref`: Local SRv6 locator name for VPP binding SID allocation.
-      Name of a locator under segment-routing srv6 locator used for local VPP binding SID allocation. Optional when only one locator is configured; required when multiple locators are configured.
+      Name of a locator under routing segment srv6 locator used for local VPP binding SID allocation. Optional when only one locator is configured; required when multiple locators are configured.
   - **table-id** `uint32`: VPP table of the main table's routes. 0 is the default VRF; 1000 to 1999 are refused.
     The value names the VPP table that holds the routes of the main table, and the default 0 is the default VRF. Ze keeps the routes of a network instance in the VPP table of the instance's number, so a value from 1000 to 1999, the range of instance tables, is refused. Ze gives the value to the IP backend and to the MPLS and SRv6 backends at the moment it builds them. A commit stores a new value and moves no route. The value takes effect when VPP next connects or Ze restarts. Until then `ze show doctor` reports the two tables under doctor-fib-vpp-table-id-pending. Deleting the vpp container sets the table back to 0 in the same way.
 
@@ -12415,9 +12425,9 @@ The system RIB takes the best route each protocol offers and selects one system 
 
 *Provided by `routing-table` ([ze-routing-table-cmd.yang](https://github.com/ze-software/ze/blob/main/internal/plugins/routingtable/yang/ze-routing-table-cmd.yang), [ze-routing-table-conf.yang](https://github.com/ze-software/ze/blob/main/internal/plugins/routingtable/yang/ze-routing-table-conf.yang))*
 
-Named routing tables and standalone routing rules.
+Routing tables, routing rules, and Segment Routing settings.
 
-Named kernel routing tables and standalone fwmark policy routing rules. Define named tables under routing { table <name> { ... } } and standalone kernel ip rules under routing { rule <name> { ... } }.
+Shared routing configuration: named kernel routing tables (routing { table <name> { ... } }), standalone fwmark policy routing rules (routing { rule <name> { ... } }), and augmented routing features such as Segment Routing (routing { segment { ... } }).
 
 - **rule <name>** `list`: Kernel fwmark policy routing rule targeting a named routing table.
   Standalone Linux kernel policy routing rule (ip rule) under routing { rule <name> { ... } } matching packets by fwmark (with optional bitmask and ingress interface) and directing lookup to a named routing table. Kernel data plane only; refused under interface backend vpp. Does not require firewall or policy route configuration.
@@ -12435,6 +12445,14 @@ Named kernel routing tables and standalone fwmark policy routing rules. Define n
     Place of this rule among the routing rules of the kernel, which reads the lowest number first. Use 1100 to 9999, or 20000 to 32765 but not 30000. The other numbers belong to Ze or to the kernel. The choice changes nothing for a policy route, because no packet matches both. A number above 30000 puts the rule after the IPsec rule. Ze refuses two rules of one address family with the same number.
   - **table** `string`: Target named routing table to look up when this rule matches.
     Name of the target routing { table <name> } entry whose kernel table ID this rule looks up on match. Must reference a configured routing table entry; deleting a referenced routing table is refused.
+- **segment** `container`: Segment Routing configuration.
+  Segment Routing settings shared across forwarding backends and routing protocols.
+  - **srv6** `container`: SRv6 settings and local locator prefixes.
+    Segment Routing over IPv6 (SRv6) settings, including local locator prefixes used to allocate local binding SIDs.
+    - **locator <name>** `list`: Named local SRv6 locator prefix.
+      Named local IPv6 prefixes from which Ze allocates local SRv6 binding SIDs. Each locator prefix must be a canonical masked IPv6 CIDR between /16 and /126, must not overlap ::/96, fe80::/10, or ff00::/8, and must not overlap any other configured locator prefix.
+      - **prefix** `prefix-ipv6`: Canonical IPv6 CIDR prefix (/16 to /126).
+        Canonical IPv6 CIDR prefix for this locator, from /16 to /126 with no host bits set. Host offset 0 is reserved as the prefix network address, and /127 or /128 prefixes are refused because make-before-break SID replacement requires at least two usable local binding SIDs.
 - **table <name>** `list`: Named routing table mapping a name to a kernel table ID.
   Ze builds one registry from these routing { table ... } entries, and named-table static routes live inside the augmented static block under each entry. One entry maps one name to one kernel table identifier. Ze refuses an entry named default, because default is built-in and maps to table 0 (kernel RT_TABLE_MAIN 254), and refuses an entry with no id. Two entries CAN carry the same identifier, because the registry keys on the name.
   - **description** `string`: Operator note for this routing table.
@@ -12580,19 +12598,6 @@ RSVP-TE traffic engineering configuration. Signaling is IPv4 only. Without a rou
     Setup priority, where 0 is the highest and 7 is the default. Ze signals the value in the SESSION_ATTRIBUTE and FAST_REROUTE objects, and it adds both objects only for a tunnel that declares fast-reroute. Ze preempts no LSP of its own, so the priority acts on the routers downstream.
   - **tunnel-id** `uint16`: Tunnel identifier
     Tunnel identifier, the part of the SESSION that separates this LSP from another to the same endpoint. Ze reserves 61440 to 65535 for the bypass LSPs it derives from a bypass name, and a commit that puts a tunnel in that range is rejected.
-
-## segment-routing
-
-Segment Routing configuration.
-
-Top-level Segment Routing settings shared across forwarding backends and routing protocols.
-
-- **srv6** `container`: SRv6 settings and local locator prefixes.
-  Segment Routing over IPv6 (SRv6) settings, including local locator prefixes used to allocate local binding SIDs.
-  - **locator <name>** `list`: Named local SRv6 locator prefix.
-    Named local IPv6 prefixes from which Ze allocates local SRv6 binding SIDs. Each locator prefix must be a canonical masked IPv6 CIDR between /16 and /126, must not overlap ::/96, fe80::/10, or ff00::/8, and must not overlap any other configured locator prefix.
-    - **prefix** `prefix-ipv6`: Canonical IPv6 CIDR prefix (/16 to /126).
-      Canonical IPv6 CIDR prefix for this locator, from /16 to /126 with no host bits set. Host offset 0 is reserved as the prefix network address, and /127 or /128 prefixes are refused because make-before-break SID replacement requires at least two usable local binding SIDs.
 
 ## service
 

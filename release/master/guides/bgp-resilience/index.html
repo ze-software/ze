@@ -57,6 +57,7 @@
 <li><a href="#rib-reconnect-replay">RIB reconnect replay</a></li>
 <li><a href="#route-reflection">Route reflection</a></li>
 <li><a href="#add-path-and-multipath">ADD-PATH and multipath</a></li>
+<li><a href="#malformed-nlri-session-isolation">Malformed-NLRI session isolation</a></li>
 <li><a href="#failure-checklist">Failure checklist</a></li>
 <li><a href="#related-guides">Related guides</a></li>
 </ol></details></nav><div class="doc-body">
@@ -147,6 +148,20 @@ attempts finished, not that every historical route was delivered.</p>
 <li>Multipath changes what equal candidates are installed locally.</li>
 </ul>
 <p>Verify send and receive modes, path identifiers, best-path state, and installed ECMP next hops separately. See <a href="../add-path/">ADD-PATH</a> and the <a href="../../features/bgp-protocol/">BGP protocol page</a> for current support.</p>
+<h2 id="malformed-nlri-session-isolation">Malformed-NLRI session isolation</h2>
+<p>When one neighbor sends a syntactically invalid or unkeyable NLRI (for example,
+an EVPN route whose inner prefix length exceeds its family bounds), Ze resets
+only that neighbor's session with <code>NOTIFICATION 3/9</code> and isolates sibling peers
+and forward workers so healthy announcements and withdrawals keep flowing. The
+offending peer reconnects with exponential backoff (<code>5s</code> up to <code>60s</code>) in
+<code>Peer.run</code>.</p>
+<p>Inspect the trigger and remediate the sender before traffic flaps repeatedly:</p>
+<ol>
+<li>Check <code>show system bad-packets | json</code> (or Warn logs matching <code>RFC 7606 session-reset</code>) for <code>peer</code>, <code>family</code>, <code>reason</code>, and <code>route-hex</code>.</li>
+<li>Verify whether the sender is corrupting a single address family or route type.</li>
+<li>Disable the affected peer or address family (<code>shutdown</code> or removing the
+family from <code>session family</code>) until the remote speaker is fixed.</li>
+</ol>
 <h2 id="failure-checklist">Failure checklist</h2>
 <p>During a maintenance test:</p>
 <ol>
@@ -203,7 +218,7 @@ attempts finished, not that every historical route was delivered.</p>
                     <span class="footer-copyright">© 2025-2027 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 2 January 2027 09:00 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 2 January 2027 15:45 UTC</span>
                 </div>
             </div>
         </footer>

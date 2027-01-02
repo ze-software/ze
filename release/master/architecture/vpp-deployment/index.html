@@ -1613,14 +1613,20 @@ at a time), 256 = saturated (processing full vectors). Production typically 4-16
 </tr>
 <tr>
 <td>In VPP v26.06 the event for a sub-interface that goes admin up, and the one for the first admin-up of an AF_PACKET port or a TAP, carries admin-up without link-up.</td>
-<td>https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vnet/interface_api.c admin_up_down_function, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vnet/interface.c vnet_sw_interface_set_flags_helper</td>
-<td>unverified: inferred from the source and not run. A capture of <code>sw_interface_event</code> from a running VPP v26.06 settles it</td>
+<td>https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vnet/interface_api.c admin_up_down_function, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vnet/interface.c vnet_sw_interface_set_flags_helper, internal/plugins/iface/vpp/link_carrier_deployment_integration_linux_test.go TestVPPLinkFollowsTheCableDeployment</td>
+<td>verified: observed live on VPP v26.06 (<code>vpp v26.06-release</code>) via <code>TestVPPLinkFollowsTheCableDeployment</code> on Rex Claude: <code>host-veth0</code> first admin-up sent <code>SwInterfaceEvent</code> <code>Flags=IF_STATUS_API_FLAG_ADMIN_UP</code> (<code>0x1</code>, <code>link_up=false</code>); <code>bond0.100</code> creation sent <code>Flags=0x0</code> and admin-up sent <code>Flags=IF_STATUS_API_FLAG_ADMIN_UP</code> (<code>0x1</code>, <code>link_up=false</code>)</td>
 <td>2027-01-02</td>
 </tr>
 <tr>
 <td>A static bond of VPP v26.06 whose members are all set admin down keeps its admin-up flag and loses its link-up flag.</td>
-<td>https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vnet/bonding/node.c bond_sw_interface_up_down, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vnet/bonding/cli.c bond_disable_collecting_distributing</td>
-<td>unverified: inferred from the source and not run. A bond on a running VPP v26.06, with its members set down and up again, settles it</td>
+<td>https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vnet/bonding/node.c bond_sw_interface_up_down, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vnet/bonding/cli.c bond_disable_collecting_distributing, internal/plugins/iface/vpp/link_carrier_deployment_integration_linux_test.go TestVPPLinkFollowsTheCableDeployment</td>
+<td>verified: observed live on VPP v26.06 (<code>vpp v26.06-release</code>) via <code>TestVPPLinkFollowsTheCableDeployment</code> on Rex Claude: setting <code>host-veth0</code> and <code>host-veth1</code> down left <code>bond0</code> (<code>BondEthernet0</code>) and <code>bond0.100</code> <code>AdminStateUp</code> and <code>State=down</code> with <code>SwInterfaceEvent</code> <code>Flags=0x0</code> on <code>BondEthernet0</code> (<code>sw_if_index=3</code>), and setting <code>host-veth0</code> up emitted <code>Flags=0x2</code> (<code>IF_STATUS_API_FLAG_LINK_UP</code>) and restored <code>State=up</code> on both</td>
+<td>2027-01-02</td>
+</tr>
+<tr>
+<td>Turning an already-up VPP interface admin up a second time produces no <code>sw_interface_event</code>.</td>
+<td>internal/plugins/iface/vpp/link_carrier_deployment_integration_linux_test.go TestVPPLinkFollowsTheCableDeployment</td>
+<td>verified: observed live on VPP v26.06 (<code>vpp v26.06-release</code>) via <code>TestVPPLinkFollowsTheCableDeployment</code> on Rex Claude: calling <code>SetAdminUp("bond0")</code> while <code>bond0</code> was already up emitted no <code>SwInterfaceEvent</code> within 300ms</td>
 <td>2027-01-02</td>
 </tr>
 <tr>
@@ -1840,10 +1846,10 @@ at a time), 256 = saturated (processing full vectors). Production typically 4-16
 <td>2026-12-24</td>
 </tr>
 <tr>
-<td>In VPP, <code>ip_route_v2_dump</code> is not thread safe, so a full route dump holds the worker barrier and stops forwarding for its whole run, and a <code>ControlPing</code> behind it waits. <code>sw_interface_dump</code> and <code>ip_address_dump</code> are thread safe, and no <code>linux-cp</code> message is. Route add and delete are thread safe and take the barrier only when a pool grows.</td>
-<td>https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vnet/ip/ip_api.c, internal/le/test/deployment/vpplifecycle/exec_scenarios.go runFreezeAdoptScenario, internal/le/test/deployment/vpplifecycle/fulltable_scenario.go runSystemdFullTableDump</td>
-<td>verified: in live VPP labs (pool-growth C source remains v25.10): <code>ip_api.c</code> at commit <code>c3200b88dc46bd380f00a49ca3392a102cc1980b</code> confirms <code>ip_route_v2_dump</code> takes the worker barrier while <code>sw_interface_dump</code> and <code>ip_address_dump</code> are thread safe; live <code>vpp-freeze-adopt</code> proved form-1 adoption of 200 Ze static routes emitted zero <code>ip_route_v2_dump</code> calls and zero packet drops outside the freeze window, and live <code>vpp-full-table-dump</code> proved <code>ip_route_v2_dump</code> across 1,000,000 IPv4 routes and 600 VRF tables (<code>4.494 s</code>) completed cleanly under declared long-read accounting (<code>alive-time 2 s</code>); only the v25.10 pool-growth note on route-add barrier acquisition was not re-read in v26.06 C source</td>
-<td>2026-12-31</td>
+<td>In upstream VPP v26.06, <code>ip_table_dump</code>, <code>ip_route_dump</code>, <code>ip_route_v2_dump</code>, <code>ip_route_lookup</code>, <code>ip_route_lookup_v2</code>, <code>mpls_route_dump</code>, and <code>fib_source_dump</code> are not marked thread safe (<code>is_mp_safe = 0</code>), so a route dump holds the worker barrier and stops packet forwarding for its whole run, and a <code>ControlPing</code> behind it waits on main thread 0. Ze's patch <code>0114-fib-mp-safe-route-dumps.patch</code> marks all seven read-only FIB query handlers <code>is_mp_safe = 1</code> (<code>vl_api_set_msg_thread_safe</code>), so VPP worker threads keep forwarding packets uninterrupted during full-table <code>fib-vpp</code> drift checks and <code>fib-vpp-linux-routes</code> doctor checks (main thread 0 still runs one API dump at a time; single-threaded <code>workers 0</code> VPP still shares thread 0). <code>sw_interface_dump</code>, <code>ip_address_dump</code>, and <code>ip_route_add_del_v2</code> are already thread safe upstream (route add/delete take the barrier only when a pool grows), and no <code>linux-cp</code> message is.</td>
+<td>third_party/vpp-patches-v26.06/0114-fib-mp-safe-route-dumps.patch, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vnet/ip/ip_api.c, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vnet/mpls/mpls_api.c, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vnet/fib/fib_api.c, internal/plugins/fib/vpp/drift_deployment_integration_linux_test.go TestVPPDriftDoesNotStopForwarding, internal/le/test/deployment/vpplifecycle/exec_scenarios.go runFreezeAdoptScenario, internal/le/test/deployment/vpplifecycle/fulltable_scenario.go runSystemdFullTableDump</td>
+<td>verified: read pinned v26.06 <code>ip_api.c</code>, <code>mpls_api.c</code>, and <code>fib_api.c</code> (plus <code>fib_entry_alloc</code> main-thread-only assertion in <code>fib_entry.c</code>); counterfactual live RED/GREEN on VPP v26.06 with worker <code>vpp_wk_0</code> (<code>150,000</code> <code>ze-fib-vpp</code> + <code>60,000</code> <code>lcp-rt</code> routes, 10 ms <code>ping -D</code>): unpatched image (<code>2026-12-28</code>) paused forwarding across both dumps (<code>fib-vpp</code> <code>took=603.7ms</code>, <code>max_gap=588.5ms</code>, <code>max_rtt=588ms</code>; <code>fib-vpp-linux-routes</code> <code>took=362.1ms</code>, <code>replies_during=0</code>, <code>max_gap=362.1ms</code>), whereas rebuilt <code>ze-vpp-deployment:latest</code> with <code>0114</code> (<code>2027-01-02</code>) forwarded uninterrupted with 0% loss (<code>101/101</code>, <code>fib-vpp</code> <code>took=554.9ms</code>, <code>replies_during=50</code>, <code>max_gap=12.0ms</code>, <code>max_rtt=557us</code>; <code>fib-vpp-linux-routes</code> <code>took=250.6ms</code>, <code>replies_during=23</code>, <code>max_gap=11.0ms</code>, <code>max_rtt=564us</code>)</td>
+<td>2027-01-02</td>
 </tr>
 <tr>
 <td>VPP v26.06 never closes a live, well-behaved client of its API socket, sends it no keepalive, and buffers its replies without a bound. A disconnect removes only the event registrations of the client: routes, interfaces and LCP pairs stay, and <code>want_interface_events</code> must be sent again.</td>
@@ -2159,7 +2165,7 @@ the first release, and the rows about Ze's own VPP build hold for that release t
                     <span class="footer-copyright">© 2025-2027 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 2 January 2027 09:00 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 2 January 2027 15:45 UTC</span>
                 </div>
             </div>
         </footer>

@@ -31,7 +31,8 @@
     "not-owed-by-kind": {}
   },
   "proven-by-kind": {
-    "unit": 6
+    "functional": 1,
+    "unit": 5
   },
   "unmet": [
     "RFC9136-3-1",

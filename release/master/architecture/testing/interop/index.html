@@ -118,6 +118,7 @@ validation against ExaBGP (Ze's predecessor, a BGP implementation in Python).</p
 <li><a href="#an-operator-discard-entry-and-a-pad-sub-tree-rfc-4301">An operator DISCARD entry and a PAD sub-tree (RFC 4301)</a></li>
 <li><a href="#a-spoke-whose-tunnel-is-down">A spoke whose tunnel is down</a></li>
 <li><a href="#a-planned-restart-under-traffic">A planned restart under traffic</a></li>
+<li><a href="#all-ipv4-traffic-of-a-lan-through-one-policy-based-tunnel">All IPv4 traffic of a LAN through one policy-based tunnel</a></li>
 <li><a href="#address-group-traffic-selectors-rfc-7296">Address-group traffic selectors (RFC 7296)</a></li>
 <li><a href="#live-esp-form-changes">Live ESP form changes</a></li>
 <li><a href="#the-esp-form-fast-path-under-a-firewall-rule">The ESP form fast path under a firewall rule</a></li>
@@ -1590,6 +1591,13 @@ image, with <code>NET_ADMIN</code>, <code>SYS_ADMIN</code> and <code>IPC_LOCK</c
 <pre><code class="language-bash">./le job run label vpp-bond command go test -tags 'integration ze_core ze_vpp' \
   -count=1 ./internal/plugins/iface/vpp -run '^TestVPPBondLACPDeployment$' -v
 </code></pre>
+<p><code>TestVPPLinkFollowsTheCableDeployment</code> proves against real VPP v26.06 (<code>ze-vpp-deployment:latest</code>)
+that an <code>active-backup</code> bond and its VLAN sub-interface keep <code>admin up</code> and drop operational state to
+<code>down</code> (with <code>interface/down</code> events for both bond and VLAN) when all bond members go down, and
+regain <code>up</code> (with <code>interface/up</code> for both) when a member returns:</p>
+<pre><code class="language-bash">./le job run label vpp-link-carrier command go test -tags 'integration ze_core ze_vpp' \
+  -count=1 ./internal/plugins/iface/vpp -run '^TestVPPLinkFollowsTheCableDeployment$' -v
+</code></pre>
 <p>Two tests prove that the VPP firewall follows <code>mac match</code>. Ze starts its own VPP in a
 container of the same image, and VPP calls two other ports <code>uplink</code> and <code>printer</code>:</p>
 <pre><code class="language-bash">./le job run label vpp-fw-mac command go test -tags integration -count=1 \
@@ -1615,7 +1623,7 @@ population: the guest has no Docker daemon. The native admission command above
 runs their real container and packet probes rather than substituting guest mocks.</p>
 <p>The compiled peer sends IPv4/unicast MP_REACH with an IPv6 next hop and an
 RFC 9252 L3 Service TLV through a real BGP session. Both the container-VPP and
-Ze-started phases configure <code>segment-routing { srv6 { locator local { prefix 2001:db8:96::/64; } } }</code>
+Ze-started phases configure <code>routing { segment { srv6 { locator local { prefix 2001:db8:96::/64; } } } }</code>
 (disjoint from the <code>2001:db8:94::/64</code> link network and <code>2001:db8:95::/64</code>
 remote SID network). Only Ze installs service policies and steering. The probe
 reads VPP's live <code>sr_policies_dump</code> and <code>sr_steering_pol_dump</code> and CLI output.
@@ -1634,7 +1642,7 @@ uses the existing <code>sdk.Plugin.EmitEvent</code> ingress to publish best-chan
 for the same prefix in the main table (254) and in tenant tables 1001 and 1002.
 This is a separate producer contract from the BGP/sysrib path above, not a claim
 of BGP VRF configuration. Ze runs with <code>fib vpp table-id 7</code> and the same
-<code>2001:db8:96::/64</code> <code>segment-routing srv6 locator</code>, so VPP must steer the
+<code>2001:db8:96::/64</code> <code>routing segment srv6 locator</code>, so VPP must steer the
 prefix in its tables 7, 1001 and 1002, every policy must look its outer packet
 up in table 7, and every policy and steering BSID in VPP's live dumps must
 satisfy <code>locatorPrefix.Contains(bsid)</code>, <code>bsid != locatorPrefix.Addr()</code>, and
@@ -3288,7 +3296,7 @@ moves the Linux end of the TAP into the container at the other end. That needs
 </tr>
 <tr>
 <td><code>bgp-srv6-change</code></td>
-<td>Ze configures <code>segment-routing { srv6 { locator local { prefix 2001:db8:96::/64; } } }</code>. No packet is lost while Ze changes a prefix from IP to SRv6 and back, SRv6 is used after a Ze that was killed left the IP route in VPP, and every SRv6 phase checks VPP's live <code>show sr policies</code> and <code>show sr steering-policies</code> output so every policy and steering BSID satisfies <code>locatorPrefix.Contains(bsid)</code>, <code>bsid != locatorPrefix.Addr()</code>, and <code>bsid != sid</code>. A second Ze, in the container that sends the traffic, sends both routes, so FRR's own SRv6 encoding is not part of the proof</td>
+<td>Ze configures <code>routing { segment { srv6 { locator local { prefix 2001:db8:96::/64; } } } }</code>. No packet is lost while Ze changes a prefix from IP to SRv6 and back, SRv6 is used after a Ze that was killed left the IP route in VPP, and every SRv6 phase checks VPP's live <code>show sr policies</code> and <code>show sr steering-policies</code> output so every policy and steering BSID satisfies <code>locatorPrefix.Contains(bsid)</code>, <code>bsid != locatorPrefix.Addr()</code>, and <code>bsid != sid</code>. A second Ze, in the container that sends the traffic, sends both routes, so FRR's own SRv6 encoding is not part of the proof</td>
 </tr>
 <tr>
 <td><code>vpp-slaac-tap</code></td>
@@ -5122,6 +5130,20 @@ what systemd does for <code>ze.service</code>: when Ze exits with status 75, it 
 end it keeps the container, because the network namespace and its rules would end with it. A
 scenario asks for the loop with <code>restartsZe</code> in <code>scenarioCheckers</code>.</p>
 <!-- test: internal/le/interoplab/ipsec/plannedrestart_test.go TestJudgeRestarts, TestTunnelReplaced, TestJudgeBetween, TestRestartingZeKnowsTheStatus -->
+<h3 id="all-ipv4-traffic-of-a-lan-through-one-policy-based-tunnel">All IPv4 traffic of a LAN through one policy-based tunnel</h3>
+<p><code>all-traffic-of-a-lan</code> proves AC-1 of <code>spec-ipsec-tunnel-for-every-address-drops-the-lan</code>
+against strongSwan 6.1.0 under <code>unmatched discard</code>. Ze configures <code>traffic-selector 1</code> with
+<code>local prefix 10.2.0.0/24</code> and <code>remote prefix 0.0.0.0/0</code>, <code>icmp-error-check false</code>, and
+<code>policy lan-stays-here action bypass order 1999</code> (<code>10.2.0.0/24</code> to <code>10.2.0.0/24</code>), while
+strongSwan accepts <code>local_ts = 0.0.0.0/0</code> and <code>remote_ts = 10.2.0.0/24</code>. A third container
+(<code>lan</code>, <code>needsLANHost</code>) runs without IPsec policies at <code>10.2.0.10</code> behind Ze so forwarded
+LAN traffic traverses Ze's FWD and OUT lookups without strongSwan's own <code>0.0.0.0/0 -&gt; 10.2.0.0/24</code> policies capturing LAN-to-Ze clear traffic. The checker proves: (1) echoes from
+the LAN host to a host behind the tunnel (<code>198.51.100.5</code>) and an Internet address
+(<code>203.0.113.5</code>) complete without loss and advance all four simplex ESP SA byte counters; (2)
+echoes between the LAN host (<code>10.2.0.10</code>) and Ze's LAN IP (<code>10.2.0.1</code>) succeed in both
+directions in the clear via <code>lan-stays-here</code> with all four ESP counters still; and (3)
+forged clear packets from the WAN with a source behind the tunnel (<code>198.51.100.99</code>) toward
+Ze's LAN IP and a LAN host are dropped (<code>XfrmInTmplMismatch</code> rises, ESP counters stay still).</p>
 <h3 id="address-group-traffic-selectors-rfc-7296">Address-group traffic selectors (RFC 7296)</h3>
 <p><code>responder-address-group-subnets</code> and <code>initiator-address-group-subnets</code> prove
 policy address-group expansion on IKEv2 <code>traffic-selector</code> leaves in both roles
@@ -9486,7 +9508,7 @@ ExaBGP compat covers wire encoding for all supported address families.</p>
                     <span class="footer-copyright">© 2025-2027 Thomas Mangin.</span>
                     <a href="../../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 2 January 2027 09:55 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 2 January 2027 15:45 UTC</span>
                 </div>
             </div>
         </footer>

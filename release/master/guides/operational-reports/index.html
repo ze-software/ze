@@ -491,10 +491,20 @@ paths from the named ADD-PATH peer. Some path identifiers may remain allocated.
 Inspect the peer's address families and codecs. Removing that source peer from
 the configuration releases its mappings.</p>
 <p>A <code>doctor-bgp-forward-write-refused</code> event identifies a forwarding worker
-that could not arm its socket deadline or admit a pending write. Inspect the
-named destination and its worker log. A subsequent batch can succeed on the
-same connection. A failed socket write that retires the stream leaves a
-<code>doctor-bgp-peer-congested</code> finding for that connection.</p>
+that could not arm its socket deadline or admit a pending write. Its subject names
+the destination peer. Inspect the named destination and its worker log. A
+subsequent batch can succeed on the same connection. A failed socket write that
+retires the stream leaves a <code>doctor-bgp-peer-congested</code> finding for that
+connection.</p>
+<p>A <code>doctor-bgp-forward-suppressed</code> event identifies an item-scoped non-transport
+write refusal that did not drop the destination session. Its subject is
+<code>source -&gt; destination</code>, and Ze emits it at most once per second per pair with
+the accumulated <code>not delivered</code> route count and affected address family while
+withdrawing only the failed source's routes so sibling peers stay unaffected.</p>
+<p>Selected-route dissemination refusals from <code>bgp-rib</code> emit a rate-limited (1/s)
+Warn log naming the destination <code>peer</code>, <code>source</code>, <code>family</code>, <code>refusal</code> code, and
+offending <code>route-hex</code>, settle the key so End-of-RIB finishes without stalling,
+and retire any previously sent version.</p>
 </div>
 </div>
             </section>
@@ -548,7 +558,7 @@ same connection. A failed socket write that retires the stream leaves a
                     <span class="footer-copyright">© 2025-2027 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 1 January 2027 20:55 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 2 January 2027 15:45 UTC</span>
                 </div>
             </div>
         </footer>

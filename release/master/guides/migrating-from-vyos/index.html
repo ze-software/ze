@@ -814,6 +814,12 @@ without the option is not changed.</p>
 <td>not read</td>
 </tr>
 <tr>
+<td><code>vpn ipsec site-to-site peer &lt;p&gt; tunnel &lt;n&gt; local prefix</code>, <code>remote prefix</code></td>
+<td><code>vpn ipsec site-to-site peer &lt;p&gt; traffic-selector &lt;n&gt; local prefix</code>, <code>remote prefix</code></td>
+<td>when a policy-based tunnel sends all LAN IPv4 traffic (<code>remote prefix 0.0.0.0/0</code>), add <code>icmp-error-check false</code> on the peer and a <code>vpn ipsec policy &lt;name&gt; action bypass</code> entry for the LAN (<code>local prefix</code> and <code>remote prefix</code> set to the LAN, <code>order</code> before the peer's <code>policy-priority</code>) so the LAN and Ze still reach each other</td>
+<td>not read</td>
+</tr>
+<tr>
 <td><code>site-to-site peer &lt;p&gt; vti bind &lt;v&gt;</code></td>
 <td><code>vti bind &lt;v&gt;</code>, plus two <code>traffic-selector</code> entries, <code>0.0.0.0/0</code> to <code>0.0.0.0/0</code> and <code>::/0</code> to <code>::/0</code>, and <code>vpn ipsec unmatched bypass</code></td>
 <td>without the IPv6 selector a VTI over IPv4 carries IPv4 only. Without <code>unmatched bypass</code> Ze drops what no IPsec entry names, which VyOS passes, and today also the answers for the LAN (<a href="../ipsec/#route-based-tunnels-under-discard">known defect</a>)</td>
@@ -1463,7 +1469,7 @@ system {
                     <span class="footer-copyright">© 2025-2027 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 2 January 2027 09:00 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 2 January 2027 15:45 UTC</span>
                 </div>
             </div>
         </footer>

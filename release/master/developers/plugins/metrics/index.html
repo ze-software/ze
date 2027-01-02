@@ -255,7 +255,7 @@ has them. A peer that was removed takes its series with it.</p>
 <tr>
 <td>about</td>
 <td>Which subject of the target?</td>
-<td><code>about="address-ipv4"</code>, <code>about="session"</code></td>
+<td><code>about="dhcp"</code>, <code>about="session"</code></td>
 </tr>
 <tr>
 <td>detail</td>
@@ -266,10 +266,12 @@ has them. A peer that was removed takes its series with it.</p>
 </table>
 <p>There are two kinds. A <strong>state</strong> has one series for each possible state, and exactly one of
 them is 1:</p>
-<pre><code>ze_interface_state{interface="wan0",about="address-ipv4",state="not-configured"} 0
-ze_interface_state{interface="wan0",about="address-ipv4",state="present"} 0
-ze_interface_state{interface="wan0",about="address-ipv4",state="missing"} 1
-ze_interface_state{interface="wan0",about="address-ipv4",state="unreadable"} 0
+<pre><code>ze_interface_state{interface="wan0",about="dhcp",state="not-configured"} 0
+ze_interface_state{interface="wan0",about="dhcp",state="disabled"} 0
+ze_interface_state{interface="wan0",about="dhcp",state="waiting"} 0
+ze_interface_state{interface="wan0",about="dhcp",state="present"} 0
+ze_interface_state{interface="wan0",about="dhcp",state="missing"} 1
+ze_interface_state{interface="wan0",about="dhcp",state="unreadable"} 0
 </code></pre>
 <p>A <strong>number</strong> has one unit for each name:</p>
 <pre><code>ze_interface_bytes_total{interface="wan0",about="traffic",direction="in"} 812345
@@ -1831,7 +1833,7 @@ drifts from the exporter.</p>
 <td><code>ze_daemon_state</code></td>
 <td>subject</td>
 <td>about, state</td>
-<td>iface, about <code>link-resync</code> and <code>interfaces</code>: <code>present</code> while the interface plugin runs, <code>unreadable</code> when it died</td>
+<td>iface, about <code>link-resync</code> and <code>interfaces</code>: <code>present</code> while the interface plugin runs, <code>unreadable</code> when it died; about <code>dhcp-auto</code>: <code>not-configured</code>, <code>disabled</code>, <code>present</code>, <code>missing</code>, <code>unreadable</code></td>
 </tr>
 <tr>
 <td><code>ze_daemon_events_total</code></td>
@@ -1846,46 +1848,46 @@ drifts from the exporter.</p>
 <td>iface, about <code>interfaces</code>: <code>started</code></td>
 </tr>
 <tr>
+<td><code>ze_interface_state</code> (dhcp)</td>
+<td>subject</td>
+<td>interface, unit, about, state</td>
+<td>iface + iface-dhcp, about <code>dhcp</code>: <code>not-configured</code>, <code>disabled</code>, <code>waiting</code>, <code>present</code>, <code>missing</code>, <code>unreadable</code></td>
+</tr>
+<tr>
+<td><code>ze_interface_state</code> (dhcpv6)</td>
+<td>subject</td>
+<td>interface, unit, about, state</td>
+<td>iface + iface-dhcp, about <code>dhcpv6</code>: <code>not-configured</code>, <code>disabled</code>, <code>waiting</code>, <code>present</code>, <code>prefix-only</code>, <code>missing</code>, <code>unreadable</code></td>
+</tr>
+<tr>
+<td><code>ze_interface_state</code>, <code>ze_interface_prefixes</code></td>
+<td>subject, gauge</td>
+<td>interface, unit, about, state</td>
+<td>iface + iface-dhcp, about <code>delegated-prefix</code>: state (<code>not-configured</code>, <code>disabled</code>, <code>waiting</code>, <code>present</code>, <code>missing</code>, <code>unreadable</code>) and <code>prefixes</code> count when <code>pd</code> is configured</td>
+</tr>
+<tr>
+<td><code>ze_interface_state</code>, <code>ze_interface_messages_total</code></td>
+<td>subject, counter</td>
+<td>interface, unit, about, state, reason</td>
+<td>iface + iface-ra, about <code>router-advertisement</code>: state (<code>not-configured</code>, <code>disabled</code>, <code>present</code>, <code>missing</code>, <code>unreadable</code>) and <code>reason=periodic</code> / <code>reason=solicited</code> counts</td>
+</tr>
+<tr>
+<td><code>ze_interface_state</code>, <code>ze_interface_events_total</code> (pppoe-client)</td>
+<td>subject, counter</td>
+<td>interface, about, state, result</td>
+<td>iface + l2tp-pppoe-client, about <code>pppoe-client</code>: state (<code>not-configured</code>, <code>disabled</code>, <code>disconnected</code>, <code>discovery</code>, <code>up</code>, <code>missing</code>, <code>unreadable</code>) and <code>result=renegotiated</code> count</td>
+</tr>
+<tr>
+<td><code>ze_interface_state</code> (pppoe-ipv6cp)</td>
+<td>subject</td>
+<td>interface, about, state</td>
+<td>iface + l2tp-pppoe-client, about <code>pppoe-ipv6cp</code>: <code>not-configured</code>, <code>disabled</code>, <code>down</code>, <code>opened</code>, <code>unreadable</code></td>
+</tr>
+<tr>
 <td><code>ze_iface_owned_devices</code></td>
 <td>GaugeVec</td>
 <td>owner</td>
 <td>iface (owned-device registry)</td>
-</tr>
-<tr>
-<td><code>ze_iface_ra_sent_total</code></td>
-<td>CounterVec</td>
-<td>interface</td>
-<td>iface-ra</td>
-</tr>
-<tr>
-<td><code>ze_iface_ra_solicited_total</code></td>
-<td>CounterVec</td>
-<td>interface</td>
-<td>iface-ra</td>
-</tr>
-<tr>
-<td><code>ze_iface_delegated_prefixes_held</code></td>
-<td>GaugeVec</td>
-<td>name</td>
-<td>iface (delegated-prefix table)</td>
-</tr>
-<tr>
-<td><code>ze_iface_dhcp_address_held</code></td>
-<td>GaugeVec</td>
-<td>interface, unit, family</td>
-<td>iface-dhcp</td>
-</tr>
-<tr>
-<td><code>ze_pppoe_client_renegotiations_total</code></td>
-<td>CounterVec</td>
-<td>name</td>
-<td>l2tp-pppoe-client</td>
-</tr>
-<tr>
-<td><code>ze_pppoe_client_ipv6cp_opened</code></td>
-<td>GaugeVec</td>
-<td>name</td>
-<td>l2tp-pppoe-client</td>
 </tr>
 <tr>
 <td><code>ze_radius_unsigned_eap_discards_total</code></td>
@@ -2046,22 +2048,20 @@ work on the DHCP clients and the router advertisements, before it takes the lock
 apply that was refused before that is not in it, and neither is a reload without a change.
 Nothing counts the end, so an apply that hangs looks like one that ended.</p>
 <!-- test: internal/component/iface/metric_link_test.go TestLinkEventCountsForTheInterfaceOfItsDevice -->
-<p>The two <code>iface-ra</code> counters carry one <code>interface</code> label each.
-<code>ze_iface_ra_sent_total</code> counts every Router Advertisement put on the wire.
-<code>ze_iface_ra_solicited_total</code> counts the subset that answered a Router
-Solicitation, and each of those increments both counters, so the first one stays
-the total. A rise in the solicited counter with a flat send rate means that
-hosts join the link.</p>
-<p><code>ze_iface_delegated_prefixes_held{name}</code> counts the delegated prefixes the
-DHCPv6 lease of the pppoe-client <code>name</code> holds. It is set each time the client
-binds, renews or loses a prefix, so 0 means no LAN unit that takes a /64 from
-that client has one. <code>ze_pppoe_client_ipv6cp_opened{name}</code> is 1 while that
-client's IPv6CP is Opened and IPv6 passes on the session, and 0 before it
-opens, after the access concentrator rejects or closes it, during an LCP
-restart and once the session ends. Read together: a client at 1 on IPv6CP and
-0 on delegated prefixes has IPv6 on the WAN but no delegation for the LAN.
-<code>ze_pppoe_client_renegotiations_total{name}</code> counts network-phase LCP
-renegotiations the client started.</p>
+<p><code>ze_interface_messages_total{about="router-advertisement"}</code> splits unsolicited and
+solicited Router Advertisements by <code>reason</code>: <code>reason="periodic"</code> counts only
+unsolicited advertisements (excluding solicited ones), and <code>reason="solicited"</code>
+counts advertisements that answered a Router Solicitation. A rise in <code>solicited</code>
+with a flat <code>periodic</code> rate means hosts are joining the link.</p>
+<p><code>ze_interface_prefixes{about="delegated-prefix"}</code> counts the delegated prefixes
+held by a unit or PPPoE client whose DHCPv6 configuration asks for prefix
+delegation (<code>pd</code>), paired with <code>ze_interface_state{about="delegated-prefix"}</code>.
+<code>ze_interface_state{about="pppoe-ipv6cp"}</code> tracks whether IPv6CP is <code>opened</code> or
+<code>down</code> on IPv6-enabled PPPoE clients, and
+<code>ze_interface_events_total{about="pppoe-client",result="renegotiated"}</code> counts
+network-phase LCP renegotiations. Read together: <code>pppoe-ipv6cp</code> <code>opened</code> beside
+<code>delegated-prefix</code> <code>waiting</code> or <code>missing</code> shows IPv6 up on the WAN with no
+delegation for the LAN.</p>
 <p><code>ze_interface_members{about="bond"}</code> has two numbers for each bond of the
 configuration. <code>configured</code> is what the configuration says, and it is there
 before the first listing. <code>active</code> comes from the listing of each second, also
@@ -2509,7 +2509,7 @@ The publisher keeps no released label sets in its custody map.</p>
                     <span class="footer-copyright">© 2025-2027 Thomas Mangin.</span>
                     <a href="../../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 2 January 2027 09:55 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 2 January 2027 15:45 UTC</span>
                 </div>
             </div>
         </footer>

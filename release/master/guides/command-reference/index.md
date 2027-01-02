@@ -1188,7 +1188,7 @@ Each response is a flat JSON map with kebab-case keys:
 | `show system reload \| history` | `entries` (newest-first, up to 32: `generation`, `operation-id`, `trigger`, `outcome`, `started-at`, `finished-at`, `duration-ms`, `changed-roots`, `tx-state`, `plugins`, `error`), `count`; accepts `\| first <N>` and `\| limit operation <id>` |
 | `show system watchdog` | `running`, `interval-ms`, `stall-threshold-ms`, `ticks`, `stall-count`, `last-tick-at`, `probes`, `hung-handlers`, `recent-stalls` |
 | `show system drift` | `status` (`clean`, `drifted`, or `error`), `subsystems` (per-subsystem `subsystem`, `status`, `checked`, `drifted`, `truncated`, `findings`, `error`), `count`, `drifted-count`; accepts `\| limit subsystem <name>` |
-| `show system bad-packets` | `packets` (newest-first, up to 16: `id`, `captured-at`, `protocol`, `peer`, `message-type`, `action`, `reason`, `length`, `truncated`, `hex`), `count`, `total-recorded`, `capacity`; accepts `\| first <1..16>` and `\| limit protocol <name>` |
+| `show system bad-packets` | `packets` (newest-first, up to 16: `id`, `captured-at`, `protocol`, optional `network-instance`, optional `family`, optional `route-hex`, `peer`, `message-type`, `action`, `reason`, `length`, `truncated`, `hex`), `count`, `total-recorded`, `capacity`; accepts `\| first <1..16>` and `\| limit protocol <name>` |
 | `show system kernel` | `installation-mode`, `runtime`, `provenance`, `verification`, `unavailable` (Linux only, works offline. See [`show system kernel`](#show-system-kernel)) |
 
 `show system date` refuses when the NTP state provider is unavailable, including

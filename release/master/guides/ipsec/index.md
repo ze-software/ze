@@ -207,6 +207,10 @@ vpn {
                 local-address    198.51.100.2;
                 remote-address   198.51.100.1;
                 icmp-error-check false;
+                traffic-selector 1 {
+                    local  { prefix 10.2.0.0/24; }
+                    remote { prefix 10.1.0.0/24; }
+                }
                 authentication {
                     mode              pre-shared-secret;
                     local-id          "198.51.100.2";
@@ -218,10 +222,16 @@ vpn {
     }
 }
 ```
+
+Always name a `traffic-selector` on a VPP policy-based peer too: VPP binds its IPsec policy
+database to the WAN interface, so an unnamed peer draws `doctor-ipsec-tunnel-unnamed` warning
+that clear traffic from the WAN to this router matches the inbound `PROTECT` entry and is
+dropped while the tunnel is up (hosts behind the LAN are unaffected).
 <!-- source: internal/component/ike/ipsec/yang/ze-ipsec-conf.yang -- vpn ipsec backend -->
 <!-- source: internal/component/ike/engine/register.go -- init, DataPlaneSelector, ConfigNeeds -->
 <!-- source: internal/component/ike/dataplane/register_vpp.go -- RegisterProduction, RegisterCapabilities -->
 <!-- source: internal/component/ike/engine/config_verify_commit.go -- verifyStaticBackendCapabilities -->
+<!-- source: internal/component/ike/engine/tunnel_hold_commit.go -- vppUnnamedTunnelWarnings -->
 <!-- source: internal/component/config/dataplane_verdict.go -- evaluateDataPlaneVerdict -->
 
 IPsec runs in the default instance only. Ze refuses an `interface` or a `vti bind` that names
@@ -508,6 +518,10 @@ vpn {
                 connection-type respond;
                 local-address   172.28.0.2;
                 remote-address  172.28.0.3;
+                traffic-selector 1 {
+                    local  { prefix 10.2.0.0/24; }
+                    remote { prefix 10.1.0.0/24; }
+                }
                 authentication {
                     mode              pre-shared-secret;
                     local-id          "172.28.0.2";
@@ -1616,9 +1630,12 @@ carries the traffic of the first one while that is down.
 
 **Name the networks of each tunnel.** A peer with no `traffic-selector` and no
 `virtual-ip-pool`, or with one prefix on both sides such as `0.0.0.0/0`, does not say which
-networks are behind it. Ze cannot drop its traffic while it is down. Beside another tunnel, or
-under `unmatched bypass`, that traffic then leaves in the clear. The commit warns, and
-`ze doctor` reports `doctor-ipsec-tunnel-unnamed`:
+networks are behind it. While down, Ze cannot drop its traffic without risking LAN/SSH access;
+while up with equal prefixes on Linux XFRM, Ze omits the `fwd` policy and logs
+`doctor-ipsec-tunnel-same-prefix`. Beside another tunnel, or under `unmatched bypass`,
+down-time traffic can leave in the clear; under `unmatched discard`, an unnamed tunnel also
+risks cutting the LAN off when it opens. Commit and `ze doctor` warn with
+`doctor-ipsec-tunnel-unnamed`:
 
 ```ze-security-peer-set
 set vpn ipsec site-to-site peer spoke-a traffic-selector 1 local prefix 10.0.0.0/8
@@ -1675,31 +1692,53 @@ set vpn ipsec site-to-site peer head-office traffic-selector 1 local prefix 10.0
 set vpn ipsec site-to-site peer head-office traffic-selector 1 remote prefix 0.0.0.0/0
 set vpn ipsec site-to-site peer head-office icmp-error-check false
 set vpn ipsec policy lan-stays-here action bypass
-set vpn ipsec policy lan-stays-here order 900
+set vpn ipsec policy lan-stays-here order 1999
 set vpn ipsec policy lan-stays-here local prefix 10.0.0.0/24
 set vpn ipsec policy lan-stays-here remote prefix 10.0.0.0/24
 ```
 
 The `bypass` keeps the LAN and this router in reach of each other: `0.0.0.0/0` contains the LAN
-too, so without it the tunnel takes what this router sends to the LAN, and Ze drops what the LAN
-sends to this router, such as SSH and DNS. Its `order` has to be lower than the
-`policy-priority` of the peer, which is 2000 by default. The commit refuses this `bypass` unless
-the peer has `icmp-error-check false` (see [ICMP error messages](#icmp-error-messages)).
+too, so without it the tunnel takes what this router sends to the LAN while it is up, Ze drops
+what the LAN sends to this router (such as SSH and DNS), and the hold drops what Ze sends to the
+LAN while the tunnel is down. Its `order` must be free and lower than the `policy-priority` of
+the peer (which is 2000 by default, so `1999` when free, or `order 2` with `policy-priority 3`
+when the peer is at `1`). The commit refuses this `bypass` unless the peer has
+`icmp-error-check false` (see [ICMP error messages](#icmp-error-messages)). If a selector's
+remote prefix covers its local prefix (for example `10.0.0.0/24` to `0.0.0.0/0` or `10.0.0.0/8`)
+without such a `bypass` before the peer, the commit and `ze doctor` warn under
+`doctor-ipsec-tunnel-unnamed` and print the `lan-stays-here` and `icmp-error-check false`
+commands.
 
 The far end has to accept the same two prefixes, in the other order. What this router itself
 sends to the Internet is not in the tunnel, and follows `vpn ipsec unmatched`.
 
-This was tested with IPv4 packets on Linux 7.4, under both values of `unmatched`: the LAN
-reached a host behind the tunnel and the Internet, the answers arrived, and a clear packet from
-the WAN with a source address behind the tunnel was dropped. It was not tested with IPv6.
+This configuration was measured with IPv4 and IPv6 packets on Linux 7.4, under both values of
+`unmatched` (and against strongSwan in the `all-traffic-of-a-lan` interop scenario): the LAN
+reached a host behind the tunnel and the Internet, the answers arrived, LAN-to-Ze traffic
+crossed in the clear, and a clear packet from the WAN with a source address behind the tunnel
+was dropped (`XfrmInTmplMismatch`). For IPv6 (`2001:db8:46::/64` to `::/0`), the same single
+`lan-stays-here` bypass suffices: Ze's Neighbor Solicitation originates from link-local
+`fe80::...`, so it never matches the global-prefix tunnel and instead follows `vpn ipsec unmatched`.
 
 **Do not write `0.0.0.0/0` on both sides of such a tunnel**, and do not leave the
-`traffic-selector` out when the far end accepts every address. Linux then cannot tell what your
-LAN sends from what the tunnel brings. While that tunnel is up, Ze drops what the LAN sends, and
-nobody reaches the router itself in the clear over IPv4, for example over SSH, from the LAN or
-from the Internet. Commit such a change with `commit confirmed <seconds>`.
+`traffic-selector` out when the far end accepts every address. On Linux, when a policy-based
+peer has no `traffic-selector` (or an explicit same-prefix selector such as `10.0.0.0/8` on
+both sides), the commit and `ze doctor` warn under `doctor-ipsec-tunnel-unnamed`, naming the
+up-time LAN and SSH impact (plus any down-time leak) and printing both the site-to-site
+`traffic-selector` commands and the `lan-stays-here` commands above; on VPP (`backend vpp`),
+`doctor-ipsec-tunnel-unnamed` warns about clear WAN-to-router drops on the bound WAN interface
+and gives the site-to-site `traffic-selector` commands. When a Linux policy-based Child SA
+actually comes up with the same prefix on both sides (from no `traffic-selector`, or from a
+wider selector that the far end narrowed to one prefix on both sides), Ze logs one `Warn` line
+with `code=doctor-ipsec-tunnel-same-prefix` and `ze show doctor` reports
+`doctor-ipsec-tunnel-same-prefix` for as long as that tunnel stays up. Commit such a change with
+`commit confirmed <seconds>`.
 <!-- source: internal/component/ike/engine/icmp_overlap.go -- refuseICMPErrorBypass -->
-<!-- source: internal/component/ike/engine/child.go -- appendChildOutboundForwardPolicy, appendChildDeliveryPolicy -->
+<!-- source: internal/component/ike/engine/child.go -- appendChildOutboundForwardPolicy, appendChildDeliveryPolicy, omittedEqualPrefixPairs, warnSamePrefixChildSA -->
+<!-- source: internal/component/ike/engine/tunnel_hold_commit.go -- unnamedTunnelWarnings, unnamedTunnelWarningsWithJudge, vppUnnamedTunnelWarnings -->
+<!-- source: internal/component/ike/engine/doctor_spd_install.go -- childPolicyFindingsWithConfig -->
+<!-- source: internal/component/ike/engine/discard_between_tunnels.go -- freeOrderBefore -->
+<!-- source: internal/le/interoplab/ipsec/alltrafficlan.go -- checkAllTrafficOfALAN -->
 <!-- test: internal/component/ike/engine/tunnel_every_address_integration_linux_test.go TestAllTrafficOfALANThroughATunnel, TestTunnelForEveryAddressCutsTheLANOff -->
 
 ### When Ze restarts or stops

@@ -13272,6 +13272,23 @@
           {
             "children": [
               {
+                "description": "Optional template assigned to members of this group. A group with no template gives its members no configuration.",
+                "kind": "leaf",
+                "name": "template",
+                "short-help": "Template name assigned to this group.",
+                "source": "config",
+                "type": "leafref"
+              }
+            ],
+            "description": "Named managed device groups assigning an optional configuration template. At most 1024 entries, enforced by the hub model check.",
+            "kind": "list[name]",
+            "name": "group",
+            "short-help": "Named managed device groups.",
+            "source": "config"
+          },
+          {
+            "children": [
+              {
                 "description": "Hard persisted byte cap for one managed device's metric history, including indices,\nthe retained latest observation, and write headroom. Older buckets are evicted first when\nthis budget is reached.",
                 "kind": "leaf",
                 "name": "device-budget-bytes",
@@ -13322,6 +13339,14 @@
               },
               {
                 "children": [
+                  {
+                    "description": "Optional device group assigned to this managed client. Every server block that declares this client must assign the same group.",
+                    "kind": "leaf",
+                    "name": "group",
+                    "short-help": "Device group assigned to this managed client.",
+                    "source": "config",
+                    "type": "leafref"
+                  },
                   {
                     "children": [
                       {
@@ -13408,6 +13433,23 @@
             "kind": "container",
             "name": "tasks",
             "short-help": "Managed fleet task retention settings.",
+            "source": "config"
+          },
+          {
+            "children": [
+              {
+                "description": "Configuration text with placeholders ({{.DeviceName}}, {{.Group}}, {{.Labels.\u003ckey\u003e}}), 1 byte to 64 KiB. Secrets must be encoded ($9$ or bcrypt hash); clear secrets and display placeholders are refused.",
+                "kind": "leaf",
+                "name": "source",
+                "short-help": "Configuration template source text.",
+                "source": "config",
+                "type": "string"
+              }
+            ],
+            "description": "Named configuration templates rendered per managed device group. At most 256 entries, enforced by the hub model check so startup keeps the hub running on overflow.",
+            "kind": "list[name]",
+            "name": "template",
+            "short-help": "Named configuration templates for managed devices.",
             "source": "config"
           }
         ],
@@ -16731,7 +16773,7 @@
           {
             "children": [
               {
-                "description": "Name of a locator under segment-routing srv6 locator\nused for local VPP binding SID allocation. Optional\nwhen only one locator is configured; required when\nmultiple locators are configured.",
+                "description": "Name of a locator under routing segment srv6 locator\nused for local VPP binding SID allocation. Optional\nwhen only one locator is configured; required when\nmultiple locators are configured.",
                 "kind": "leaf",
                 "name": "locator",
                 "short-help": "Local SRv6 locator name for VPP binding SID allocation.",
@@ -51438,6 +51480,41 @@
       {
         "children": [
           {
+            "children": [
+              {
+                "children": [
+                  {
+                    "description": "Canonical IPv6 CIDR prefix for this locator, from /16\nto /126 with no host bits set. Host offset 0 is\nreserved as the prefix network address, and /127 or\n/128 prefixes are refused because make-before-break\nSID replacement requires at least two usable local\nbinding SIDs.",
+                    "kind": "leaf",
+                    "name": "prefix",
+                    "short-help": "Canonical IPv6 CIDR prefix (/16 to /126).",
+                    "source": "config",
+                    "type": "prefix-ipv6"
+                  }
+                ],
+                "description": "Named local IPv6 prefixes from which Ze allocates local\nSRv6 binding SIDs. Each locator prefix must be a canonical\nmasked IPv6 CIDR between /16 and /126, must not overlap\n::/96, fe80::/10, or ff00::/8, and must not overlap any\nother configured locator prefix.",
+                "kind": "list[name]",
+                "name": "locator",
+                "short-help": "Named local SRv6 locator prefix.",
+                "source": "config"
+              }
+            ],
+            "description": "Segment Routing over IPv6 (SRv6) settings, including local\nlocator prefixes used to allocate local binding SIDs.",
+            "kind": "container",
+            "name": "srv6",
+            "short-help": "SRv6 settings and local locator prefixes.",
+            "source": "config"
+          }
+        ],
+        "description": "Segment Routing settings shared across forwarding\nbackends and routing protocols.",
+        "kind": "container",
+        "name": "segment",
+        "short-help": "Segment Routing configuration.",
+        "source": "config"
+      },
+      {
+        "children": [
+          {
             "description": "Optional operator note describing the purpose of this routing table.\nIt stays in configuration and is never sent to the kernel.",
             "kind": "leaf",
             "name": "description",
@@ -51680,10 +51757,10 @@
         "source": "config"
       }
     ],
-    "description": "Named kernel routing tables and standalone fwmark policy routing rules.\nDefine named tables under routing { table \u003cname\u003e { ... } } and standalone\nkernel ip rules under routing { rule \u003cname\u003e { ... } }.",
+    "description": "Shared routing configuration: named kernel routing tables\n(routing { table \u003cname\u003e { ... } }), standalone fwmark policy\nrouting rules (routing { rule \u003cname\u003e { ... } }), and augmented\nrouting features such as Segment Routing (routing { segment { ... } }).",
     "kind": "container",
     "name": "routing",
-    "short-help": "Named routing tables and standalone routing rules.",
+    "short-help": "Routing tables, routing rules, and Segment Routing settings.",
     "source": "config"
   },
   "rsvp-te": {
@@ -52027,41 +52104,6 @@
     "kind": "container",
     "name": "rsvp-te",
     "short-help": "RSVP-TE traffic engineering configuration",
-    "source": "config"
-  },
-  "segment-routing": {
-    "children": [
-      {
-        "children": [
-          {
-            "children": [
-              {
-                "description": "Canonical IPv6 CIDR prefix for this locator, from /16\nto /126 with no host bits set. Host offset 0 is\nreserved as the prefix network address, and /127 or\n/128 prefixes are refused because make-before-break\nSID replacement requires at least two usable local\nbinding SIDs.",
-                "kind": "leaf",
-                "name": "prefix",
-                "short-help": "Canonical IPv6 CIDR prefix (/16 to /126).",
-                "source": "config",
-                "type": "prefix-ipv6"
-              }
-            ],
-            "description": "Named local IPv6 prefixes from which Ze allocates local\nSRv6 binding SIDs. Each locator prefix must be a canonical\nmasked IPv6 CIDR between /16 and /126, must not overlap\n::/96, fe80::/10, or ff00::/8, and must not overlap any\nother configured locator prefix.",
-            "kind": "list[name]",
-            "name": "locator",
-            "short-help": "Named local SRv6 locator prefix.",
-            "source": "config"
-          }
-        ],
-        "description": "Segment Routing over IPv6 (SRv6) settings, including local\nlocator prefixes used to allocate local binding SIDs.",
-        "kind": "container",
-        "name": "srv6",
-        "short-help": "SRv6 settings and local locator prefixes.",
-        "source": "config"
-      }
-    ],
-    "description": "Top-level Segment Routing settings shared across forwarding\nbackends and routing protocols.",
-    "kind": "container",
-    "name": "segment-routing",
-    "short-help": "Segment Routing configuration.",
     "source": "config"
   },
   "service": {

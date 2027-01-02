@@ -740,7 +740,7 @@ first attempt that fails after a minute, so an ordinary start raises nothing.
 lost address gives one warning in the log. The message names the interface and the
 address family, says since when, and gives the reason that Ze can see: the interface is
 turned off, its link is down, its network card is not there, its PPPoE session is down, or
-no server answers. On VPP a pulled cable reads as a server that does not answer. The fault
+no server answers. The fault
 ends when an address arrives, or when DHCP is removed from the interface. IPv4 and IPv6
 are separate faults. A server that only ever leases an IPv6 prefix raises none, but a
 prefix does not hide the loss of an address. The metric `ze_iface_dhcp_address_held` shows
@@ -2521,8 +2521,13 @@ VPP is stopped or unreachable.
 
 The firewall, the traffic control and the static routes in named tables follow:
 each is applied again once this pass has ended, even when it failed, because the
-interfaces that exist still need their filters. `iface.FollowDataplaneRestored`
-is how they wait for it.
+interfaces that exist still need their filters. The same followers also apply
+again after a commit undo (`switchBack`) or failed backend leave (`leaveBackend`)
+returns the interfaces to VPP, once that apply ends or once a deferred return
+owed apply finishes. `iface.FollowDataplaneRestored` is how they wait for it,
+and `RestoreFollower.InterfacesWaitForVPP` answers whether interfaces currently
+wait for VPP to receive a pending apply (false when nothing is owed, when only
+the undo of a refused commit is owed, or when VPP already refused the owed apply).
 
 Under `firewall backend vpp`, the VPP interface backend asks `vpp.LinkHold`
 before raising any interface: newly created or restarted VPP links stay admin
@@ -2531,20 +2536,30 @@ sub-interfaces), and newly created IPIP, GRE, and WireGuard tunnels receive a
 waiting deny ACL before returning from creation so no packet crosses while the
 tunnel is down. Every interface creation and deletion invalidates any filtered
 mark on a reused `sw_if_index`, `DataplaneRestarted` reads the same-process
-verdict directly from `vpp.LinkHold`, and the interface monitor suppresses
-`interface/down` while Ze still has a try to come (emitting `interface/down`
-once on refusal and catching up `interface/up` for links raised while no monitor
-was listening). When the hold turns off, `ReleaseWaitingLinksWhenHoldOff` sweeps
+verdict directly from `vpp.LinkHold`, and the interface monitor checks VPP's live
+flags (`ADMIN_UP` and `LINK_UP`) through its look worker rather than reading
+`SwInterfaceEvent.Flags` as state: a new waiting link was never announced `up`, so
+it emits no `interface/down` while waiting or on an initial port without a cable,
+publishes `interface/down` once on refusal if never announced, emits
+`interface/up` once when the link is raised with carrier (including when a monitor
+starts for links raised while no monitor was listening), and leaves an up link
+whose firewall re-apply refuses still up while VPP keeps carrier. When the hold
+turns off, `ReleaseWaitingLinksWhenHoldOff` sweeps
 leftover deny ACLs and raises waiting links.
 
-<!-- source: internal/component/iface/config_apply.go -- applyConfig, applyOwedConfig, reconcileOnVPPConnected, reconcileOnVPPReady, dataplaneRestarted -->
-<!-- source: internal/component/iface/restored.go -- FollowDataplaneRestored, notifyDataplaneRestored -->
+<!-- source: internal/component/iface/config_apply.go -- applyConfig, applyOwedConfig, reconcileOnVPPConnected, reconcileOnVPPReady, dataplaneRestarted, interfacesWaitForVPP -->
+<!-- source: internal/component/iface/restored.go -- FollowDataplaneRestored, RestoreFollower.InterfacesWaitForVPP, notifyDataplaneRestored -->
+<!-- source: internal/component/iface/backend_switch.go -- switchBack, leaveBackend -->
 <!-- source: internal/plugins/iface/vpp/ifacevpp.go -- DataplaneRestarted, CreateVLAN, SetAdminUp, SetAdminDown -->
 <!-- source: internal/plugins/iface/vpp/link_hold.go -- raiseInterfaceLink, requestAdminUpLocked, bindTunnelDenyACLLocked, BeginOpenCommit, EndOpenCommit, HasWaitingLinks, ReleaseWaitingLinksWhenHoldOff -->
 <!-- source: internal/plugins/iface/vpp/kept.go -- finishCreateLocked, forgetDeleted -->
-<!-- source: internal/plugins/iface/vpp/monitor.go -- startMonitor, handleEvent, shouldSuppressDown, handleTerminalDown, collectMissedUpsLocked -->
+<!-- source: internal/plugins/iface/vpp/query.go -- detailsIsUp, detailsToInfo -->
+<!-- source: internal/plugins/iface/vpp/monitor_look.go -- runLook, lookOnce -->
+<!-- source: internal/plugins/iface/vpp/monitor.go -- startMonitor, handleEvent, handleTerminalDown, collectMissedUpsLocked -->
+<!-- test: internal/component/iface/restored_test.go TestInterfacesSayWhetherTheyWaitForVPP, TestReturnToVPPTellsTheFollowers -->
 <!-- test: internal/plugins/iface/vpp/restored_test.go TestDataplaneRestartedWhenTheProcessIsUnknown, TestClosedBackendRefusesACall -->
 <!-- test: internal/plugins/iface/vpp/link_hold_test.go TestSetAdminUpWaitsForTheFilter, TestEveryCreateDropsTheMark, TestRaiseUsesTheConnectionOfTheMoment, TestUnansweredRaiseIsAMissingAnswer, TestMonitorIsSilentForAWaitingLink, TestLinkLeftDownIsPublishedDown, TestMonitorThatStartsReadsTheWaitingLinks -->
+<!-- test: internal/plugins/iface/vpp/monitor_look_test.go TestLookAnnouncesEachChangeOnce, TestWaitingLinkIsAnnouncedByItsHold, TestWaitingLinkThatWasUpIsAnnouncedDownOnce -->
 
 An MTU on a NIC goes to its link first (`hw_interface_set_mtu`), which hands
 the frame size to the driver, so a NIC that takes no larger frame refuses it and

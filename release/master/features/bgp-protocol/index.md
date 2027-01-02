@@ -617,15 +617,34 @@ When the length fields do not agree with the section the NLRI boundaries are
 unknowable, so no decision is made rather than one being guessed, and RFC 7606
 Section 5.3 resets the session.
 
+After `RetainUpdate` removes any discarded types, `typedNLRIEdit` runs a
+zero-allocation keyability check via `nlrisplit.RegisteredReceiveKey` for all
+typed and labeled families (skipping plain IPv4/IPv6 unicast and multicast, which
+`ValidateUpdateRFC7606Peer` already checks). If any route lacks a valid family
+key—including an EVPN route with invalid inner MAC, IP, or prefix lengths, an
+over-long labeled/VPN prefix, or a VPLS NLRI whose body length is not 17
+octets—Ze immediately resets only that peer's session with `NOTIFICATION 3/9`,
+logs an `RFC 7606 session-reset` warning naming `peer`, `family`, `reason`, and
+`route-hex`, and captures both the UPDATE and offending route octets via
+`badpacket.RecordWithRouteInInstance`. Sibling peers, the RIB, and forwarding
+workers stay isolated and never receive the unkeyable route. Proven end-to-end by
+`test/plugin/bgp-malformed-key-isolates-peers.ci` and against GoBGP by
+`bgp-nlri-malformed-key-reset-gobgp`.
+
 <!-- source: internal/core/bgp/nlri/nlritype/nlritype.go -- Register, Retain, RegisterBodyRecognizer, JudgesBody -->
+<!-- source: internal/core/bgp/nlri/nlrisplit/prefix_key.go -- RegisteredReceiveKey, keyLabeled4, keyLabeled6, keyVPN4, keyVPN6 -->
+<!-- source: internal/core/bgp/nlri/nlrisplit/evpn_key.go -- keyEVPN -->
+<!-- source: internal/core/bgp/nlri/nlrisplit/vpls_key.go -- keyVPLS -->
 <!-- source: internal/component/bgp/plugins/nlri/evpn/register.go -- EVPN recognizer -->
 <!-- source: internal/component/bgp/plugins/nlri/mvpn/register.go -- MCAST-VPN recognizer -->
 <!-- source: internal/component/bgp/plugins/nlri/mup/register.go -- MUP recognizer -->
 <!-- source: internal/component/bgp/plugins/nlri/mup/rfc7606.go -- recognizerFor, updateCheckFor, checkSegmentDiscovery, checkDSDOriginator, checkISDOriginator -->
 <!-- source: internal/core/locatororigin/index.go -- Resolve -->
 <!-- source: internal/core/bgp/nlri/nlritype/update_check.go -- RegisterUpdateCheck, UpdateAttrs -->
-<!-- source: internal/component/bgp/reactor/session_validation_nlritype.go -- applyTypedNLRIDiscard, typedNLRIUpdateAttrs -->
+<!-- source: internal/component/bgp/reactor/session_validation_nlritype.go -- applyTypedNLRIDiscard, typedNLRIUpdateAttrs, typedNLRIEdit, validateNLRIKeys -->
 <!-- source: internal/component/bgp/reactor/session_validation_nlritype_held.go -- typedNLRIHold, typedNLRIWithdrawable, typedNLRIWithdrawBodies, typedNLRIHeldRoutes -->
+<!-- source: internal/component/bgp/reactor/session_validation.go -- rfc7606ResetNotificationWithRoute -->
+<!-- source: internal/core/badpacket/badpacket.go -- RecordWithRouteInInstance -->
 
 ### RFC 7911 Path Identifier regeneration
 

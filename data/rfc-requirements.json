@@ -72079,7 +72079,7 @@
           "audit": {
             "verdict": "partial",
             "meaning": "the tests enforce only the declared tested scope; the whole requirement remains unmet",
-            "note": "Independent re-judgement 2027-01-02 after 5708888273, by reading; no test was run. Tested \"re- advertise to that peer the Adj-RIB-Out of the \u003cAFI, SAFI\u003e carried in the message, based on its outbound route filtering policy.\"; Gap \"Otherwise\"; the split is by case. Producer internal/component/bgp/plugins/rib/rib_replay_input.go::ribOutEntry.stampReplayInput still leaves out a route with no usable export input; its checks are now in stampReadInput. One cause of that is now explicit: a route whose sent attributes the attribute tables had no room for (storeSentBlock). handleSentStructured then records no export input and marks the route refused (refused: !sentStored, added on 2027-01-02 in the working tree, which is what this judgement read), so a refresh leaves that route out. The mark changes no route of a refresh, because the absent input already left it out; it takes away the log line at replay, and lets the drain replay, the direct rebuild and the policy abort leave the route out too. Untagged TestRouteSentWithAFullTableIsNotSentAgain covers the mark. The other two cases of the gap are in code that did not change: a bgp-rib that joined a running session, and a sent event later than 10 seconds. settlePeerTransition gained only the reset of two refusal counts. For a route that was stored, which routes are read, judged and sent did not change. The tagged tests are unchanged since a37966f438 by git diff. Read again: TestHandleRefresh_InternalState, TestHandleRefresh_PeerNotUp, TestRFC2918ConfigStaticRetainedForRefresh (the sent attributes come back octet for octet from the new table), TestRFC2918RefreshDoesNotSendToDownPeer, TestRFC2918RefreshAnswerHasTheChangedAttributes and TestRFC2918RefreshAnswerWithdrawsADeniedRoute. The others, the six .ci files included, were not read again. Limits, as before: no tagged test changes a learned route by policy, and the late event has only untagged tests.",
+            "note": "Independent re-judgement 2027-01-02 by reading (no test was run). Tested \"re- advertise to that peer the Adj-RIB-Out of the \u003cAFI, SAFI\u003e carried in the message, based on its outbound route filtering policy.\"; Gap \"Otherwise\"; the split is by case. Commits cd54ca502d (noteReceivedDrop and refusing to overwrite an existing route on unreadable received attributes in insertPoolNLRIs, handleReceivedStructured, and storeWithLabels) and 11f77e4c50 (router self-address exclusion in setRouterAddresses, handleStructuredState, gatherPrefixCandidatesForLocked, gatherKeyCandidatesForLocked, and candidateAdmittedWithSelf) left refresh replay, export-input stamping, and handleRefresh/settlePeerTransition unchanged. In the working tree, reactorAPIAdapter.selectRoute (internal/component/bgp/reactor/reactor_api_selected.go) now returns rpc.SelectedRetry on transient errors (isSelectedRetryError) and rpc.SelectedRefused on permanent route/key refusals (isSelectedPermanentRefusalError, isSelectedKeyRefusal, withdrawing any held prior version via writeSelectedSettled when a valid key exists), and selectedDispatch.completeLocked (internal/component/bgp/plugins/rib/rib_selected_dispatch.go) keeps SelectedRetry in refresh.keys to retry while settling SelectedRefused with a throttled warning and clearing possible output so permanently unencodable or oversized routes are not left in Adj-RIB-Out. The three partial-gap producers remain: internal/component/bgp/plugins/rib/rib_replay_input.go::ribOutEntry.stampReplayInput (and stampReadInput) leaves out routes with missing/unreadable export input or missing received source (and RIBManager.replayConfiguredSent stops and retries on selecting-owner configured routes), bgp-rib restart loses prior configured/direct sent records until rewritten or session restart, and RIBManager.startOwedRefreshesLocked defers a late sent event past 10 seconds before running a full refresh. Tagged tests read: TestHandleRefresh_InternalState, TestHandleRefresh_PeerNotUp, TestRFC2918ConfigStaticRetainedForRefresh, TestRFC2918RefreshDoesNotSendToDownPeer, TestRFC7313RefreshBeforePeerUpIsAnsweredAfterEndOfRIB, TestRFC7313RefreshBeforePeerUpWithoutSelectingOwner, TestOrdinaryRefreshDenialWithdrawsHeldRoute, TestRFC2918RefreshAnswerHasTheChangedAttributes, TestRFC2918RefreshAnswerWithdrawsADeniedRoute, TestRFC2918RefreshIsAnsweredOnWhatZeAdvertised, TestRefreshSentFeedbackRetainsReplayOrigin, TestRFC2918RefreshRunsCurrentExportPolicy, TestRFC2918ReactorReAdvertisesAdjRIBOutOnRefreshForRIBFromDisablePeer, TestRFC7313RIBFromDisableRefreshWaitsForEndOfRIB, and the six .ci tests (bgp-best-route-refresh-selected.ci, gr-refresh-during-update-delay-forked.ci, gr-refresh-during-update-delay.ci, refresh-before-end-of-rib.ci, refresh-config-static.ci, route-refresh-export-changed.ci). Limits: no tagged test changes a learned route by policy, and the late sent-event case has only untagged tests.",
             "freshness": "fresh"
           }
         },
@@ -96002,7 +96002,7 @@
           "gated": true,
           "positive-test": "scoped evidence: `internal/component/ike/engine/rfc3948_inner_checksum_mode_integration_linux_test.go` `TestRFC3948TransportChildInstallsTransportStateOverUDP` (unit/verify), `internal/le/interoplab/ipsec/checkers.go` `checkNATTTransportInnerChecksum` (interop/nightly)",
           "negative-test": "scoped evidence: `internal/component/ike/engine/rfc3948_inner_checksum_mode_integration_linux_test.go` `TestRFC3948TunnelChildInstallsTunnelStateOverUDP` (unit/verify), `internal/le/interoplab/ipsec/checkers.go` `checkNATTTunnelInnerChecksum` (interop/nightly)",
-          "note": "**audit: weak** {partial} tested \"If the protocol after the ESP header is a TCP header, and if there is an option to flag to the stack that the TCP checksum does not need to be computed, then that flag MAY be used.\"; gap \"If the protocol header after the ESP header is a UDP header, set the checksum field to zero in the UDP header.\"; internal/component/ike/dataplane/xfrm_linux.go::xfrmStateFromParams installs the transport-mode state with its ESP-in-UDP template, and Linux then decapsulates. It takes the third procedure for TCP only: it flags its stack to skip the inner checksum, for UDP too, and neither recomputes a UDP checksum nor sets the field to zero, so a UDP header keeps the value the peer computed over its address behind the NAT (Linux limitation LL-XFRM-ESPINUDP-UDP-CHECKSUM). The payload is still delivered to a UDP socket Parent quote: Depending on local policy, one of the following MUST be done: 1. If the protocol header after the ESP header is a TCP/UDP header and the peer's real source and destination IP address have been received according to [RFC3947], incrementally recompute the TCP/UDP checksum: * Subtract the IP source address in the received packet from the checksum. * Add the real IP source address received via IKE to the checksum (obtained from the NAT-OA) * Subtract the IP destination address in the received packet from the checksum. * Add the real IP destination address received via IKE to the checksum (obtained from the NAT-OA). Note: If the received and real address are the same for a given address (e.g., say the source address), the operations cancel and don't need to be performed. 2. If the protocol header after the ESP header is a TCP/UDP header, recompute the checksum field in the TCP/UDP header. 3. If the protocol header after the ESP header is a UDP header, set the checksum field to zero in the UDP header. If the protocol after the ESP header is a TCP header, and if there is an option to flag to the stack that the TCP checksum does not need to be computed, then that flag MAY be used. (S3.1.2) Scoped evidence only; all obligations outside tested remain unmet or unproven; zero whole-requirement credit. scope audit: fresh scoped tag claims are not all backed by current producer-break records",
+          "note": "**audit: weak, shifted** {partial} tested \"If the protocol after the ESP header is a TCP header, and if there is an option to flag to the stack that the TCP checksum does not need to be computed, then that flag MAY be used.\"; gap \"If the protocol header after the ESP header is a UDP header, set the checksum field to zero in the UDP header.\"; internal/component/ike/dataplane/xfrm_linux.go::xfrmStateFromParams installs the transport-mode state with its ESP-in-UDP template, and Linux then decapsulates. It takes the third procedure for TCP only: it flags its stack to skip the inner checksum, for UDP too, and neither recomputes a UDP checksum nor sets the field to zero, so a UDP header keeps the value the peer computed over its address behind the NAT (Linux limitation LL-XFRM-ESPINUDP-UDP-CHECKSUM). The payload is still delivered to a UDP socket Parent quote: Depending on local policy, one of the following MUST be done: 1. If the protocol header after the ESP header is a TCP/UDP header and the peer's real source and destination IP address have been received according to [RFC3947], incrementally recompute the TCP/UDP checksum: * Subtract the IP source address in the received packet from the checksum. * Add the real IP source address received via IKE to the checksum (obtained from the NAT-OA) * Subtract the IP destination address in the received packet from the checksum. * Add the real IP destination address received via IKE to the checksum (obtained from the NAT-OA). Note: If the received and real address are the same for a given address (e.g., say the source address), the operations cancel and don't need to be performed. 2. If the protocol header after the ESP header is a TCP/UDP header, recompute the checksum field in the TCP/UDP header. 3. If the protocol header after the ESP header is a UDP header, set the checksum field to zero in the UDP header. If the protocol after the ESP header is a TCP header, and if there is an option to flag to the stack that the TCP checksum does not need to be computed, then that flag MAY be used. (S3.1.2) Scoped evidence only; all obligations outside tested remain unmet or unproven; zero whole-requirement credit. scope audit: shifted scoped tag claims are not all backed by current producer-break records",
           "nightly-only": false,
           "annotation": {
             "kind": "partial",
@@ -96033,7 +96033,7 @@
               "polarity": "negative",
               "unit": "internal/le/interoplab/ipsec/checkers.go::checkNATTTunnelInnerChecksum",
               "file": "internal/le/interoplab/ipsec/checkers.go",
-              "line": 1910,
+              "line": 1914,
               "carrier": "interop/nightly",
               "claim": "-- in tunnel mode the correct TCP probe reaches the TCP layer, and the TCP segment with an incorrect inner checksum is refused: Tcp.InCsumErrors advances while Tcp.OutRsts stays unchanged.",
               "tags": 1,
@@ -96066,7 +96066,7 @@
               "polarity": "positive",
               "unit": "internal/le/interoplab/ipsec/checkers.go::checkNATTTransportInnerChecksum",
               "file": "internal/le/interoplab/ipsec/checkers.go",
-              "line": 1861,
+              "line": 1865,
               "carrier": "interop/nightly",
               "claim": "-- a TCP segment sent with an incorrect inner checksum reaches the TCP layer after transport-mode ESP-in-UDP decapsulation: Tcp.OutRsts advances while Tcp.InCsumErrors stays unchanged.",
               "tags": 1,
@@ -96084,7 +96084,11 @@
             "verdict": "weak",
             "meaning": "the tests pass over code that does not enforce the requirement",
             "note": "RFC 3948 Section 3.1.2. TCP is observed: 'If the protocol after the ESP header is a TCP header, and if there is an option to flag to the stack that the TCP checksum does not need to be computed, then that flag MAY be used.' checkNATTTransportInnerChecksum sends a TCP segment with a corrupt inner checksum over a transport-mode ESP-in-UDP Child SA, and Ze's host answers it with a reset and counts no checksum error. checkNATTTunnelInnerChecksum sends the same segment in tunnel mode, where it is counted in Tcp.InCsumErrors and draws no reset. TestRFC3948TransportChildInstallsTransportStateOverUDP and TestRFC3948TunnelChildInstallsTunnelStateOverUDP show that the kernel holds the mode Ze negotiated, with the ESP-in-UDP template, and each has a recorded break of createFirstChildSA. UDP is the gap: 'If the protocol header after the ESP header is a UDP header, set the checksum field to zero in the UDP header.' TestEncapTransportLeavesInnerUDPChecksum read the field after decapsulation as 0x4a3d, the value sent, where 0xde4c is right for the addresses, so Linux neither recomputes the checksum nor sets the field to zero. The verdict is weak and not partial because checkNATTTunnelInnerChecksum has no record of a break that proves it: its record is a foreign-producer escape.",
-            "freshness": "fresh"
+            "freshness": "shifted",
+            "moved": [
+              "internal/le/interoplab/ipsec/checkers.go::checkNATTTransportInnerChecksum",
+              "internal/le/interoplab/ipsec/checkers.go::checkNATTTunnelInnerChecksum"
+            ]
           }
         },
         {
@@ -96095,7 +96099,7 @@
           "gated": true,
           "positive-test": "`internal/component/ike/engine/rfc3948_inner_checksum_mode_integration_linux_test.go` `TestRFC3948TunnelChildInstallsTunnelStateOverUDP` (unit/verify), `internal/le/interoplab/ipsec/checkers.go` `checkNATTTunnelInnerChecksum` (interop/nightly)",
           "negative-test": "`internal/component/ike/engine/rfc3948_inner_checksum_mode_integration_linux_test.go` `TestRFC3948TransportChildInstallsTransportStateOverUDP` (unit/verify), `internal/le/interoplab/ipsec/checkers.go` `checkNATTTransportInnerChecksum` (interop/nightly)",
-          "note": "",
+          "note": "**audit: enforced, shifted**",
           "nightly-only": false,
           "covers": [
             {
@@ -96119,7 +96123,7 @@
               "polarity": "negative",
               "unit": "internal/le/interoplab/ipsec/checkers.go::checkNATTTransportInnerChecksum",
               "file": "internal/le/interoplab/ipsec/checkers.go",
-              "line": 1864,
+              "line": 1868,
               "carrier": "interop/nightly",
               "claim": "-- outside the RFC's tunnel-mode condition, a TCP segment sent with an incorrect inner checksum reaches the transport layer. natt-tunnel-inner-checksum checks the required tunnel-mode verification.",
               "tags": 1
@@ -96145,7 +96149,7 @@
               "polarity": "positive",
               "unit": "internal/le/interoplab/ipsec/checkers.go::checkNATTTunnelInnerChecksum",
               "file": "internal/le/interoplab/ipsec/checkers.go",
-              "line": 1907,
+              "line": 1911,
               "carrier": "interop/nightly",
               "claim": "-- the correct TCP probe reaches the transport layer. The incorrect TCP checksum advances Tcp.InCsumErrors while Tcp.OutRsts stays unchanged after tunnel-mode ESP-in-UDP decapsulation.",
               "tags": 1
@@ -96155,7 +96159,11 @@
             "verdict": "enforced",
             "meaning": "the tests do what the requirement demands",
             "note": "Re-judged 2026-12-21 (independent judge) against RFC 3948 Section 3.1.2 in standards/rfc/full/rfc3948.txt: 'Tunnel mode TCP checksums MUST be verified.' checkNATTTunnelInnerChecksum observes the behaviour: with inbound tunnel-mode ESP-in-UDP state, a correct SYN to a closed port draws a reset, and a corrupt one raises Tcp.InCsumErrors and draws none. checkNATTTransportInnerChecksum sends the same corrupt SYN in transport mode, where it is accepted, so the corruption is real and the check is tied to the mode. The new tests prove Ze's part, the value the kernel reads: TestRFC3948TunnelChildInstallsTunnelStateOverUDP requires the kernel to hold the inbound state of a Child SA that negotiated no transport mode in tunnel mode with an ESP-in-UDP template, and TestRFC3948TransportChildInstallsTransportStateOverUDP requires transport mode when that was negotiated, so the mode follows the negotiation and is not fixed. Their recorded breaks supply the break of Ze's own code the earlier note said was missing.",
-            "freshness": "fresh"
+            "freshness": "shifted",
+            "moved": [
+              "internal/le/interoplab/ipsec/checkers.go::checkNATTTransportInnerChecksum",
+              "internal/le/interoplab/ipsec/checkers.go::checkNATTTunnelInnerChecksum"
+            ]
           }
         },
         {
@@ -121527,15 +121535,15 @@
       "coverage": {
         "requirements": 106,
         "gated": 102,
-        "both": 54,
+        "both": 53,
         "one": 0,
-        "annotated": 48,
+        "annotated": 49,
         "partial": 14,
         "partial-rows": 14,
         "missing": 0,
         "nightly-only": 0,
-        "gaps": 20,
-        "gated-gaps": 20,
+        "gaps": 21,
+        "gated-gaps": 21,
         "demonstrated-gaps": 0,
         "annotated-never-bound": 0,
         "excused-one-polarity": 11,
@@ -122299,7 +122307,7 @@
           "gated": true,
           "positive-test": "--",
           "negative-test": "--",
-          "note": "**audit: unimplemented** {gap} re-examined under RULINGS R28 and narrowed by the owner decision of 2026-10-20. Where the catch-all is installed (installUnmatched, internal/component/ike/engine/unmatched.go, ranked last at dataplane.PriorityUnmatched, including VPP's bound WAN SPD via `CatchAllSupported() == nil` with `PriorityUnmatched \u003c-\u003e math.MinInt32` and omitting `SADirFwd`, and OSPFv3 RFC 4552 manual keys via per-interface protocol 89 `PolicyRoleOSPFCatchAll` DISCARD entries in `internal/plugins/ospf/ipsec_install.go`) every inbound packet the IKE engine's SPD-I judges meets an entry (on XFRM a packet to be forwarded meets the default of the namespace that Ze sets, and not an entry; for the OSPFv3 entries that is protocol 89 alone, and the IPsec barrier of RFC 4552 Section 11 covers no other traffic) and the action is the RFC4301-4.4.1-3 choice (discard under `unmatched discard`, bypass under `unmatched bypass`: a packet that meets a BYPASS entry has met an entry, so neither disposition is a gap of this row, per RULINGS R28 and the owner decision of 2026-10-20). Five paths remain where an inbound packet can meet no SPD-I entry and the dataplane delivers it. The first is the daemon's start, by owner ruling 5c of 2026-11-20: a start whose catch-all the dataplane refuses is not refused, but installs every catch-all entry the dataplane accepts, logs the refusal at Error under doctor-ipsec-spd-catch-all-missing, records no discard in force and has the ipsec-spd-install doctor check report the catch-all NOT in force (assertUnmatched, internal/component/ike/engine/apply.go; installUnmatchedAtStart, internal/component/ike/engine/unmatched.go; TestUnmatchedInstallFailureAtStartIsReportedByDoctor), so from that start until the entry goes in, an inbound packet no other entry matches meets no SPD-I entry in a direction whose entry was refused and the dataplane delivers it. The engine tries the refused entry again every 10 seconds, so the window ends at the first retry the dataplane accepts, and it stays open for as long as the dataplane refuses (retryRefusedFinalEntries, internal/component/ike/engine/final_entry_retry.go; TestFinalEntryRetriedAfterStart, TestFinalEntryRetryInstallsAgainstTheKernel); a retry holds a DISCARD back while a refused commit has left an operator entry of the running configuration missing, and the window then lasts until a restart of Ze, an accepted `vpn ipsec` commit, or a refused one that puts the entry back and so lets the next retry run, and on VPP also until the SPD has to be bound again, as after a restart of VPP (missingRunningEntry, the same file; TestHoldEndsWhenTheSPDIsNotBound, TestRetryHoldsTheDiscardWhileARunningEntryIsMissing). The timer serves VPP too, where an address event (retryPolicyInterface, internal/component/ike/engine/apply.go) installs the entry too, under the same hold (TestAddressEventHoldsTheDiscardWhileARunningEntryIsMissing, TestVPPFinalEntryRetriedKeepsTheTunnelEntries, TestBoundInterfaceRefusalLoggedOncePerCause). On Linux a start also runs without a final entry while it waits to take over the rules of an earlier Ze and the kernel holds none: the kernel does not list its rules, or a process that runs as root or as the user of Ze has the sign that an engine uses them (installWaitsLocked, internal/component/ike/dataplane/takeover_linux.go). Ze tries again every 10 seconds. A bound XFRM interface whose own final entry the start could not install is reported the same way, is tried again on the same timer, and gets none of its if_id 0 exemptions until the entry is in (recordInterfaceCatchAllAtStart, internal/component/ike/engine/unmatched_xfrm_interface.go; TestInterfaceSPDCatchAllInstallFailureAtStartIsReportedByDoctor, TestInterfaceFinalEntryRetriedAfterStart). An XFRM interface that returns under a new if_id while Ze runs lacks its final entry in the same way when the kernel refuses it at that if_id: an address event has no commit to refuse, so the refusal is recorded, reported and tried again in the same way (followXFRMInterfaces, the same file; TestAddressEventRecordsARefusedInterfaceFinalEntry). At such an interface the entry is missing but no delivery was found: Ze refuses transport mode beside `vti bind` and requests no crypto offload, and the kernel drops a decapsulated tunnel-mode packet that no policy matches. The second is a VPP WAN interface that binds: BindPolicyInterface (internal/component/ike/dataplane/vpp_policy.go) puts the catch-all into the SPD before it binds (TestVPPFinalEntryPrecedesTheBind), so an inbound unicast packet meets it from the bind on, unless VPP refused an entry at a start, a late bind or a replay. Until the bind VPP judges nothing on that interface, unless the SPD of a Ze that was killed is still bound there. So a WAN interface that appears while Ze runs passes packets until Ze has bound it. So does one that was deleted and made again under the same number, where VPP lists the old binding and judges nothing (bindingLocked, internal/component/ike/dataplane/vpp_binding.go; TestDeadBindingIsMadeAgain, TestRemadeWANInterfaceIsBoundAgain). So does the interface that a commit left, when the daemon takes that commit back after every plugin had applied it (compensateReload, internal/component/plugin/server/reload.go), because Ze released the interface by then. The third is a VPP that restarts under a running Ze: the replay binds last too (reconcileDesiredStateLocked, internal/component/ike/dataplane/vpp_restored.go; TestVPPReplayInstallsTheFinalEntryFirst), but the new VPP judges no packet before that bind. A VPP that Ze only lost contact with keeps the SPD and its binding. When the new VPP refuses a final entry the replay binds without it, and when it refuses the bind, or does not say which rules it holds, nothing is bound. Ze records each and tries again every 10 seconds (TestRefusedBindAfterVPPCameBackIsTriedAgain), a refused final entry only while the DISCARD is not held back, and none of them while a commit that deletes `vpn ipsec` is open (deletionOpen, internal/component/ike/engine/apply.go). The fourth is a commit that changes `vpn ipsec backend`: applyReloadWithBackendSwitch (internal/component/ike/engine/apply.go) releases the whole SPD of the old backend before it loads the new one and installs the catch-all there, so an inbound packet can cross in between, and when the new backend fails and the previous one then cannot be restored (restoreBackendLocked, the same file), the commit is refused with that error. When the previous backend does not load, no catch-all is left, no refusal is recorded for ipsec-spd-install and no retry runs, until a later `vpn ipsec` commit or a restart of Ze. When it loads and its configuration is refused, what went in before the refused step stays, and on VPP the next address event binds with the final entries. The fifth is inbound multicast on VPP: binding the SPD puts it on the unicast arcs alone, so a multicast packet meets no SPD-I entry while the catch-all is in (ipsec_set_interface_spd, docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md, \"Facts\"). For IPv6 that is inferred from the arc names. The tests named with the first path run the missing entry, its report and its retry; that the dataplane then delivers the packet is read and was not run. The order of the second and the third is tested over a fake VPP. Delivery on the four other paths, as the code is now, was not run. A reload whose catch-all cannot be installed fails under either disposition, a platform without XFRM included (TestUnmatchedInstallFailureFailsTheReload, TestUnmatchedWithNoEnforcingDataplaneIsAnError), a start with no dataplane loaded is refused (TestUnmatchedWithNoDataplaneRefusesTheStart), a reload whose bound XFRM interface's own final entry at its if_id is refused fails too and keeps that interface's if_id 0 exemptions out (installXFRMInterfaceEntries, internal/component/ike/engine/unmatched_xfrm_interface.go; TestInterfaceSPDCatchAllInstallFailureFailsTheApply), and `unmatched discard` is refused at verify where the dataplane says ahead of time it cannot hold the entry (verifyUnmatchedEnforceable). applyConfig (internal/component/ike/engine/apply.go) installs the catch-all before any other SPD entry on XFRM, and on VPP after the IKE BYPASS entries of the bound interface. How the engine ends decides what stays (rulesAtEnd, internal/component/ike/engine/engine_end.go). On Linux an announced stop and a deleted `vpn ipsec` take every entry out, the catch-all last, and it stays with a warning when another removal failed (warnSPDLeft, spd_left.go). On VPP a deleted `vpn ipsec` does the same, and at a stop the entries stay until VPP ends. After a planned restart, a restart of the plugin, a kill or a crash the entries stay, in the kernel and in VPP, and the next Ze takes them over (HoldTunnels, internal/component/ike/dataplane/takeover_linux.go and vpp_takeover.go). Each old final entry stays until the new one of its direction and family is in (TestRefusedFinalKeepsTheOldOne), so a final entry that VPP refuses at such a start leaves the old one in force. When the `vpn ipsec` block is removed on VPP, the peers stop, and the interface keeps the SPD with its catch-all until every plugin has applied the commit. Then the interface is unbound, and the operator entries and the catch-all go after it (clearPolicyInterface, internal/component/ike/engine/apply.go; TestInterfaceIsReleasedWithTheTransaction). An interface that a commit leaves for another one keeps its SPD as long. OSPFv3 manual-key entries manage their own per-interface protocol 89 `PolicyRoleOSPFCatchAll` DISCARD entry installed before PROTECT policies and removed last (`internal/plugins/ospf/ipsec_install.go`). TestRFC4301InboundClearPacketMatchingNoEntryFollowsTheUnmatchedLeaf shows the installed catch-all deciding an inbound clear packet on XFRM",
+          "note": "**audit: unimplemented, stale-unit** {gap} re-examined under RULINGS R28 and narrowed by the owner decision of 2026-10-20. Where the catch-all is installed (installUnmatched, internal/component/ike/engine/unmatched.go, ranked last at dataplane.PriorityUnmatched, including VPP's bound WAN SPD via `CatchAllSupported() == nil` with `PriorityUnmatched \u003c-\u003e math.MinInt32` and omitting `SADirFwd`, and OSPFv3 RFC 4552 manual keys via per-interface protocol 89 `PolicyRoleOSPFCatchAll` DISCARD entries in `internal/plugins/ospf/ipsec_install.go`) every inbound packet the IKE engine's SPD-I judges meets an entry (on XFRM a packet to be forwarded meets the default of the namespace that Ze sets, and not an entry; for the OSPFv3 entries that is protocol 89 alone, and the IPsec barrier of RFC 4552 Section 11 covers no other traffic) and the action is the RFC4301-4.4.1-3 choice (discard under `unmatched discard`, bypass under `unmatched bypass`: a packet that meets a BYPASS entry has met an entry, so neither disposition is a gap of this row, per RULINGS R28 and the owner decision of 2026-10-20). Five paths remain where an inbound packet can meet no SPD-I entry and the dataplane delivers it. The first is the daemon's start, by owner ruling 5c of 2026-11-20: a start whose catch-all the dataplane refuses is not refused, but installs every catch-all entry the dataplane accepts, logs the refusal at Error under doctor-ipsec-spd-catch-all-missing, records no discard in force and has the ipsec-spd-install doctor check report the catch-all NOT in force (assertUnmatched, internal/component/ike/engine/apply.go; installUnmatchedAtStart, internal/component/ike/engine/unmatched.go; TestUnmatchedInstallFailureAtStartIsReportedByDoctor), so from that start until the entry goes in, an inbound packet no other entry matches meets no SPD-I entry in a direction whose entry was refused and the dataplane delivers it. The engine tries the refused entry again every 10 seconds, so the window ends at the first retry the dataplane accepts, and it stays open for as long as the dataplane refuses (retryRefusedFinalEntries, internal/component/ike/engine/final_entry_retry.go; TestFinalEntryRetriedAfterStart, TestFinalEntryRetryInstallsAgainstTheKernel); a retry holds a DISCARD back while a refused commit has left an operator entry of the running configuration missing, and the window then lasts until a restart of Ze, an accepted `vpn ipsec` commit, or a refused one that puts the entry back and so lets the next retry run, and on VPP also until the SPD has to be bound again, as after a restart of VPP (missingRunningEntry, the same file; TestHoldEndsWhenTheSPDIsNotBound, TestRetryHoldsTheDiscardWhileARunningEntryIsMissing). The timer serves VPP too, where an address event (retryPolicyInterface, internal/component/ike/engine/apply.go) installs the entry too, under the same hold (TestAddressEventHoldsTheDiscardWhileARunningEntryIsMissing, TestVPPFinalEntryRetriedKeepsTheTunnelEntries, TestBoundInterfaceRefusalLoggedOncePerCause). On Linux a start also runs without a final entry while it waits to take over the rules of an earlier Ze and the kernel holds none: the kernel does not list its rules, or a process that runs as root or as the user of Ze has the sign that an engine uses them (installWaitsLocked, internal/component/ike/dataplane/takeover_linux.go). Ze tries again every 10 seconds. A bound XFRM interface whose own final entry the start could not install is reported the same way, is tried again on the same timer, and gets none of its if_id 0 exemptions until the entry is in (recordInterfaceCatchAllAtStart, internal/component/ike/engine/unmatched_xfrm_interface.go; TestInterfaceSPDCatchAllInstallFailureAtStartIsReportedByDoctor, TestInterfaceFinalEntryRetriedAfterStart). An XFRM interface that returns under a new if_id while Ze runs lacks its final entry in the same way when the kernel refuses it at that if_id: an address event has no commit to refuse, so the refusal is recorded, reported and tried again in the same way (followXFRMInterfaces, the same file; TestAddressEventRecordsARefusedInterfaceFinalEntry). At such an interface the entry is missing but no delivery was found: Ze refuses transport mode beside `vti bind` and requests no crypto offload, and the kernel drops a decapsulated tunnel-mode packet that no policy matches. The second is a VPP WAN interface that binds: BindPolicyInterface (internal/component/ike/dataplane/vpp_policy.go) puts the catch-all into the SPD before it binds (TestVPPFinalEntryPrecedesTheBind), so an inbound unicast packet meets it from the bind on, unless VPP refused an entry at a start, a late bind or a replay. Until the bind VPP judges nothing on that interface, unless the SPD of a Ze that was killed is still bound there. So a WAN interface that appears while Ze runs passes packets until Ze has bound it. So does one that was deleted and made again under the same number, where VPP lists the old binding and judges nothing (bindingLocked, internal/component/ike/dataplane/vpp_binding.go; TestDeadBindingIsMadeAgain, TestRemadeWANInterfaceIsBoundAgain). So does the interface that a commit left, when the daemon takes that commit back after every plugin had applied it (compensateReload, internal/component/plugin/server/reload.go), because Ze released the interface by then. The third is a VPP that restarts under a running Ze: the replay binds last too (reconcileDesiredStateLocked, internal/component/ike/dataplane/vpp_restored.go; TestVPPReplayInstallsTheFinalEntryFirst), but the new VPP judges no packet before that bind. A VPP that Ze only lost contact with keeps the SPD and its binding. When the new VPP refuses a final entry the replay binds without it, and when it refuses the bind, or does not say which rules it holds, nothing is bound. Ze records each and tries again every 10 seconds (TestRefusedBindAfterVPPCameBackIsTriedAgain), a refused final entry only while the DISCARD is not held back, and none of them while a commit that deletes `vpn ipsec` is open (deletionOpen, internal/component/ike/engine/apply.go). The fourth is a commit that changes `vpn ipsec backend`: applyReloadWithBackendSwitch (internal/component/ike/engine/apply.go) releases the whole SPD of the old backend before it loads the new one and installs the catch-all there, so an inbound packet can cross in between, and when the new backend fails and the previous one then cannot be restored (restoreBackendLocked, the same file), the commit is refused with that error. When the previous backend does not load, no catch-all is left, no refusal is recorded for ipsec-spd-install and no retry runs, until a later `vpn ipsec` commit or a restart of Ze. When it loads and its configuration is refused, what went in before the refused step stays, and on VPP the next address event binds with the final entries. The fifth is inbound multicast on VPP: binding the SPD puts it on the unicast arcs alone, so a multicast packet meets no SPD-I entry while the catch-all is in (ipsec_set_interface_spd, docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md, \"Facts\"). For IPv6 that is inferred from the arc names. The tests named with the first path run the missing entry, its report and its retry; that the dataplane then delivers the packet is read and was not run. The order of the second and the third is tested over a fake VPP. Delivery on the four other paths, as the code is now, was not run. A reload whose catch-all cannot be installed fails under either disposition, a platform without XFRM included (TestUnmatchedInstallFailureFailsTheReload, TestUnmatchedWithNoEnforcingDataplaneIsAnError), a start with no dataplane loaded is refused (TestUnmatchedWithNoDataplaneRefusesTheStart), a reload whose bound XFRM interface's own final entry at its if_id is refused fails too and keeps that interface's if_id 0 exemptions out (installXFRMInterfaceEntries, internal/component/ike/engine/unmatched_xfrm_interface.go; TestInterfaceSPDCatchAllInstallFailureFailsTheApply), and `unmatched discard` is refused at verify where the dataplane says ahead of time it cannot hold the entry (verifyUnmatchedEnforceable). applyConfig (internal/component/ike/engine/apply.go) installs the catch-all before any other SPD entry on XFRM, and on VPP after the IKE BYPASS entries of the bound interface. How the engine ends decides what stays (rulesAtEnd, internal/component/ike/engine/engine_end.go). On Linux an announced stop and a deleted `vpn ipsec` take every entry out, the catch-all last, and it stays with a warning when another removal failed (warnSPDLeft, spd_left.go). On VPP a deleted `vpn ipsec` does the same, and at a stop the entries stay until VPP ends. After a planned restart, a restart of the plugin, a kill or a crash the entries stay, in the kernel and in VPP, and the next Ze takes them over (HoldTunnels, internal/component/ike/dataplane/takeover_linux.go and vpp_takeover.go). Each old final entry stays until the new one of its direction and family is in (TestRefusedFinalKeepsTheOldOne), so a final entry that VPP refuses at such a start leaves the old one in force. When the `vpn ipsec` block is removed on VPP, the peers stop, and the interface keeps the SPD with its catch-all until every plugin has applied the commit. Then the interface is unbound, and the operator entries and the catch-all go after it (clearPolicyInterface, internal/component/ike/engine/apply.go; TestInterfaceIsReleasedWithTheTransaction). An interface that a commit leaves for another one keeps its SPD as long. OSPFv3 manual-key entries manage their own per-interface protocol 89 `PolicyRoleOSPFCatchAll` DISCARD entry installed before PROTECT policies and removed last (`internal/plugins/ospf/ipsec_install.go`). TestRFC4301InboundClearPacketMatchingNoEntryFollowsTheUnmatchedLeaf shows the installed catch-all deciding an inbound clear packet on XFRM",
           "nightly-only": false,
           "annotation": {
             "kind": "gap",
@@ -122308,8 +122316,11 @@
           "audit": {
             "verdict": "unimplemented",
             "meaning": "no code path enforces the requirement",
-            "note": "Re-judged 2027-01-02 after Review W3 BLOCKER #1-#3 edits in internal/component/ike/dataplane/vpp_policy.go and internal/component/ike/engine/apply.go (independent /ze-rfc-audit, mode rejudge; working-tree code read, nothing run by the auditor; Phase 1 blind reading of RFC 4301 Section 4.4.1 and Section 5.2 completed first). RFC 4301 Section 4.4.1: \"Since the SPD-I is just a part of the SPD, if a packet that is looked up in the SPD-I cannot be matched to an entry there, then the packet MUST be discarded.\" Review W3 BLOCKER #1-#3 fixes: (1) bindWANLocked (vpp_policy.go) now restores desiredFinals, policyIface, and policySwIfIndex on !bestEffort reload failures and updates desiredFinals eagerly only when bestEffort is true (untagged TestVPPRefusedReloadPreservesDesiredFinals over fake VPP), preventing a refused reload from poisoning desiredFinals to BYPASS on subsequent lazy bind or VPP recovery replay; (2) ensureSPD and installSPDEntry (vpp_policy.go) now check hasAllFourCatchAllParams(b.desiredFinals) and hasAllFourFinalsInSPDLocked() so lazy InstallPolicy(PolicyRoleCatchAll) keeps an unbound VPP SPD unbound until all 4 catch-all entries (IN/OUT x IPv4/IPv6) are installed (untagged TestVPPLazyCatchAllNeverBindsWithPartialFinals over fake VPP); (3) applyConfigLocked, endApply, releaseOldInterfaces (apply.go) and allPluginsReady (takeover.go) add deferStartupRelease (phase == applyStartup \u0026\u0026 !s.pluginsReady), deferring ReleaseOldInterfaces until OnAllPluginsReady or a reload so a startup failure before OnAllPluginsReady never unbinds an earlier engine's interface (untagged TestStartupDefersReleaseOldInterfacesUntilPluginsReady over fake takeoverDP). The five gap paths where an inbound packet can meet no SPD-I entry and be delivered remain: (1) startup catch-all refusal (owner ruling 5c) or kernel takeover wait (installWaitsLocked) until the 10s retry installs it (or while missingRunningEntry holds DISCARD back); (2) a VPP WAN interface until bound (late interface, remade dead binding, or rolled-back commit after every plugin applied); (3) VPP restart until replay binds; (4) vpn ipsec backend switch (and failed restore); (5) inbound multicast on VPP (ipsec_set_interface_spd binds unicast arcs alone). unmatched bypass is no gap per R28 and owner decision 2026-10-20. standards/rfc/short/rfc4301.md contains no inaccuracy about the fixed code. No test tags RFC4301-5.2-1. Verdict stays unimplemented.",
-            "freshness": "fresh"
+            "note": "Re-judged 2027-01-02 after Review W3-5 edits in internal/component/ike/engine/apply.go, internal/component/ike/dataplane/vpp_restored.go, internal/component/ike/dataplane/vpp_policy.go, internal/component/ike/dataplane/vpp_takeover.go, internal/component/ike/engine/final_entry_retry.go, and internal/component/ike/engine/register.go (independent /ze-rfc-audit, mode rejudge; working-tree code read, nothing run by the auditor; Phase 1 blind reading of RFC 4301 Section 4.4.1 and Section 5.2 completed first). RFC 4301 Section 4.4.1: \"Since the SPD-I is just a part of the SPD, if a packet that is looked up in the SPD-I cannot be matched to an entry there, then the packet MUST be discarded.\" Review W3-5 fixes: (1) reconcileDesiredStateLocked and replayDesiredPoliciesLocked (vpp_restored.go) gate the desiredFinals fallback loop on unbound == true so same-process VPP adoption does not install held-back final entries prematurely and returns false, nil when hasAllFourCatchAllParams(b.desiredFinals) \u0026\u0026 !b.hasAllFourFinalsInSPDLocked() (untagged TestVPPBackendAdoptionDoesNotInstallHeldDesiredFinals over fake VPP); (2) vppRecovered and retryPolicyInterface (apply.go) preserve an active holdsDiscard() hold when VPP recovery failed a catch-all and synchronize discardInForce and unmatchedRefused when VPP restarted and bound with all four catch-alls (untagged TestVPPRestartDuringDiscardHold over fake VPP); (3) clearPolicyInterface (apply.go), clearPolicyInterfaceLocked, emptySPDToDeleteLocked, releaseOldInterfacesLocked (vpp_policy.go), findOldAtCloseLocked (vpp_takeover.go), isDeletionOpen (apply.go), retryRefusedFinalEntries (final_entry_retry.go), and OnConfigRollback (register.go) remove orphaned VPP SPD/SAs and clear entriesWait when vpn ipsec is emptied while takeover waited or on VPP (untagged TestClearPolicyInterfaceRemovesOrphanedVPPSPDWhenTakeoverWaits over fake VPP). The five gap paths where an inbound packet can meet no SPD-I entry and be delivered remain: (1) startup catch-all refusal (owner ruling 5c) or kernel takeover wait (installWaitsLocked) until the 10s retry installs it (or while missingRunningEntry holds DISCARD back); (2) a VPP WAN interface until bound (late interface, remade dead binding, or rolled-back commit after every plugin applied); (3) VPP restart until replay binds; (4) vpn ipsec backend switch (and failed restore); (5) inbound multicast on VPP (ipsec_set_interface_spd binds unicast arcs alone). unmatched bypass is no gap per R28 and owner decision 2026-10-20. standards/rfc/short/rfc4301.md contains no inaccuracy on this row. No test tags RFC4301-5.2-1. Verdict stays unimplemented.",
+            "freshness": "stale-unit",
+            "moved": [
+              "internal/component/ike/engine/apply.go::clearPolicyInterface"
+            ]
           }
         },
         {
@@ -125606,7 +125617,7 @@
           "gated": true,
           "positive-test": "scoped evidence: `internal/component/ike/engine/rfc4301_unmatched_test.go` `TestRFC4301UnmatchedDiscardIsTheLastEntryOfEveryDatabase` (unit/verify), `internal/component/ike/ipsec/rfc4301_unmatched_test.go` `TestRFC4301UnmatchedLeafIsReadAsWritten` (unit/verify)",
           "negative-test": "scoped evidence: `internal/component/ike/engine/rfc4301_unmatched_test.go` `TestRFC4301UnmatchedNeverDiscardsWhatTheOperatorDidNotAskToDiscard` (unit/verify), `internal/component/ike/ipsec/rfc4301_unmatched_test.go` `TestRFC4301UnmatchedLeafRefusesAnUnknownWord` (unit/verify)",
-          "note": "**audit: partial** {partial} tested \"If no policy is found in the SPD that matches a packet (for either inbound or outbound traffic)\"; gap \"the packet MUST be discarded\"; the split is by case, not by clause. The tags prove what Ze asks of a dataplane so that a packet always meets an entry: `vpn ipsec unmatched` is read as discard, which is also the default, or as bypass, and the final entry of that disposition is a wildcard ranked last, inbound, outbound and forwarded, for IPv4 and IPv6. The forwarded entry is what the builder and the test dataplane hold: XFRM sets the default of the namespace for it and VPP leaves that direction out (omitsCatchAllForward, internal/component/ike/engine/unmatched.go), so the tags prove nothing about forwarded traffic on either. A packet that meets the BYPASS entry has met a policy, so `unmatched bypass` is not a gap of this row (RULINGS R28 and the owner decision of 2026-10-20). The tagged tests send no packet and use a dataplane that accepts every entry. Gap is the case where the final entry is not in the dataplane, or the dataplane does not consult it, so the packet is not discarded. At the daemon's start internal/component/ike/engine/unmatched.go::installUnmatchedEntries goes on when the dataplane refuses an entry, by owner ruling 5c of 2026-11-20: Ze logs and reports the refusal, and Linux XFRM accepts what no policy matches, inbound, outbound and forwarded, in each direction whose entry or default was refused, until the entry goes in. Ze tries it again every 10 seconds (retryRefusedFinalEntries, internal/component/ike/engine/final_entry_retry.go), unless it holds a DISCARD back after a refused commit (missingRunningEntry, the same file). On Linux a start also runs without a final entry while it waits to take over the rules of an earlier Ze and the kernel holds none: the kernel does not list its rules, or a process that runs as root or as the user of Ze has the sign that an engine uses them (installWaitsLocked, internal/component/ike/dataplane/takeover_linux.go). Ze tries again every 10 seconds. The other paths are the four RFC4301-5.2-1 names after the start: a VPP WAN interface until Ze has bound it (unless the SPD of a Ze that was killed is still bound there), a VPP that restarts, until Ze has bound its SPD again, a change of `vpn ipsec backend`, and inbound multicast on VPP. On VPP they differ by direction: a bound SPD passes an inbound clear packet that matches nothing and drops an outbound one, so outbound traffic crosses undiscarded there only while no SPD is bound. Delivery on these paths is read in the code and the kernel and VPP sources the design page cites, and was not run Parent quote: If no policy is found in the SPD that matches a packet (for either inbound or outbound traffic), the packet MUST be discarded (§5) Scoped evidence only; all obligations outside tested remain unmet or unproven; zero whole-requirement credit. scope audit: fresh",
+          "note": "**audit: partial, stale-unit** {partial} tested \"If no policy is found in the SPD that matches a packet (for either inbound or outbound traffic)\"; gap \"the packet MUST be discarded\"; the split is by case, not by clause. The tags prove what Ze asks of a dataplane so that a packet always meets an entry: `vpn ipsec unmatched` is read as discard, which is also the default, or as bypass, and the final entry of that disposition is a wildcard ranked last, inbound, outbound and forwarded, for IPv4 and IPv6. The forwarded entry is what the builder and the test dataplane hold: XFRM sets the default of the namespace for it and VPP leaves that direction out (omitsCatchAllForward, internal/component/ike/engine/unmatched.go), so the tags prove nothing about forwarded traffic on either. A packet that meets the BYPASS entry has met a policy, so `unmatched bypass` is not a gap of this row (RULINGS R28 and the owner decision of 2026-10-20). The tagged tests send no packet and use a dataplane that accepts every entry. Gap is the case where the final entry is not in the dataplane, or the dataplane does not consult it, so the packet is not discarded. At the daemon's start internal/component/ike/engine/unmatched.go::installUnmatchedEntries goes on when the dataplane refuses an entry, by owner ruling 5c of 2026-11-20: Ze logs and reports the refusal, and Linux XFRM accepts what no policy matches, inbound, outbound and forwarded, in each direction whose entry or default was refused, until the entry goes in. Ze tries it again every 10 seconds (retryRefusedFinalEntries, internal/component/ike/engine/final_entry_retry.go), unless it holds a DISCARD back after a refused commit (missingRunningEntry, the same file). On Linux a start also runs without a final entry while it waits to take over the rules of an earlier Ze and the kernel holds none: the kernel does not list its rules, or a process that runs as root or as the user of Ze has the sign that an engine uses them (installWaitsLocked, internal/component/ike/dataplane/takeover_linux.go). Ze tries again every 10 seconds. The other paths are the four RFC4301-5.2-1 names after the start: a VPP WAN interface until Ze has bound it (unless the SPD of a Ze that was killed is still bound there), a VPP that restarts, until Ze has bound its SPD again, a change of `vpn ipsec backend`, and inbound multicast on VPP. On VPP they differ by direction: a bound SPD passes an inbound clear packet that matches nothing and drops an outbound one, so outbound traffic crosses undiscarded there only while no SPD is bound. Delivery on these paths is read in the code and the kernel and VPP sources the design page cites, and was not run Parent quote: If no policy is found in the SPD that matches a packet (for either inbound or outbound traffic), the packet MUST be discarded (§5) Scoped evidence only; all obligations outside tested remain unmet or unproven; zero whole-requirement credit. scope audit: stale-unit",
           "nightly-only": false,
           "annotation": {
             "kind": "partial",
@@ -125688,8 +125699,11 @@
           "audit": {
             "verdict": "partial",
             "meaning": "the tests enforce only the declared tested scope; the whole requirement remains unmet",
-            "note": "Re-judged 2027-01-02 after Review W3 BLOCKER #1-#3 edits in internal/component/ike/dataplane/vpp_policy.go and internal/component/ike/engine/apply.go (independent /ze-rfc-audit, mode rejudge; working-tree code and tests read, nothing run by the auditor; Phase 1 blind reading of RFC 4301 Section 4.4.1 and Section 5 / 5.2 completed first). RFC 4301 Section 5. Tested: \"If no policy is found in the SPD that matches a packet (for either inbound or outbound traffic)\". Gap: \"the packet MUST be discarded\". Producer: internal/component/ike/engine/unmatched.go::installUnmatchedEntries. The four tagged tests in internal/component/ike/engine/rfc4301_unmatched_test.go and internal/component/ike/ipsec/rfc4301_unmatched_test.go are unchanged: TestRFC4301UnmatchedDiscardIsTheLastEntryOfEveryDatabase (positive) and TestRFC4301UnmatchedNeverDiscardsWhatTheOperatorDidNotAskToDiscard (negative) verify catch-all policy construction and installation into a fake dataplane; TestRFC4301UnmatchedLeafIsReadAsWritten (positive) proves leaf parsing and default; TestRFC4301UnmatchedLeafRefusesAnUnknownWord remains a WEAK negative because its claim asserts refusal by name while its body checks only err != nil. None send packets. Review W3 BLOCKER #1-#3 fixes: (1) bindWANLocked (vpp_policy.go) now snapshots and restores desiredFinals, policyIface, and policySwIfIndex on !bestEffort reload failures and updates desiredFinals eagerly only when bestEffort is true (untagged TestVPPRefusedReloadPreservesDesiredFinals over fake VPP), preventing a refused reload from poisoning desiredFinals to BYPASS for a later lazy bind or VPP replay; (2) ensureSPD and installSPDEntry (vpp_policy.go) now enforce hasAllFourCatchAllParams(b.desiredFinals) and hasAllFourFinalsInSPDLocked() (IN/OUT x IPv4/IPv6) before binding an unbound VPP WAN interface, so lazy InstallPolicy(PolicyRoleCatchAll) no longer binds after 1/4 entries while the other 3 directions/families are absent (untagged TestVPPLazyCatchAllNeverBindsWithPartialFinals over fake VPP); (3) applyConfigLocked, endApply, releaseOldInterfaces (apply.go) and allPluginsReady (takeover.go) add deferStartupRelease (phase == applyStartup \u0026\u0026 !s.pluginsReady), keeping an earlier engine's VPP interface bindings intact until OnAllPluginsReady or a reload (untagged TestStartupDefersReleaseOldInterfacesUntilPluginsReady over fake takeoverDP). The {partial} gap paths remain: startup catch-all refusal (owner ruling 5c) and kernel takeover wait (installWaitsLocked), plus the four post-start VPP paths of RFC4301-5.2-1 (late/remade/rolled-back WAN interface until bound, VPP restart until re-bound, backend switch, inbound multicast on VPP). unmatched bypass is no gap per R28 and owner decision 2026-10-20. standards/rfc/short/rfc4301.md contains no inaccuracy about the fixed code. Verdict stays partial.",
-            "freshness": "fresh"
+            "note": "Re-judged 2027-01-02 after Review W3-5 edits in internal/component/ike/engine/apply.go, internal/component/ike/dataplane/vpp_restored.go, internal/component/ike/dataplane/vpp_policy.go, internal/component/ike/dataplane/vpp_takeover.go, internal/component/ike/engine/final_entry_retry.go, and internal/component/ike/engine/register.go (independent /ze-rfc-audit, mode rejudge; working-tree code and tests read, nothing run by the auditor; Phase 1 blind reading of RFC 4301 Section 4.4.1, Section 5, and Section 5.2 completed first). RFC 4301 Section 5. Tested: \"If no policy is found in the SPD that matches a packet (for either inbound or outbound traffic)\". Gap: \"the packet MUST be discarded\". Producer: internal/component/ike/engine/unmatched.go::installUnmatchedEntries. The four tagged tests in internal/component/ike/engine/rfc4301_unmatched_test.go and internal/component/ike/ipsec/rfc4301_unmatched_test.go are unchanged: TestRFC4301UnmatchedDiscardIsTheLastEntryOfEveryDatabase (positive) and TestRFC4301UnmatchedNeverDiscardsWhatTheOperatorDidNotAskToDiscard (negative) verify catch-all policy construction and installation into a fake dataplane; TestRFC4301UnmatchedLeafIsReadAsWritten (positive) proves leaf parsing and default; TestRFC4301UnmatchedLeafRefusesAnUnknownWord remains a WEAK negative because its claim asserts refusal by name while its body checks only err != nil. None send packets. Review W3-5 fixes: (1) reconcileDesiredStateLocked and replayDesiredPoliciesLocked (vpp_restored.go) gate the desiredFinals fallback loop on unbound == true so same-process VPP adoption does not install held-back final entries prematurely and returns false, nil when hasAllFourCatchAllParams(b.desiredFinals) \u0026\u0026 !b.hasAllFourFinalsInSPDLocked() so incomplete-finals adoption emits no false recovery event (untagged TestVPPBackendAdoptionDoesNotInstallHeldDesiredFinals over fake VPP); (2) vppRecovered and retryPolicyInterface (apply.go) clear discardInForce on recovery error, preserve an active holdsDiscard() hold when recovery failed a catch-all, and synchronize discardInForce and unmatchedRefused when VPP restarted and bound with all four catch-alls (untagged TestVPPRestartDuringDiscardHold over fake VPP); (3) clearPolicyInterface (apply.go), clearPolicyInterfaceLocked, emptySPDToDeleteLocked, releaseOldInterfacesLocked (vpp_policy.go), findOldAtCloseLocked (vpp_takeover.go), isDeletionOpen (apply.go), retryRefusedFinalEntries (final_entry_retry.go), and OnConfigRollback (register.go) clean up orphaned VPP SPD/SAs and entriesWait when vpn ipsec is emptied while takeover waited or on VPP (untagged TestClearPolicyInterfaceRemovesOrphanedVPPSPDWhenTakeoverWaits over fake VPP). The {partial} gap paths remain: startup catch-all refusal (owner ruling 5c) and kernel takeover wait (installWaitsLocked), plus the four post-start VPP paths of RFC4301-5.2-1 (late/remade/rolled-back WAN interface until bound, VPP restart until re-bound, backend switch, inbound multicast on VPP). unmatched bypass is no gap per R28 and owner decision 2026-10-20. standards/rfc/short/rfc4301.md contains no inaccuracy on this row. Verdict stays partial.",
+            "freshness": "stale-unit",
+            "moved": [
+              "internal/component/ike/engine/apply.go::clearPolicyInterface"
+            ]
           }
         },
         {
@@ -125867,8 +125881,12 @@
           "gated": true,
           "positive-test": "`internal/component/ike/engine/rfc4301_outbound_steps_linux_test.go` `TestRFC4301OutboundPacketTakesTheDispositionOfTheEntryItMatches` (unit/verify)",
           "negative-test": "`internal/component/ike/engine/rfc4301_outbound_steps_linux_test.go` `TestRFC4301OutboundPacketIsDiscardedByTheEntryItMatches` (unit/verify)",
-          "note": "",
+          "note": "{gap} on Linux XFRM, when a policy-based tunnel-mode Child SA at if_id 0 has the same prefix on both sides (such as 0.0.0.0/0 twice, which Ze proposes for a peer with no traffic-selector, or a wider selector the far end narrows to one prefix on both sides), internal/component/ike/engine/child.go::appendChildOutboundForwardPolicy and appendChildDeliveryPolicy omit the outbound forward and delivery entries because the kernel identifies policies by selector, direction and if_id alone, so packets sent by hosts behind Ze are dropped in FWD (XfrmInTmplMismatch), decrypted replies for the LAN re-enter the tunnel, and clear management traffic to Ze is dropped in IN (TestTunnelForEveryAddressCutsTheLANOff). Phase 2 warns at commit and in ze doctor under doctor-ipsec-tunnel-unnamed (internal/component/ike/engine/tunnel_hold_commit.go::unnamedTunnelWarnings) and logs and reports a live equal-prefix Child SA under doctor-ipsec-tunnel-same-prefix (child.go::warnSamePrefixChildSA, doctor_spd_install.go::childPolicyFindingsWithConfig); an operator avoids the gap on Linux by naming distinct prefixes with a lan-stays-here bypass (proven by strongSwan scenario all-traffic-of-a-lan and TestAllTrafficOfALANThroughATunnel) or using route-based vti bind, while phase 3 in spec-ipsec-tunnel-traffic-never-in-clear will refuse unnamed selectors at commit",
           "nightly-only": false,
+          "annotation": {
+            "kind": "gap",
+            "reason": "on Linux XFRM, when a policy-based tunnel-mode Child SA at if_id 0 has the same prefix on both sides (such as 0.0.0.0/0 twice, which Ze proposes for a peer with no traffic-selector, or a wider selector the far end narrows to one prefix on both sides), internal/component/ike/engine/child.go::appendChildOutboundForwardPolicy and appendChildDeliveryPolicy omit the outbound forward and delivery entries because the kernel identifies policies by selector, direction and if_id alone, so packets sent by hosts behind Ze are dropped in FWD (XfrmInTmplMismatch), decrypted replies for the LAN re-enter the tunnel, and clear management traffic to Ze is dropped in IN (TestTunnelForEveryAddressCutsTheLANOff). Phase 2 warns at commit and in ze doctor under doctor-ipsec-tunnel-unnamed (internal/component/ike/engine/tunnel_hold_commit.go::unnamedTunnelWarnings) and logs and reports a live equal-prefix Child SA under doctor-ipsec-tunnel-same-prefix (child.go::warnSamePrefixChildSA, doctor_spd_install.go::childPolicyFindingsWithConfig); an operator avoids the gap on Linux by naming distinct prefixes with a lan-stays-here bypass (proven by strongSwan scenario all-traffic-of-a-lan and TestAllTrafficOfALANThroughATunnel) or using route-based vti bind, while phase 3 in spec-ipsec-tunnel-traffic-never-in-clear will refuse unnamed selectors at commit"
+          },
           "covers": [
             {
               "polarity": "negative",
@@ -125973,7 +125991,7 @@
           "gated": true,
           "positive-test": "--",
           "negative-test": "--",
-          "note": "**audit: unimplemented** {gap} Ze installs a Child SA's PROTECT entry only together with the SA it negotiated (createFirstChildSA, internal/component/ike/engine/child.go) and handles no XFRM acquire, so no outbound packet invokes IKEv2; on Linux a packet that the configuration names for a policy-based tunnel with no SA yet, which no operator entry and no other tunnel takes, meets the hold of its peer and is dropped under either value of `unmatched` (peerHolds, internal/component/ike/engine/tunnel_hold.go); a tunnel whose networks the configuration does not name has no hold, so such a packet can leave by the delivery entry of another tunnel that brought it, and else takes the catch-all entry, which discards by default (RFC4301-4.4.1-3) and passes under `unmatched bypass`, as it does on VPP; on VPP after Ze was killed, a packet that the old tunnel carried takes instead the old tunnel entry until the next Ze takes the SPD over, and then an entry that drops it until the tunnel of its peer is back (HoldTunnels, internal/component/ike/dataplane/vpp_holds.go), and neither invokes IKEv2; no spec schedules traffic-triggered SA creation",
+          "note": "**audit: unimplemented, stale-unit** {gap} Ze installs a Child SA's PROTECT entry only together with the SA it negotiated (createFirstChildSA, internal/component/ike/engine/child.go) and handles no XFRM acquire, so no outbound packet invokes IKEv2; on Linux a packet that the configuration names for a policy-based tunnel with no SA yet, which no operator entry and no other tunnel takes, meets the hold of its peer and is dropped under either value of `unmatched` (peerHolds, internal/component/ike/engine/tunnel_hold.go); a tunnel whose networks the configuration does not name has no hold, so such a packet can leave by the delivery entry of another tunnel that brought it, and else takes the catch-all entry, which discards by default (RFC4301-4.4.1-3) and passes under `unmatched bypass`, as it does on VPP; on VPP after Ze was killed, a packet that the old tunnel carried takes instead the old tunnel entry until the next Ze takes the SPD over, and then an entry that drops it until the tunnel of its peer is back (HoldTunnels, internal/component/ike/dataplane/vpp_holds.go), and neither invokes IKEv2; no spec schedules traffic-triggered SA creation",
           "nightly-only": false,
           "annotation": {
             "kind": "gap",
@@ -125983,7 +126001,10 @@
             "verdict": "unimplemented",
             "meaning": "no code path enforces the requirement",
             "note": "Re-judged 2027-01-01 (independent /ze-rfc-audit, mode rejudge, after the takeover of the rules of a killed Ze on VPP and the release of the old WAN interface at the end of a commit; uncommitted code read, nothing run by the auditor; Ze's design pages were read before the RFC, so the reading was not blind) against RFC 4301 Section 5.1 step 3b: 'If the SPD entry calls for PROTECT, i.e., creation of an SA, the key management mechanism (e.g., IKEv2) is invoked to create the SA. If SA creation succeeds, a new outbound (SPD-S) cache entry is created, along with outbound and inbound SAD entries, otherwise the packet is discarded.' Unmet, as before: no outbound packet invokes IKEv2. parseSPDPolicy still refuses `protect` as an operator action, installChildSA still installs a PROTECT entry only with the SA that an exchange negotiated, and no reader of the kernel acquire message exists under internal, cmd or pkg. What changed in installChildSA is one call after the whole install, tunnelInForce, which ends the holds of that peer on VPP and creates no SA. The annotation said that a packet for a peer with no SA takes the catch-all entry. On VPP after a kill it meets the old tunnel entry and then a hold that drops it (HoldTunnels), so the annotation is corrected. Dropping there agrees with 'otherwise the packet is discarded'; under `unmatched bypass` at any other time the packet still passes. No test tags the row, so nothing enforces it. Re-judged 2027-01-01, evening (independent /ze-rfc-audit, mode rejudge; code read, nothing run by the auditor), after 62b42f16c4 (one ordered list for each kernel selector) and the uncommitted holds. Unmet, as before: nothing reads the kernel's acquire message, so no packet invokes IKEv2. installChildSA changed in one place: a Child SA that replaces none asks the registry for another one of its peer, so that a failed install gives the policies back to it. Was it wrong before? The lab showed on 2027-01-01 that a hub sent the traffic for a spoke that is down in the clear. So this row's annotation was wrong then. It said that a packet for a peer with no SA takes the catch-all entry, which discards by default. On a hub it met the delivery entry of the tunnel that brought it, a BYPASS, and left in the clear under `unmatched discard` too, against 'otherwise the packet is discarded'. The verdict was unimplemented already, so no status was too good. Now each tunnel that names its traffic has a hold before every delivery entry (peerHolds, PriorityTunnelHold before PriorityTunnelDelivery; TestHoldStopsWhatAnotherTunnelDelivers sends the packet on a real kernel and carries no tag). A tunnel that names no networks has none, so its packets can still leave that way, and the annotation says so. No test tags the row.",
-            "freshness": "fresh"
+            "freshness": "stale-unit",
+            "moved": [
+              "internal/component/ike/engine/child.go::installChildSA"
+            ]
           }
         },
         {
@@ -126394,7 +126415,7 @@
           "gated": true,
           "positive-test": "--",
           "negative-test": "--",
-          "note": "**audit: unimplemented** {gap} re-examined under RULINGS R28 and narrowed by the owner decision of 2026-10-20. Where the catch-all is installed (installUnmatched, internal/component/ike/engine/unmatched.go, ranked last at dataplane.PriorityUnmatched, including VPP's bound WAN SPD via `CatchAllSupported() == nil` with `PriorityUnmatched \u003c-\u003e math.MinInt32` and omitting `SADirFwd`, and OSPFv3 RFC 4552 manual keys via per-interface protocol 89 `PolicyRoleOSPFCatchAll` DISCARD entries in `internal/plugins/ospf/ipsec_install.go`) every inbound packet the IKE engine's SPD-I judges meets an entry (on XFRM a packet to be forwarded meets the default of the namespace that Ze sets, and not an entry; for the OSPFv3 entries that is protocol 89 alone, and the IPsec barrier of RFC 4552 Section 11 covers no other traffic) and the action is the RFC4301-4.4.1-3 choice (discard under `unmatched discard`, bypass under `unmatched bypass`: a packet that meets a BYPASS entry has met an entry, so neither disposition is a gap of this row, per RULINGS R28 and the owner decision of 2026-10-20). Five paths remain where an inbound packet can meet no SPD-I entry and the dataplane delivers it. The first is the daemon's start, by owner ruling 5c of 2026-11-20: a start whose catch-all the dataplane refuses is not refused, but installs every catch-all entry the dataplane accepts, logs the refusal at Error under doctor-ipsec-spd-catch-all-missing, records no discard in force and has the ipsec-spd-install doctor check report the catch-all NOT in force (assertUnmatched, internal/component/ike/engine/apply.go; installUnmatchedAtStart, internal/component/ike/engine/unmatched.go; TestUnmatchedInstallFailureAtStartIsReportedByDoctor), so from that start until the entry goes in, an inbound packet no other entry matches meets no SPD-I entry in a direction whose entry was refused and the dataplane delivers it. The engine tries the refused entry again every 10 seconds, so the window ends at the first retry the dataplane accepts, and it stays open for as long as the dataplane refuses (retryRefusedFinalEntries, internal/component/ike/engine/final_entry_retry.go; TestFinalEntryRetriedAfterStart, TestFinalEntryRetryInstallsAgainstTheKernel); a retry holds a DISCARD back while a refused commit has left an operator entry of the running configuration missing, and the window then lasts until a restart of Ze, an accepted `vpn ipsec` commit, or a refused one that puts the entry back and so lets the next retry run, and on VPP also until the SPD has to be bound again, as after a restart of VPP (missingRunningEntry, the same file; TestHoldEndsWhenTheSPDIsNotBound, TestRetryHoldsTheDiscardWhileARunningEntryIsMissing). The timer serves VPP too, where an address event (retryPolicyInterface, internal/component/ike/engine/apply.go) installs the entry too, under the same hold (TestAddressEventHoldsTheDiscardWhileARunningEntryIsMissing, TestVPPFinalEntryRetriedKeepsTheTunnelEntries, TestBoundInterfaceRefusalLoggedOncePerCause). On Linux a start also runs without a final entry while it waits to take over the rules of an earlier Ze and the kernel holds none: the kernel does not list its rules, or a process that runs as root or as the user of Ze has the sign that an engine uses them (installWaitsLocked, internal/component/ike/dataplane/takeover_linux.go). Ze tries again every 10 seconds. A bound XFRM interface whose own final entry the start could not install is reported the same way, is tried again on the same timer, and gets none of its if_id 0 exemptions until the entry is in (recordInterfaceCatchAllAtStart, internal/component/ike/engine/unmatched_xfrm_interface.go; TestInterfaceSPDCatchAllInstallFailureAtStartIsReportedByDoctor, TestInterfaceFinalEntryRetriedAfterStart). An XFRM interface that returns under a new if_id while Ze runs lacks its final entry in the same way when the kernel refuses it at that if_id: an address event has no commit to refuse, so the refusal is recorded, reported and tried again in the same way (followXFRMInterfaces, the same file; TestAddressEventRecordsARefusedInterfaceFinalEntry). At such an interface the entry is missing but no delivery was found: Ze refuses transport mode beside `vti bind` and requests no crypto offload, and the kernel drops a decapsulated tunnel-mode packet that no policy matches. The second is a VPP WAN interface that binds: BindPolicyInterface (internal/component/ike/dataplane/vpp_policy.go) puts the catch-all into the SPD before it binds (TestVPPFinalEntryPrecedesTheBind), so an inbound unicast packet meets it from the bind on, unless VPP refused an entry at a start, a late bind or a replay. Until the bind VPP judges nothing on that interface, unless the SPD of a Ze that was killed is still bound there. So a WAN interface that appears while Ze runs passes packets until Ze has bound it. So does one that was deleted and made again under the same number, where VPP lists the old binding and judges nothing (bindingLocked, internal/component/ike/dataplane/vpp_binding.go; TestDeadBindingIsMadeAgain, TestRemadeWANInterfaceIsBoundAgain). So does the interface that a commit left, when the daemon takes that commit back after every plugin had applied it (compensateReload, internal/component/plugin/server/reload.go), because Ze released the interface by then. The third is a VPP that restarts under a running Ze: the replay binds last too (reconcileDesiredStateLocked, internal/component/ike/dataplane/vpp_restored.go; TestVPPReplayInstallsTheFinalEntryFirst), but the new VPP judges no packet before that bind. A VPP that Ze only lost contact with keeps the SPD and its binding. When the new VPP refuses a final entry the replay binds without it, and when it refuses the bind, or does not say which rules it holds, nothing is bound. Ze records each and tries again every 10 seconds (TestRefusedBindAfterVPPCameBackIsTriedAgain), a refused final entry only while the DISCARD is not held back, and none of them while a commit that deletes `vpn ipsec` is open (deletionOpen, internal/component/ike/engine/apply.go). The fourth is a commit that changes `vpn ipsec backend`: applyReloadWithBackendSwitch (internal/component/ike/engine/apply.go) releases the whole SPD of the old backend before it loads the new one and installs the catch-all there, so an inbound packet can cross in between, and when the new backend fails and the previous one then cannot be restored (restoreBackendLocked, the same file), the commit is refused with that error. When the previous backend does not load, no catch-all is left, no refusal is recorded for ipsec-spd-install and no retry runs, until a later `vpn ipsec` commit or a restart of Ze. When it loads and its configuration is refused, what went in before the refused step stays, and on VPP the next address event binds with the final entries. The fifth is inbound multicast on VPP: binding the SPD puts it on the unicast arcs alone, so a multicast packet meets no SPD-I entry while the catch-all is in (ipsec_set_interface_spd, docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md, \"Facts\"). For IPv6 that is inferred from the arc names. The tests named with the first path run the missing entry, its report and its retry; that the dataplane then delivers the packet is read and was not run. The order of the second and the third is tested over a fake VPP. Delivery on the four other paths, as the code is now, was not run. A reload whose catch-all cannot be installed fails under either disposition, a platform without XFRM included (TestUnmatchedInstallFailureFailsTheReload, TestUnmatchedWithNoEnforcingDataplaneIsAnError), a start with no dataplane loaded is refused (TestUnmatchedWithNoDataplaneRefusesTheStart), a reload whose bound XFRM interface's own final entry at its if_id is refused fails too and keeps that interface's if_id 0 exemptions out (installXFRMInterfaceEntries, internal/component/ike/engine/unmatched_xfrm_interface.go; TestInterfaceSPDCatchAllInstallFailureFailsTheApply), and `unmatched discard` is refused at verify where the dataplane says ahead of time it cannot hold the entry (verifyUnmatchedEnforceable). applyConfig (internal/component/ike/engine/apply.go) installs the catch-all before any other SPD entry on XFRM, and on VPP after the IKE BYPASS entries of the bound interface. How the engine ends decides what stays (rulesAtEnd, internal/component/ike/engine/engine_end.go). On Linux an announced stop and a deleted `vpn ipsec` take every entry out, the catch-all last, and it stays with a warning when another removal failed (warnSPDLeft, spd_left.go). On VPP a deleted `vpn ipsec` does the same, and at a stop the entries stay until VPP ends. After a planned restart, a restart of the plugin, a kill or a crash the entries stay, in the kernel and in VPP, and the next Ze takes them over (HoldTunnels, internal/component/ike/dataplane/takeover_linux.go and vpp_takeover.go). Each old final entry stays until the new one of its direction and family is in (TestRefusedFinalKeepsTheOldOne), so a final entry that VPP refuses at such a start leaves the old one in force. When the `vpn ipsec` block is removed on VPP, the peers stop, and the interface keeps the SPD with its catch-all until every plugin has applied the commit. Then the interface is unbound, and the operator entries and the catch-all go after it (clearPolicyInterface, internal/component/ike/engine/apply.go; TestInterfaceIsReleasedWithTheTransaction). An interface that a commit leaves for another one keeps its SPD as long. OSPFv3 manual-key entries manage their own per-interface protocol 89 `PolicyRoleOSPFCatchAll` DISCARD entry installed before PROTECT policies and removed last (`internal/plugins/ospf/ipsec_install.go`). TestRFC4301InboundClearPacketMatchingNoEntryFollowsTheUnmatchedLeaf shows the installed catch-all deciding an inbound clear packet on XFRM",
+          "note": "**audit: unimplemented, stale-unit** {gap} re-examined under RULINGS R28 and narrowed by the owner decision of 2026-10-20. Where the catch-all is installed (installUnmatched, internal/component/ike/engine/unmatched.go, ranked last at dataplane.PriorityUnmatched, including VPP's bound WAN SPD via `CatchAllSupported() == nil` with `PriorityUnmatched \u003c-\u003e math.MinInt32` and omitting `SADirFwd`, and OSPFv3 RFC 4552 manual keys via per-interface protocol 89 `PolicyRoleOSPFCatchAll` DISCARD entries in `internal/plugins/ospf/ipsec_install.go`) every inbound packet the IKE engine's SPD-I judges meets an entry (on XFRM a packet to be forwarded meets the default of the namespace that Ze sets, and not an entry; for the OSPFv3 entries that is protocol 89 alone, and the IPsec barrier of RFC 4552 Section 11 covers no other traffic) and the action is the RFC4301-4.4.1-3 choice (discard under `unmatched discard`, bypass under `unmatched bypass`: a packet that meets a BYPASS entry has met an entry, so neither disposition is a gap of this row, per RULINGS R28 and the owner decision of 2026-10-20). Five paths remain where an inbound packet can meet no SPD-I entry and the dataplane delivers it. The first is the daemon's start, by owner ruling 5c of 2026-11-20: a start whose catch-all the dataplane refuses is not refused, but installs every catch-all entry the dataplane accepts, logs the refusal at Error under doctor-ipsec-spd-catch-all-missing, records no discard in force and has the ipsec-spd-install doctor check report the catch-all NOT in force (assertUnmatched, internal/component/ike/engine/apply.go; installUnmatchedAtStart, internal/component/ike/engine/unmatched.go; TestUnmatchedInstallFailureAtStartIsReportedByDoctor), so from that start until the entry goes in, an inbound packet no other entry matches meets no SPD-I entry in a direction whose entry was refused and the dataplane delivers it. The engine tries the refused entry again every 10 seconds, so the window ends at the first retry the dataplane accepts, and it stays open for as long as the dataplane refuses (retryRefusedFinalEntries, internal/component/ike/engine/final_entry_retry.go; TestFinalEntryRetriedAfterStart, TestFinalEntryRetryInstallsAgainstTheKernel); a retry holds a DISCARD back while a refused commit has left an operator entry of the running configuration missing, and the window then lasts until a restart of Ze, an accepted `vpn ipsec` commit, or a refused one that puts the entry back and so lets the next retry run, and on VPP also until the SPD has to be bound again, as after a restart of VPP (missingRunningEntry, the same file; TestHoldEndsWhenTheSPDIsNotBound, TestRetryHoldsTheDiscardWhileARunningEntryIsMissing). The timer serves VPP too, where an address event (retryPolicyInterface, internal/component/ike/engine/apply.go) installs the entry too, under the same hold (TestAddressEventHoldsTheDiscardWhileARunningEntryIsMissing, TestVPPFinalEntryRetriedKeepsTheTunnelEntries, TestBoundInterfaceRefusalLoggedOncePerCause). On Linux a start also runs without a final entry while it waits to take over the rules of an earlier Ze and the kernel holds none: the kernel does not list its rules, or a process that runs as root or as the user of Ze has the sign that an engine uses them (installWaitsLocked, internal/component/ike/dataplane/takeover_linux.go). Ze tries again every 10 seconds. A bound XFRM interface whose own final entry the start could not install is reported the same way, is tried again on the same timer, and gets none of its if_id 0 exemptions until the entry is in (recordInterfaceCatchAllAtStart, internal/component/ike/engine/unmatched_xfrm_interface.go; TestInterfaceSPDCatchAllInstallFailureAtStartIsReportedByDoctor, TestInterfaceFinalEntryRetriedAfterStart). An XFRM interface that returns under a new if_id while Ze runs lacks its final entry in the same way when the kernel refuses it at that if_id: an address event has no commit to refuse, so the refusal is recorded, reported and tried again in the same way (followXFRMInterfaces, the same file; TestAddressEventRecordsARefusedInterfaceFinalEntry). At such an interface the entry is missing but no delivery was found: Ze refuses transport mode beside `vti bind` and requests no crypto offload, and the kernel drops a decapsulated tunnel-mode packet that no policy matches. The second is a VPP WAN interface that binds: BindPolicyInterface (internal/component/ike/dataplane/vpp_policy.go) puts the catch-all into the SPD before it binds (TestVPPFinalEntryPrecedesTheBind), so an inbound unicast packet meets it from the bind on, unless VPP refused an entry at a start, a late bind or a replay. Until the bind VPP judges nothing on that interface, unless the SPD of a Ze that was killed is still bound there. So a WAN interface that appears while Ze runs passes packets until Ze has bound it. So does one that was deleted and made again under the same number, where VPP lists the old binding and judges nothing (bindingLocked, internal/component/ike/dataplane/vpp_binding.go; TestDeadBindingIsMadeAgain, TestRemadeWANInterfaceIsBoundAgain). So does the interface that a commit left, when the daemon takes that commit back after every plugin had applied it (compensateReload, internal/component/plugin/server/reload.go), because Ze released the interface by then. The third is a VPP that restarts under a running Ze: the replay binds last too (reconcileDesiredStateLocked, internal/component/ike/dataplane/vpp_restored.go; TestVPPReplayInstallsTheFinalEntryFirst), but the new VPP judges no packet before that bind. A VPP that Ze only lost contact with keeps the SPD and its binding. When the new VPP refuses a final entry the replay binds without it, and when it refuses the bind, or does not say which rules it holds, nothing is bound. Ze records each and tries again every 10 seconds (TestRefusedBindAfterVPPCameBackIsTriedAgain), a refused final entry only while the DISCARD is not held back, and none of them while a commit that deletes `vpn ipsec` is open (deletionOpen, internal/component/ike/engine/apply.go). The fourth is a commit that changes `vpn ipsec backend`: applyReloadWithBackendSwitch (internal/component/ike/engine/apply.go) releases the whole SPD of the old backend before it loads the new one and installs the catch-all there, so an inbound packet can cross in between, and when the new backend fails and the previous one then cannot be restored (restoreBackendLocked, the same file), the commit is refused with that error. When the previous backend does not load, no catch-all is left, no refusal is recorded for ipsec-spd-install and no retry runs, until a later `vpn ipsec` commit or a restart of Ze. When it loads and its configuration is refused, what went in before the refused step stays, and on VPP the next address event binds with the final entries. The fifth is inbound multicast on VPP: binding the SPD puts it on the unicast arcs alone, so a multicast packet meets no SPD-I entry while the catch-all is in (ipsec_set_interface_spd, docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md, \"Facts\"). For IPv6 that is inferred from the arc names. The tests named with the first path run the missing entry, its report and its retry; that the dataplane then delivers the packet is read and was not run. The order of the second and the third is tested over a fake VPP. Delivery on the four other paths, as the code is now, was not run. A reload whose catch-all cannot be installed fails under either disposition, a platform without XFRM included (TestUnmatchedInstallFailureFailsTheReload, TestUnmatchedWithNoEnforcingDataplaneIsAnError), a start with no dataplane loaded is refused (TestUnmatchedWithNoDataplaneRefusesTheStart), a reload whose bound XFRM interface's own final entry at its if_id is refused fails too and keeps that interface's if_id 0 exemptions out (installXFRMInterfaceEntries, internal/component/ike/engine/unmatched_xfrm_interface.go; TestInterfaceSPDCatchAllInstallFailureFailsTheApply), and `unmatched discard` is refused at verify where the dataplane says ahead of time it cannot hold the entry (verifyUnmatchedEnforceable). applyConfig (internal/component/ike/engine/apply.go) installs the catch-all before any other SPD entry on XFRM, and on VPP after the IKE BYPASS entries of the bound interface. How the engine ends decides what stays (rulesAtEnd, internal/component/ike/engine/engine_end.go). On Linux an announced stop and a deleted `vpn ipsec` take every entry out, the catch-all last, and it stays with a warning when another removal failed (warnSPDLeft, spd_left.go). On VPP a deleted `vpn ipsec` does the same, and at a stop the entries stay until VPP ends. After a planned restart, a restart of the plugin, a kill or a crash the entries stay, in the kernel and in VPP, and the next Ze takes them over (HoldTunnels, internal/component/ike/dataplane/takeover_linux.go and vpp_takeover.go). Each old final entry stays until the new one of its direction and family is in (TestRefusedFinalKeepsTheOldOne), so a final entry that VPP refuses at such a start leaves the old one in force. When the `vpn ipsec` block is removed on VPP, the peers stop, and the interface keeps the SPD with its catch-all until every plugin has applied the commit. Then the interface is unbound, and the operator entries and the catch-all go after it (clearPolicyInterface, internal/component/ike/engine/apply.go; TestInterfaceIsReleasedWithTheTransaction). An interface that a commit leaves for another one keeps its SPD as long. OSPFv3 manual-key entries manage their own per-interface protocol 89 `PolicyRoleOSPFCatchAll` DISCARD entry installed before PROTECT policies and removed last (`internal/plugins/ospf/ipsec_install.go`). TestRFC4301InboundClearPacketMatchingNoEntryFollowsTheUnmatchedLeaf shows the installed catch-all deciding an inbound clear packet on XFRM",
           "nightly-only": false,
           "annotation": {
             "kind": "gap",
@@ -126403,8 +126424,11 @@
           "audit": {
             "verdict": "unimplemented",
             "meaning": "no code path enforces the requirement",
-            "note": "Re-judged 2027-01-02 after Review W3 BLOCKER #1-#3 edits in internal/component/ike/dataplane/vpp_policy.go and internal/component/ike/engine/apply.go (independent /ze-rfc-audit, mode rejudge; working-tree code read, nothing run by the auditor; Phase 1 blind reading of RFC 4301 Section 4.4.1 and Section 5.2 completed first). RFC 4301 Section 5.2 step 3b: \"(No SAs are created in response to receipt of a packet that requires IPsec protection; only BYPASS or DISCARD cache entries can be created this way.) If there is no match, discard the traffic.\" Clause 1 stays met (no XFRM acquire reader; VPP ipsec_input drops cleartext matching PROTECT rather than creating an SA). Clause 2 stays unmet on the same five paths as RFC4301-5.2-1: (1) startup catch-all refusal (owner ruling 5c) or kernel takeover wait (installWaitsLocked) until the 10s retry installs it (or while missingRunningEntry holds DISCARD back); (2) a VPP WAN interface until bound (late interface, remade dead binding, or rolled-back commit after every plugin applied); (3) VPP restart until replay binds; (4) vpn ipsec backend switch (and failed restore); (5) inbound multicast on VPP (unicast arcs alone). Review W3 BLOCKER #1-#3 fixes: (1) bindWANLocked (vpp_policy.go) preserves desiredFinals, policyIface, and policySwIfIndex on !bestEffort reload failures (untagged TestVPPRefusedReloadPreservesDesiredFinals); (2) ensureSPD and installSPDEntry (vpp_policy.go) gate unbound VPP WAN binding on all 4 catch-all entries (IN/OUT x IPv4/IPv6) via hasAllFourCatchAllParams and hasAllFourFinalsInSPDLocked (untagged TestVPPLazyCatchAllNeverBindsWithPartialFinals); (3) applyConfigLocked, endApply, releaseOldInterfaces (apply.go) and allPluginsReady (takeover.go) defer ReleaseOldInterfaces via deferStartupRelease until OnAllPluginsReady or a reload (untagged TestStartupDefersReleaseOldInterfacesUntilPluginsReady). unmatched bypass is no gap per R28 and owner decision 2026-10-20. standards/rfc/short/rfc4301.md contains no inaccuracy about the fixed code. No test tags RFC4301-5.2-9 (TestRFC4301InboundClearPacketMatchingNoEntryFollowsTheUnmatchedLeaf remains untagged because of the gap paths). Verdict stays unimplemented.",
-            "freshness": "fresh"
+            "note": "Re-judged 2027-01-02 after Review W3-5 edits in internal/component/ike/engine/apply.go, internal/component/ike/dataplane/vpp_restored.go, internal/component/ike/dataplane/vpp_policy.go, internal/component/ike/dataplane/vpp_takeover.go, internal/component/ike/engine/final_entry_retry.go, and internal/component/ike/engine/register.go (independent /ze-rfc-audit, mode rejudge; working-tree code read, nothing run by the auditor; Phase 1 blind reading of RFC 4301 Section 4.4.1 and Section 5.2 completed first). RFC 4301 Section 5.2 step 3b: \"(No SAs are created in response to receipt of a packet that requires IPsec protection; only BYPASS or DISCARD cache entries can be created this way.) If there is no match, discard the traffic.\" Clause 1 stays met (no XFRM acquire reader; VPP ipsec_input drops cleartext matching PROTECT rather than creating an SA). Clause 2 stays unmet on the same five paths as RFC4301-5.2-1: (1) startup catch-all refusal (owner ruling 5c) or kernel takeover wait (installWaitsLocked) until the 10s retry installs it (or while missingRunningEntry holds DISCARD back); (2) a VPP WAN interface until bound (late interface, remade dead binding, or rolled-back commit after every plugin applied); (3) VPP restart until replay binds; (4) vpn ipsec backend switch (and failed restore); (5) inbound multicast on VPP (unicast arcs alone). Review W3-5 fixes: (1) reconcileDesiredStateLocked and replayDesiredPoliciesLocked (vpp_restored.go) gate the desiredFinals fallback loop on unbound == true so same-process VPP adoption does not install held-back final entries prematurely and returns false, nil when hasAllFourCatchAllParams(b.desiredFinals) \u0026\u0026 !b.hasAllFourFinalsInSPDLocked() (untagged TestVPPBackendAdoptionDoesNotInstallHeldDesiredFinals over fake VPP); (2) vppRecovered and retryPolicyInterface (apply.go) preserve an active holdsDiscard() hold when VPP recovery failed a catch-all and synchronize discardInForce and unmatchedRefused when VPP restarted and bound with all four catch-alls (untagged TestVPPRestartDuringDiscardHold over fake VPP); (3) clearPolicyInterface (apply.go), clearPolicyInterfaceLocked, emptySPDToDeleteLocked, releaseOldInterfacesLocked (vpp_policy.go), findOldAtCloseLocked (vpp_takeover.go), isDeletionOpen (apply.go), retryRefusedFinalEntries (final_entry_retry.go), and OnConfigRollback (register.go) remove orphaned VPP SPD/SAs and clear entriesWait when vpn ipsec is emptied while takeover waited or on VPP (untagged TestClearPolicyInterfaceRemovesOrphanedVPPSPDWhenTakeoverWaits over fake VPP). unmatched bypass is no gap per R28 and owner decision 2026-10-20. standards/rfc/short/rfc4301.md contains no inaccuracy on this row. No test tags RFC4301-5.2-9 (TestRFC4301InboundClearPacketMatchingNoEntryFollowsTheUnmatchedLeaf remains untagged because of the gap paths). Verdict stays unimplemented.",
+            "freshness": "stale-unit",
+            "moved": [
+              "internal/component/ike/engine/apply.go::clearPolicyInterface"
+            ]
           }
         },
         {
@@ -128777,7 +128801,7 @@
         "optional-profiles": [],
         "path": "",
         "walked": true,
-        "mandatory-proven": 68,
+        "mandatory-proven": 67,
         "mandatory-total": 102,
         "optional-proven": 1,
         "optional-total": 3,
@@ -128785,13 +128809,13 @@
           "must": {
             "total": 102,
             "kept": 102,
-            "ze-proven": 65,
+            "ze-proven": 64,
             "os-verified": 3,
             "os-gap": 0,
             "proof-pending": 0,
             "exclusion-unchecked": 0,
             "not-assessed": 0,
-            "not-built": 34,
+            "not-built": 35,
             "not-owed": 0,
             "not-owed-by-kind": {}
           },
@@ -128810,7 +128834,7 @@
         },
         "mandatory-by-kind": {
           "os": 3,
-          "unit": 65
+          "unit": 64
         },
         "unmet": [
           "RFC4301-4.1-5",
@@ -128828,6 +128852,7 @@
           "RFC4301-4.4.2.1-17",
           "RFC4301-4.4.3.3-1",
           "RFC4301-5-1",
+          "RFC4301-5.1-5",
           "RFC4301-5.1-7",
           "RFC4301-5.1.2.1-1",
           "RFC4301-5.2-1",
@@ -143780,7 +143805,7 @@
           "gated": true,
           "positive-test": "`internal/plugins/fib/kernel/rfc4724_restarting_fib_test.go` `TestRFC4724RestartingSpeakerForwardingState` (unit/verify), `internal/plugins/fib/vpp/rfc4724_hidden_leftover_test.go` `TestVPPMarksTheLeftoversAnotherSourceHides` (unit/verify)",
           "negative-test": "`internal/plugins/fib/kernel/rfc4724_restarting_fib_test.go` `TestRFC4724RestartingSpeakerForwardingState` (unit/verify), `internal/plugins/fib/vpp/rfc4724_hidden_leftover_test.go` `TestVPPMarksTheLeftoversAnotherSourceHides` (unit/verify)",
-          "note": "",
+          "note": "**audit: enforced, stale-unit**",
           "nightly-only": false,
           "covers": [
             {
@@ -143856,7 +143881,10 @@
             "verdict": "enforced",
             "meaning": "the tests do what the requirement demands",
             "note": "Independent re-judgement 2027-01-01 of the working tree, by reading; the judge ran no test. RFC 4724 Section 4.1: \"and MUST mark them as stale.\" fib-kernel: startupSweep counts each listed route in staleRoutes under its prefix and table, and recordInstalledLocked clears the mark when a change installs that key. The test requires the mark on both surviving routes, and none on the refreshed one or on a new one, before the sweep. fib-vpp is now tagged too: readLeftovers walks each table once for every source, marks a route that VPP forwards by Ze's source as stale, and marks as hidden each prefix whose source can hide a route of Ze, because VPP does not say whether one is there. TestVPPMarksTheLeftoversAnotherSourceHides requires exactly the stale route and the four hidden prefixes, none for a source behind Ze's, and the loss of both kinds of mark when this run installs the prefix. Its fake keeps one route for each source and lists a prefix once under its best source, which is what the live VPP v26.06 run showed. Limits: a hidden mark is a possible leftover, not a known one; the fake holds IPv4 tables alone; when a table cannot be read fib-vpp marks nothing and the doctor check says so.",
-            "freshness": "fresh"
+            "freshness": "stale-unit",
+            "moved": [
+              "internal/plugins/fib/vpp/routesource.go::routeSource.readLeftovers"
+            ]
           }
         },
         {
@@ -143867,7 +143895,7 @@
           "gated": true,
           "positive-test": "`internal/plugins/fib/kernel/rfc4724_restarting_fib_test.go` `TestRFC4724RestartingSpeakerForwardingState` (unit/verify), `internal/plugins/fib/vpp/rfc4724_stale_sweep_test.go` `TestVPPStaleRouteOutlivesTheSelectionDeferral` (unit/verify)",
           "negative-test": "--",
-          "note": "{single-polarity} fib-kernel's startupSweep (internal/plugins/fib/kernel/fibkernel.go) and fib-vpp's markStale (internal/plugins/fib/vpp/routesource.go) list the surviving routes and note them as stale in Ze's own memory alone, with zero modifications, replacements, or metric or preference downgrades in the kernel or in VPP, so stale routes forward identically to fresh routes with no code path that differentiates stale forwarding entries",
+          "note": "**audit: enforced, stale-unit** {single-polarity} fib-kernel's startupSweep (internal/plugins/fib/kernel/fibkernel.go) and fib-vpp's markStale (internal/plugins/fib/vpp/routesource.go) list the surviving routes and note them as stale in Ze's own memory alone, with zero modifications, replacements, or metric or preference downgrades in the kernel or in VPP, so stale routes forward identically to fresh routes with no code path that differentiates stale forwarding entries",
           "nightly-only": false,
           "annotation": {
             "kind": "single-polarity",
@@ -143914,7 +143942,10 @@
             "verdict": "enforced",
             "meaning": "the tests do what the requirement demands",
             "note": "Independent re-judgement 2027-01-01 of the working tree, by reading; the judge ran no test. RFC 4724 Section 4.1: \"It MUST NOT differentiate between stale and other information during forwarding.\" Ze could differentiate only by changing the entry that the data plane holds. startupSweep is unchanged and changes no kernel route; the kernel test requires no delete, replace or add after it. markStale changed: it now lists the routes of every source and keeps two sets, stale and hidden, in Ze's memory. It still sends VPP dumps alone. The removal under a hidden prefix is sent by the sweep of its instance, never while BGP defers. TestVPPStaleRouteOutlivesTheSelectionDeferral requires no ip_route_add_del_v2 while BGP defers. The single-polarity annotation is still right: no code path treats a stale entry differently. Limit: the VPP count starts after the writer opened.",
-            "freshness": "fresh"
+            "freshness": "stale-unit",
+            "moved": [
+              "internal/plugins/fib/vpp/routesource.go::routeSource.readLeftovers"
+            ]
           }
         },
         {
@@ -144167,7 +144198,7 @@
           "gated": true,
           "positive-test": "`internal/plugins/fib/kernel/rfc4724_restarting_fib_test.go` `TestRFC4724RestartingSpeakerForwardingState` (unit/verify), `internal/plugins/fib/kernel/rfc4724_sweep_instance_test.go` `TestSweepLeavesTheInstanceStillDeferred` (unit/verify), `internal/plugins/fib/kernel/rfc4724_sweep_instance_test.go` `TestShortBoundFedInstanceOutlastsItsFeeder` (unit/verify), `internal/plugins/fib/kernel/rfc4724_sweep_replay_test.go` `TestRouteRefreshedAfterTheCompletionIsNotSwept` (unit/verify), `internal/plugins/fib/kernel/rfc4724_sweep_replay_test.go` `TestUnansweredReplayIsAskedAgainAndBounded` (unit/verify), `internal/plugins/fib/vpp/rfc4724_hidden_leftover_test.go` `TestVPPHiddenLeftoverGoesWithItsInstance` (unit/verify), `internal/plugins/fib/vpp/rfc4724_stale_sweep_test.go` `TestVPPStaleRouteOutlivesTheSelectionDeferral` (unit/verify), `internal/plugins/fib/vpp/rfc4724_stale_sweep_test.go` `TestVPPStaleSweepIsBounded` (unit/verify), `internal/plugins/fib/vpp/rfc4724_stale_sweep_test.go` `TestVPPSweepsEachInstanceAlone` (unit/verify)",
           "negative-test": "`internal/component/sysrib/rfc4724_replay_answer_test.go` `TestReplayAnswerFollowsEveryEarlierChange` (unit/verify), `internal/plugins/fib/kernel/rfc4724_restarting_fib_test.go` `TestRFC4724RestartingSpeakerForwardingState` (unit/verify), `internal/plugins/fib/kernel/rfc4724_sweep_instance_test.go` `TestSweepLeavesTheInstanceStillDeferred` (unit/verify), `internal/plugins/fib/kernel/rfc4724_sweep_instance_test.go` `TestSweepWaitsForANamedInstanceAlone` (unit/verify), `internal/plugins/fib/kernel/rfc4724_sweep_instance_test.go` `TestInstanceThatWaitedForNothingIsSweptAtSweepDelay` (unit/verify), `internal/plugins/fib/kernel/rfc4724_sweep_replay_test.go` `TestRouteRefreshedAfterTheCompletionIsNotSwept` (unit/verify), `internal/plugins/fib/vpp/rfc4724_hidden_leftover_test.go` `TestVPPHiddenLeftoverGoesWithItsInstance` (unit/verify), `internal/plugins/fib/vpp/rfc4724_stale_sweep_test.go` `TestVPPStaleRouteOutlivesTheSelectionDeferral` (unit/verify), `internal/plugins/fib/vpp/rfc4724_stale_sweep_test.go` `TestVPPSweepsEachInstanceAlone` (unit/verify)",
-          "note": "",
+          "note": "**audit: enforced, stale-unit**",
           "nightly-only": false,
           "covers": [
             {
@@ -144481,7 +144512,10 @@
             "verdict": "enforced",
             "meaning": "the tests do what the requirement demands",
             "note": "Independent re-judgement 2027-01-01 of the working tree, by reading; the judge ran no test. RFC 4724 Section 4.1: \"After the BGP speaker performs route selection, the forwarding state of the speaker MUST be updated and any previously marked stale information MUST be removed.\" The earlier verdict missed one case: VPP lists a prefix only under the source that forwards it, so a leftover that another source hid was not marked and stayed for ever. Now newSweepSchedule runs sweepHiddenRoutes after sweepInstanceRoutes for each due instance: it asks VPP to remove Ze's own route under each hidden prefix that this run has not installed or removed since. TestVPPHiddenLeftoverGoesWithItsInstance runs the real schedule, batched or not, on a fake that hides routes as VPP does. It requires no removal before the sweep delay, then exactly the due removals, the leftover of the instance that still defers kept until that instance completes, the other owners' routes kept, and no forwarding by the leftover once the other route goes; the prefix announced again is the control and does forward. TestVPPHiddenLeftoverDeployment covers the same on a live VPP v26.06, where its caller reports a pass. For both writers the earlier tagged tests still keep the route refreshed after the completion, remove the other one at the replay answer and not before, and cover the bound without an answer and each instance alone. Limits: the tagged tests run over a mock of the kernel and of the VPP channel; a removal that VPP refuses or does not answer stays undone and is a doctor finding.",
-            "freshness": "fresh"
+            "freshness": "stale-unit",
+            "moved": [
+              "internal/plugins/fib/vpp/routesource.go::routeSource.readLeftovers"
+            ]
           }
         },
         {
@@ -234013,7 +234047,7 @@
           "gated": true,
           "positive-test": "`internal/component/ike/crypto/rfc7296_proposal_negotiation_test.go` `TestProposalNegotiationFirstMatch` (unit/verify), `internal/component/ike/engine/rfc7296_esn_test.go` `TestEsnResponderAnswersOnlyAValueTheOfferCarried` (unit/verify), `internal/component/ike/engine/rfc7296_none_answer_test.go` `TestRFC7296AnswerCarriesEachTypeOfferedAsNone` (unit/verify), `internal/le/interoplab/ipsec/checkers.go` `checkESNBothOffered` (interop/nightly)",
           "negative-test": "`internal/component/ike/crypto/rfc7296_proposal_negotiation_test.go` `TestProposalNegotiationNoMatch` (unit/verify), `internal/component/ike/engine/rfc7296_esn_test.go` `TestEsnResponderAnswersOnlyAValueTheOfferCarried` (unit/verify), `internal/component/ike/engine/rfc7296_none_answer_test.go` `TestRFC7296AnswerCarriesEachTypeOfferedAsNone` (unit/verify), `internal/le/interoplab/ipsec/checkers.go` `checkESNExtendedOnlyRefused` (interop/nightly)",
-          "note": "",
+          "note": "**audit: enforced, shifted**",
           "nightly-only": false,
           "covers": [
             {
@@ -234055,7 +234089,7 @@
               "polarity": "negative",
               "unit": "internal/le/interoplab/ipsec/checkers.go::checkESNExtendedOnlyRefused",
               "file": "internal/le/interoplab/ipsec/checkers.go",
-              "line": 1602,
+              "line": 1606,
               "carrier": "interop/nightly",
               "claim": "-- strongSwan 5.9.14 offers esp_proposals = aes256gcm16-esn, the \"single ESN transform with value 1\" of RFC 7296 Section 3.3.2, and ze answers no suite: \"The responder MUST accept a single proposal or reject them all and return an error. The error is given in a notification of type NO_PROPOSAL_CHOSEN\" (Section 2.7). MEASURED 2026-08-29 with the ESN comparison in espProposalMatches reverted: ze accepts that proposal, logs no refusal, and this scenario times out, so the assertion names the acceptance rather than a bare absence.",
               "tags": 1
@@ -234099,7 +234133,7 @@
               "polarity": "positive",
               "unit": "internal/le/interoplab/ipsec/checkers.go::checkESNBothOffered",
               "file": "internal/le/interoplab/ipsec/checkers.go",
-              "line": 1633,
+              "line": 1637,
               "carrier": "interop/nightly",
               "claim": "-- the same peer offering both values gets one of them back: \"The accepted cryptographic suite MUST contain exactly one transform of each type included in the proposal\" (Section 2.7). Traffic is what proves the two ends selected the SAME one, because a peer that keyed 64-bit sequence numbers against ze's 32-bit state would establish this tunnel and carry nothing through it.",
               "tags": 1
@@ -234109,7 +234143,11 @@
             "verdict": "enforced",
             "meaning": "the tests do what the requirement demands",
             "note": "Re-judged 2026-12-30 by reading, after 8f1fdef1cb added TestRFC7296AnswerCarriesEachTypeOfferedAsNone; no break was observed by this judge. Exactly one transform of each offered type: the new test compares the complete transform list, the proposal count and the Proposal Num of the ESP answer, for seven offers, on IKE_AUTH, a new Child SA and a Child SA rekey. Its negative half is a true boundary: a type the proposal leaves out is not answered, so an answer that always adds NONE fails as surely as one that never does. TestEsnResponderAnswersOnlyAValueTheOfferCarried holds the ESN type and maps its refusal to NO_PROPOSAL_CHOSEN. Accept one proposal or reject all: TestProposalNegotiationFirstMatch selects proposal 2 of 3, TestProposalNegotiationNoMatch gets ErrNoProposalChosen. Interop: checkESNExtendedOnlyRefused and checkESNBothOffered drive a strongSwan peer. Limitations: (1) no tagged unit reads the IKE SA answer (chosenIKEProposalToWire); strongSwan accepting it in checkESNBothOffered is the only tagged witness, and TestIKEAnswerCarriesOfferedIntegrityNone, which reads its integrity transform, is untagged. (2) The NO_PROPOSAL_CHOSEN notify is checked as a mapping and in ze's log, not in octets a peer received. (3) TestProposalNegotiationFirstMatch asserts the number and the encryption, not the PRF, integrity or group its claim names. (4) Only the two crypto tests carry discrimination records; the ESN, NONE and interop tags have none and were judged by reading.",
-            "freshness": "fresh"
+            "freshness": "shifted",
+            "moved": [
+              "internal/le/interoplab/ipsec/checkers.go::checkESNBothOffered",
+              "internal/le/interoplab/ipsec/checkers.go::checkESNExtendedOnlyRefused"
+            ]
           }
         },
         {
@@ -262840,8 +262878,8 @@
         "optional-not-offered": 0,
         "linux-cannot": 0,
         "derived-from-other-rows": 0,
-        "tags": 238,
-        "units": 236,
+        "tags": 240,
+        "units": 238,
         "audited": 53,
         "discrimination-records": 143,
         "escapes": 0,
@@ -264425,7 +264463,7 @@
           "audit": {
             "verdict": "enforced",
             "meaning": "the tests do what the requirement demands",
-            "note": "Independent rejudgment 2027-01-02 after 78cf047209, by reading; no test and no break run by the auditor. RFC 7606 Section 5.1: 'Since older BGP speakers may not implement these restrictions, an implementation MUST still be prepared to receive these fields in any position or combination.' In applyRFC7606 the commit changed one comment and the text of one session reset, nothing else. The reset it describes now also comes for an EVPN route whose length its format does not allow; that is a malformed NLRI and not a position or a combination, so it refuses no shape that this row protects. {single-polarity: positive} is right: refusing a shape would break the clause. The tests did not change. Five Go units require no error action for MP_REACH_NLRI and MP_UNREACH_NLRI outside first position, together, and each with legacy NLRI. rfc7606-receive-combinations.ci drives these shapes through a daemon and requires each part at the receiver; rfc7606-relay-one-field.ci covers Withdrawn Routes with NLRI and rejects an error NOTIFICATION; checkRFC7606MixedUpdate requires FRR to apply both parts of a mixed UPDATE and to keep its session. The two .ci files have records, and both break the split of the relay. LIMITS: three or four of the fields in one UPDATE are not tested as such, and the Go units have no record.",
+            "note": "Independent re-judgment (reading only; no test or break run by auditor) against RFC 7606 Section 5.1 ('Since older BGP speakers may not implement these restrictions, an implementation MUST still be prepared to receive these fields in any position or combination.'). Inspected ValidateUpdateRFC7606Peer, applyRFC7606, and typedNLRIEditDetail with the uncommitted key-validation and bad-packet diagnostic changes: applyRFC7606 now passes family and route-hex to rfc7606ResetNotificationWithRoute on typedNLRIUnparseable, and typedNLRIEditDetail adds post-RetainUpdate keyability validation (validateNLRIKeys) for keyable MP families; neither rejects or alters handling for non-first MP attributes or field combinations. {single-polarity: positive} remains sound because rejecting a shape solely for Section 5.1 sender restrictions would violate this receiver clause. All eight tagged units stand: five Go unit tests assert RFC7606ActionNone for MP_REACH_NLRI and MP_UNREACH_NLRI outside first position, together, and each with legacy NLRI; rfc7606-receive-combinations.ci and rfc7606-relay-one-field.ci (both with mutant discrimination records on the relay splitters) drive those shapes and Withdrawn+NLRI through a live daemon, verify every announced/withdrawn route reaches the receiver, and reject any error NOTIFICATION; checkRFC7606MixedUpdate verifies real FRR applies both parts of a mixed UPDATE and keeps the session. Limits: 3- or 4-field combinations in one UPDATE are not explicitly tested, and the Go unit tests carry no discrimination record.",
             "freshness": "fresh"
           }
         },
@@ -264627,7 +264665,7 @@
               "polarity": "negative",
               "unit": "internal/component/bgp/reactor/rfc7606_session_validation_nlritype_test.go::TestRFC7606Section54PropagatesUnknownBGPLSType",
               "file": "internal/component/bgp/reactor/rfc7606_session_validation_nlritype_test.go",
-              "line": 204,
+              "line": 218,
               "carrier": "unit/verify",
               "claim": "-- a family whose own specification overrides Section 5.4 keeps propagating its unknown NLRI types unchanged.",
               "tags": 1
@@ -264663,7 +264701,7 @@
               "polarity": "positive",
               "unit": "internal/component/bgp/reactor/rfc7606_session_validation_nlritype_test.go::TestRFC7606Section54DiscardsUnrecognizedEVPNType",
               "file": "internal/component/bgp/reactor/rfc7606_session_validation_nlritype_test.go",
-              "line": 166,
+              "line": 180,
               "carrier": "unit/verify",
               "claim": "-- an EVPN route whose type ze does not implement is discarded at ingress, so it reaches neither the RIB nor the forward path.",
               "tags": 1
@@ -264672,7 +264710,7 @@
               "polarity": "positive",
               "unit": "internal/component/bgp/reactor/rfc7606_session_validation_nlritype_test.go::TestRFC7606Section54DropsMPUnreachOnlyUpdateRatherThanForgeEOR",
               "file": "internal/component/bgp/reactor/rfc7606_session_validation_nlritype_test.go",
-              "line": 271,
+              "line": 285,
               "carrier": "unit/verify",
               "claim": "-- an MP_UNREACH-only UPDATE whose withdrawals are all unrecognized types is discarded whole, and never rebuilt into an End-of-RIB marker.",
               "tags": 1
@@ -264681,7 +264719,7 @@
               "polarity": "positive",
               "unit": "internal/component/bgp/reactor/rfc7606_session_validation_nlritype_test.go::TestRFC7606Section54SessionResetsUnparseableTypedNLRI",
               "file": "internal/component/bgp/reactor/rfc7606_session_validation_nlritype_test.go",
-              "line": 353,
+              "line": 367,
               "carrier": "unit/verify",
               "claim": "-- a typed NLRI section whose last route overruns the attribute is session-reset per Sections 5.3 and 3(j), so no unrecognized type is relayed by making the split fail.",
               "tags": 1
@@ -264778,7 +264816,7 @@
           "audit": {
             "verdict": "enforced",
             "meaning": "the tests do what the requirement demands",
-            "note": "Independent re-judgment 2026-12-23 against RFC 7606 Section 5.4 ('A BGP speaker advertising support for such a typed address family MUST handle routes with unrecognized NLRI types within that address family by discarding them, unless the relevant specification for that address family specifies otherwise.'), over all tagged units. checkRFC7606TypedNLRIDiscard changed in comments only, and it reads no lab address. Its witness requires one EVPN MP_REACH holding exactly the fixture's type 2 route and no other EVPN NLRI, on an established session with a complete capture; that observer is Ze's own raw speaker, not third-party software. Positives: enforceRFC7606 units require the exact surviving NLRI for EVPN, MCAST-VPN and BGP-MUP, and cover ADD-PATH, synthesized withdrawals, an abandoned attribute walk, a withdrawal-only UPDATE and an unparseable section; the EVPN and MUP .ci files require the two known routes to arrive adjacent and reject the unknown one. Negative: BGP-LS, whose RFC 9552 Section 5.2 overrides this rule, keeps its unknown type unchanged in a unit and in rfc7606-54-bgpls-override-propagates.ci. The reactor units for MCAST-VPN and MUP use a stand-in recognizer; the real ones are tested in their plugin packages.",
+            "note": "Independent re-judgment (reading only; no test or break run by auditor) against RFC 7606 Section 5.4 ('A BGP speaker advertising support for such a typed address family MUST handle routes with unrecognized NLRI types within that address family by discarding them, unless the relevant specification for that address family specifies otherwise.'). Inspected typedNLRIEditDetail and the edits in rfc7606_session_validation_nlritype_test.go (evpnWireNLRI setting valid MAC/IP length octets for types 2-4) and rfc7606_session_validation_nlritype_typed_test.go (TestRFC7606Section54DiscardsUnrecognizedMUPType keeping a keyable 14-octet MUP T2ST body). RetainUpdate still discards unrecognized NLRI types before syntax.Retain and the new post-RetainUpdate validateNLRIKeys run, so unrecognized types are removed without triggering session reset while valid recognized siblings satisfy keyability and survive in order. All 15 tagged units stand: positive tests cover EVPN, MCAST-VPN, and BGP-MUP (plugin recognizers, reactor ingress including ADD-PATH, treat-as-withdraw synthesis, abandoned Section 4 walk, MP_UNREACH-only non-EoR drop, and unparseable Section 5.3/3(j) reset; plus EVPN and MUP .ci relay tests with revert discrimination records on RecognizeNLRI and interop speaker witness checkRFC7606TypedNLRIDiscard); negative tests cover BGP-LS per RFC 9552 Section 5.2 override in both Go unit and .ci relay. Limits: reactor MVPN/MUP units use stand-in recognizers (real recognizers tested in their plugin packages), and checkRFC7606TypedNLRIDiscard uses Ze's raw speaker as wire witness.",
             "freshness": "fresh"
           }
         },
@@ -266529,7 +266567,7 @@
           "section": "6",
           "text": "Because of these potential issues, a BGP speaker must provide debugging facilities to permit issues caused by a malformed attribute to be diagnosed. At a minimum, such facilities must include logging an error listing the NLRI involved and containing the entire malformed UPDATE message when such an attribute is detected. (§6)",
           "gated": true,
-          "positive-test": "`internal/component/bgp/reactor/rfc7606_receive_boundary_test.go` `TestRFC7606DiagnosticWireAndMPNLRI` (unit/verify), `internal/component/bgp/reactor/rfc7606_session_diagnostics_test.go` `TestRFC7606DiagnosticsListNLRIAndUpdate` (unit/verify), `internal/component/bgp/reactor/rfc7606_session_diagnostics_test.go` `TestRFC7606DiagnosticsCoverSessionReset` (unit/verify)",
+          "positive-test": "`internal/component/bgp/reactor/rfc7606_receive_boundary_test.go` `TestRFC7606DiagnosticWireAndMPNLRI` (unit/verify), `internal/component/bgp/reactor/rfc7606_session_diagnostics_test.go` `TestRFC7606DiagnosticsListNLRIAndUpdate` (unit/verify), `internal/component/bgp/reactor/rfc7606_session_diagnostics_test.go` `TestRFC7606DiagnosticsCoverSessionReset` (unit/verify), `test/plugin/bgp-malformed-key-isolates-peers.ci` (functional/verify)",
           "negative-test": "`internal/component/bgp/reactor/rfc7606_receive_boundary_test.go` `TestRFC7606DiagnosticWireAndMPNLRI` (unit/verify)",
           "note": "",
           "nightly-only": false,
@@ -266601,12 +266639,21 @@
                 "verified": true,
                 "proves": true
               }
+            },
+            {
+              "polarity": "positive",
+              "unit": "test/plugin/bgp-malformed-key-isolates-peers.ci",
+              "file": "test/plugin/bgp-malformed-key-isolates-peers.ci",
+              "line": 19,
+              "carrier": "functional/verify",
+              "claim": "-- `show system bad-packets | json` records `peer`, `family` (\"l2vpn/evpn\"), `action` (\"session-reset\"), and `route-hex` alongside the offending UPDATE wire frame.",
+              "tags": 1
             }
           ],
           "audit": {
             "verdict": "enforced",
             "meaning": "the tests do what the requirement demands",
-            "note": "Independent HEAD re-judgment against RFC 7606 Section 6 (debugging facilities must at a minimum log an error listing the NLRI involved and containing the entire malformed UPDATE message when a malformed attribute is detected). Read all four tagged bindings (TestRFC7606DiagnosticWireAndMPNLRI positive and negative, TestRFC7606DiagnosticsListNLRIAndUpdate, TestRFC7606DiagnosticsCoverSessionReset) and producers rfc7606Diagnostics, rfc7606DiagnosticsWithWire, and mpDiagnosticNLRI. Positive tests drive both ReadAndProcess and readAndProcessCoalesced across standard and extended frames, legacy IPv4, MP IPv4, MP IPv6, typed EVPN NLRI, first-AS checks (NEW and OLD/AS4_PATH), after in-place discard (confirming pre-rewrite original wire hex), late empty-MP reset, late tunnel-encap errors, and structural session reset, asserting exact header-inclusive update-wire-hex and exact NLRI prefix lists. Negative binding in TestRFC7606DiagnosticWireAndMPNLRI verifies conforming adjacent UPDATEs emit zero diagnostic records. Since the prior audit, the two debug-disabled tests (TestRFC7606DiagnosticsSilentWhenDebugDisabled, TestRFC7606DiagnosticsCostsNothingWhenDisabled) were untagged because zero-cost-when-off is a DoS-hardening property rather than a Section 6 requirement, and SetMessageCallback gained a leading *Session parameter; all diagnostic inputs and assertions remain intact. Source re-judgment only; no test or gate run claimed.",
+            "note": "Independent re-judgment (reading only; no test or break run by auditor) against RFC 7606 Section 6 ('At a minimum, such facilities must include logging an error listing the NLRI involved and containing the entire malformed UPDATE message when such an attribute is detected.'). All five tagged bindings across four units enforce the requirement: TestRFC7606DiagnosticWireAndMPNLRI (positive and negative, mutant records on applyRFC7606 and rfc7606DiagnosticsWithWire), TestRFC7606DiagnosticsListNLRIAndUpdate (mutant record on rfc7606DiagnosticsWithWire), and TestRFC7606DiagnosticsCoverSessionReset (mutant record on rfc7606DiagnosticsWithWire) verify exact header-inclusive original update-wire-hex and explicit NLRI lists across standard/extended frames, legacy IPv4, MP IPv4/IPv6, typed EVPN, first-AS checks, in-place discard, and session reset, while asserting zero diagnostic records for conforming UPDATEs. Newly promoted test/plugin/bgp-malformed-key-isolates-peers.ci proves live-daemon show system bad-packets | json records peer, family ('l2vpn/evpn'), action ('session-reset'), and route-hex (the offending NLRI) on the typed-NLRI reset. Limits: bgp-malformed-key-isolates-peers.ci's tag comment mentions 'alongside the offending UPDATE wire frame' while seq=7 checks peer/family/action/route-hex without asserting the JSON 'hex' field or the Warn log line, recordBadUpdateWithRoute records wu.Payload() without the 19-octet BGP header (full header-inclusive update-wire-hex is logged at Debug by rfc7606DiagnosticsWithWire), and the new .ci tag still owes a discrimination record.",
             "freshness": "fresh"
           }
         },
@@ -266905,7 +266952,7 @@
           "text": "Similarly, the MP_REACH_NLRI or MP_UNREACH_NLRI attribute of an update SHALL be considered to be incorrect if any of the following are true: o The length of any of the included NLRI is inconsistent with the given AFI/SAFI (for example, if an IPv4 NLRI has a length greater than 32 or an IPv6 NLRI has a length greater than 128). (§5.3)",
           "gated": true,
           "positive-test": "`internal/component/bgp/message/rfc7606_structural_test.go` `TestRFC7606MPNLRILengthConsistentWithAFIAccepted` (unit/verify), `internal/component/bgp/message/rfc7606_withdraw_test.go` `TestRFC7606MPReachWellFormedAccepted` (unit/verify)",
-          "negative-test": "`internal/component/bgp/message/rfc7606_test.go` `TestRFC7606NLRIPrefixLengthTooLongIPv6` (unit/verify)",
+          "negative-test": "`internal/component/bgp/message/rfc7606_test.go` `TestRFC7606NLRIPrefixLengthTooLongIPv6` (unit/verify), `test/plugin/bgp-malformed-key-isolates-peers.ci` (functional/verify)",
           "note": "",
           "nightly-only": false,
           "covers": [
@@ -266925,6 +266972,15 @@
                 "verified": true,
                 "proves": true
               }
+            },
+            {
+              "polarity": "negative",
+              "unit": "test/plugin/bgp-malformed-key-isolates-peers.ci",
+              "file": "test/plugin/bgp-malformed-key-isolates-peers.ci",
+              "line": 16,
+              "carrier": "functional/verify",
+              "claim": "-- an EVPN Type 5 route whose inner IP prefix length is 33 (\u003e 32 for IPv4) resets only the sending peer's session with NOTIFICATION 3/9 and isolates healthy sibling peers.",
+              "tags": 1
             },
             {
               "polarity": "positive",
@@ -266956,7 +267012,7 @@
           "audit": {
             "verdict": "enforced",
             "meaning": "the tests do what the requirement demands",
-            "note": "Re-judged 2026-10-23 (independent auditor, after a59427f8c0). RFC 7606 Section 5.3: \"Similarly, the MP_REACH_NLRI or MP_UNREACH_NLRI attribute of an update SHALL be considered to be incorrect if any of the following are true: o The length of any of the included NLRI is inconsistent with the given AFI/SAFI (for example, if an IPv4 NLRI has a length greater than 32 or an IPv6 NLRI has a length greater than 128).\" The only change to a tagged unit is a comment in TestRFC7606MPNLRILengthConsistentWithAFIAccepted renaming validateMPReachAttr to validateMPNLRIField, which is the current producer (rfc7606.go validateMPNLRIField -\u003e validateMPNLRISyntax -\u003e ValidateNLRISyntaxAddPath). Body unchanged: IPv6 /64 and /128 return nil from ValidateNLRISyntax. The production-path pair is unchanged: TestRFC7606NLRIPrefixLengthTooLongIPv6 (IPv6 MP_REACH prefixLen 129 through ValidateUpdateRFC7606, exact SessionReset) and TestRFC7606MPReachWellFormedAccepted; that reset now also carries the 3/9 NOTIFICATION with the attribute, which this row does not assert and does not need. All three ran green. Verdict stands.",
+            "note": "Independent re-judgment (reading only; no test or break run by auditor) against RFC 7606 Section 5.3 ('Similarly, the MP_REACH_NLRI or MP_UNREACH_NLRI attribute of an update SHALL be considered to be incorrect if any of the following are true: o The length of any of the included NLRI is inconsistent with the given AFI/SAFI (for example, if an IPv4 NLRI has a length greater than 32 or an IPv6 NLRI has a length greater than 128).'). All four tagged units stand: TestRFC7606MPNLRILengthConsistentWithAFIAccepted and TestRFC7606MPReachWellFormedAccepted prove valid /32, /64, and /128 IPv6 lengths are accepted (mutant record on ValidateNLRISyntaxAddPath); TestRFC7606NLRIPrefixLengthTooLongIPv6 isolates IPv6 length 129 \u003e 128 with 17 octets present (no overrun) and asserts exact SessionReset (mutant record on ValidateNLRISyntaxAddPath); newly promoted test/plugin/bgp-malformed-key-isolates-peers.ci sends an EVPN Type 5 route whose outer Length is valid (34 octets) and inner IP prefix length is 33 (\u003e 32 for IPv4), isolating keyability/AFI-SAFI length enforcement in typedNLRIEditDetail -\u003e keyEVPN, and asserts paris receives exact NOTIFICATION 3/9 carrying the MP_REACH_NLRI attribute while healthy siblings lyon and nantes stay Established and exchange announcements and withdrawals without receiving the bad route. Limits: bgp-malformed-key-isolates-peers.ci still owes a discrimination record, and no dedicated unit test tags MP_UNREACH_NLRI alone for this rule (though validateMPNLRIField and typedNLRIEditDetail share the same check for MP_REACH and MP_UNREACH).",
             "freshness": "fresh"
           }
         },
@@ -267488,9 +267544,9 @@
           }
         },
         "mandatory-by-kind": {
-          "functional": 5,
+          "functional": 7,
           "interop": 2,
-          "unit": 45
+          "unit": 43
         },
         "unmet": []
       }
@@ -269645,7 +269701,7 @@
               "polarity": "negative",
               "unit": "internal/le/interoplab/ipsec/checkers.go::checkEAPTLS",
               "file": "internal/le/interoplab/ipsec/checkers.go",
-              "line": 497,
+              "line": 501,
               "carrier": "interop/nightly",
               "claim": "-- with strongSwan 5.9.14 completing an EAP-TLS handshake with ze on TLS 1.2 without the RFC 7627 extended master secret, ze logs that it cannot export the RFC 5216 Section 2.3 MSK, naming the peer, TLS 1.2, RFC 7627 and crypto/tls refusing ExportKeyingMaterial, and neither ze nor strongSwan installs an XFRM state.",
               "tags": 1,
@@ -269696,7 +269752,7 @@
               "polarity": "negative",
               "unit": "internal/le/interoplab/ipsec/checkers.go::checkEAPTLS",
               "file": "internal/le/interoplab/ipsec/checkers.go",
-              "line": 502,
+              "line": 506,
               "carrier": "interop/nightly",
               "claim": "-- on that same session the RFC 5705 export EAP-TLS keys come from is refused: ze's log carries crypto/tls's \"ExportKeyingMaterial is unavailable\" with the refusal, and no XFRM state exists on either end, so EAP-TLS authenticates nothing.",
               "tags": 1,
@@ -281232,7 +281288,7 @@
           "audit": {
             "verdict": "enforced",
             "meaning": "the tests do what the requirement demands",
-            "note": "Independent re-judgement 2026-12-31 of the working tree, by reading; no test was run. RFC 7911 Section 2: \"A BGP speaker that re-advertises a route MUST generate its own Path Identifier to be associated with the re-advertised route.\" The one changed producer, writeUpdateBodyWithOptions, only stores the message ID of a published UPDATE after the write (noteUpdatePublishedHeld); the identifiers are written before that, in buildFwdBody. The tagged units are unchanged: same-context, cross-context and MP rewrites, unframed sources, the boundary values, the full namespace, withdrawals, one wire test and one FRR scenario. A relayed received identifier turns them red.",
+            "note": "Independent re-judgement 2027-01-02 of the working tree, by reading (no test was run). RFC 7911 Section 2: \"A BGP speaker that re-advertises a route MUST generate its own Path Identifier to be associated with the re-advertised route.\" In internal/component/bgp/reactor/forward_path_id.go, fwdPathKeyFor now wraps key-generation and length-limit errors with errRouteKeyMalformed so callers can classify unkeyable NLRIs; local Path Identifier generation, lookup, stability, and release in generate, generatePath, lookupPath, mintLocked, releasePath, releaseSource, fwdPathIDMemo, fwdRegenerateRawPathIDs, fwdPatchPathIDs, buildFwdBody, and fwdReencodeNLRIs are unchanged for valid NLRIs. Tagged carriers read: TestForwardPathIDDiffersForTwoSourcePeers, TestForwardPathIDsDifferForCollidingSources, TestForwardPathIDMatchesAnnounceAndWithdraw, TestForwardPathIDWithdrawCarriesTheAnnouncedValue, TestForwardPathIDsFreedOnRelayedWithdraw, TestForwardPathIDSurvivesAttributeChange, TestForwardPathIDStableAcrossUpdates, TestForwardPathIDSeparatesNonAddPathSources, TestForwardPathIDBoundaryReceivedValues, TestForwardPathIDStableForEachDestination, TestForwardPathIDFiniteNamespace, TestForwardPathIDMPGeneration, TestForwardPathIDKeepsTheSourceOfARebuiltFrame, TestForwardPathIDKeptWhenOneUpdateWithdrawsAndAnnouncesIt, TestPathIDKeyFollowsWhatTheSourceFramed, checkAddPathReadvertiseCollision, and test/plugin/adj-rib-in-replay-addpath-source.ci. Relaying the source's identifier or minting a fresh identifier per UPDATE fails them.",
             "freshness": "fresh"
           }
         },
@@ -303289,7 +303345,7 @@
           "audit": {
             "verdict": "enforced",
             "meaning": "the tests do what the requirement demands",
-            "note": "Independent rejudgment 2027-01-02 after the local-addresses fix, by reading; no test was run. RFC 8277 Section 3.1: \"These two routes MUST be considered to be comparable, even if they specify different labels.\" The fix moved gatherPrefixCandidatesForLocked and gatherKeyCandidatesForLocked only in how they report a route whose next hop is this router, and in no longer asking that question of leaked and imported routes. Both still gather by prefix or by the key without labels, and one election follows. The tests did not move: two sessions with SAFI 4, where a swap of the labels changes neither the winner nor the one best record; two path identifiers on one SAFI 4 session, where MED decides against the path identifier; and SAFI 128 on one ADD-PATH session and across a plain and an ADD-PATH session. Each requires both routes as candidates, so a label or a path identifier in the key fails it. Limit: the swap of labels is tested for SAFI 4 alone.",
+            "note": "Independent re-judgement 2027-01-02 of the working tree, by reading (no test was run). RFC 8277 Section 3.1: \"These two routes MUST be considered to be comparable, even if they specify different labels.\" In internal/core/bgp/nlri/nlrisplit/prefix_key.go, keyVPN was split into keyVPN4 (\u003c= 32 trailing prefix bits past the 64-bit RD) and keyVPN6 (\u003c= 128 trailing prefix bits past the 64-bit RD), both backed by keyVPNBounded -\u003e keyLabeledBounded alongside keyLabeled4 and keyLabeled6; all four still strip the label stack (or Section 2.4 Compatibility field on withdrawal) to produce a label-independent [bits][RD?][prefix] route key, and the added receiveKeys registry leaves GetPrefixKey and RouteKey unchanged. gatherPrefixCandidatesForLocked (SAFI 4) and gatherKeyCandidatesForLocked (SAFI 128) still gather all paths by prefix or label-stripped routeKey into one SelectBest/selectBestCandidates election. Tagged tests read: TestLabeledRoutesWithDifferentLabelsAreComparable (two SAFI 4 sessions with label-swap invariance), TestRFC8277AddPathRoutesOnOneSessionAreComparable (one SAFI 4 ADD-PATH session), TestRFC8277VPNAddPathLabelsAreOneElection (one SAFI 128 VPN-IPv4 ADD-PATH session), and TestAddPathOpaqueMixedModeMeetInOneElection (plain + ADD-PATH VPN-IPv4 sessions). Limit: label-swap invariance is tested for SAFI 4 alone.",
             "freshness": "fresh"
           }
         },
@@ -344802,8 +344858,8 @@
         "optional-not-offered": 0,
         "linux-cannot": 0,
         "derived-from-other-rows": 0,
-        "tags": 28,
-        "units": 19,
+        "tags": 29,
+        "units": 20,
         "audited": 5,
         "discrimination-records": 13,
         "escapes": 0,
@@ -345103,7 +345159,7 @@
           "text": "The value MUST NOT be greater than 128. (S3.1)",
           "gated": true,
           "positive-test": "`internal/component/bgp/plugins/nlri/evpn/types_test.go` `TestEVPNType5IPv4` (unit/verify), `internal/component/bgp/plugins/nlri/evpn/types_test.go` `TestEVPNType5IPv6` (unit/verify)",
-          "negative-test": "`internal/component/bgp/plugins/nlri/evpn/types_test.go` `TestEVPNType5PrefixLengthTooLong` (unit/verify)",
+          "negative-test": "`internal/component/bgp/plugins/nlri/evpn/types_test.go` `TestEVPNType5PrefixLengthTooLong` (unit/verify), `test/plugin/bgp-malformed-key-isolates-peers.ci` (functional/verify)",
           "note": "",
           "nightly-only": false,
           "covers": [
@@ -345123,6 +345179,15 @@
                 "verified": true,
                 "proves": true
               }
+            },
+            {
+              "polarity": "negative",
+              "unit": "test/plugin/bgp-malformed-key-isolates-peers.ci",
+              "file": "test/plugin/bgp-malformed-key-isolates-peers.ci",
+              "line": 22,
+              "carrier": "functional/verify",
+              "claim": "-- EVPN Type 5 IP Prefix Length 33 is rejected at ingress by `typedNLRIEdit` (`nlrisplit.RegisteredReceiveKey`) and never reaches sibling peers.",
+              "tags": 1
             },
             {
               "polarity": "positive",
@@ -345146,7 +345211,7 @@
           "audit": {
             "verdict": "enforced",
             "meaning": "the tests do what the requirement demands",
-            "note": "(a) forbidden: accepting an IP Prefix Length above 128; (b) TestEVPNType5PrefixLengthTooLong/ipv6 require.ErrorIs(err, ErrEVPNInvalidPrefix) on length 129 goes red if parseEVPNType5 accepts it; positive TestEVPNType5IPv6 decodes 64. The send side cannot exceed 128 (netip.Prefix). The ipv4 subtest's tag (33 \u003e 32) proves the non-normative 'can be set to a value between 0 and 32' sentence, not this MUST NOT: a misplaced tag, listed as a finding.",
+            "note": "Independent re-judgement 2027-01-02 of the working tree by reading (no test run). RFC 9136 Section 3.1: \"The IP prefix length can be set to a value between 0 and 32 (bits) for IPv4 and between 0 and 128 for IPv6, and it specifies the number of bits in the prefix. The value MUST NOT be greater than 128.\" Producing code: parseEVPNType5 (internal/component/bgp/plugins/nlri/evpn/types.go) rejects ipLen \u003e 32 (34-octet IPv4) and ipLen \u003e 128 (58-octet IPv6) with ErrEVPNInvalidPrefix; EVPNType5.WriteTo writes netip.Prefix.Bits() so sent routes cannot exceed 32/128; on live BGP ingress, reactor.Session.typedNLRIEditDetail -\u003e validateNLRIKeys -\u003e nlrisplit.RegisteredReceiveKey (keyEVPN in internal/core/bgp/nlri/nlrisplit/evpn_key.go) rejects prefixBits \u003e addressLen*8 with errPrefixKey, triggering RFC 7606 Section 5.3 / 3(j) session reset with RFC 4760 NOTIFICATION 3/9. Tagged tests read: TestEVPNType5IPv4 (positive, decodes /24), TestEVPNType5IPv6 (positive, decodes /64), TestEVPNType5PrefixLengthTooLong (negative, asserts ErrEVPNInvalidPrefix on IPv4 /33 and IPv6 /129), and newly promoted test/plugin/bgp-malformed-key-isolates-peers.ci (negative, live ze start receives isolated IPv4 RT-5 length 34 with ipLen 33 from paris, asserts exact NOTIFICATION 3/9 carrying the MP_REACH_NLRI attribute, show system bad-packets recording peer/l2vpn/evpn/session-reset/route-hex, and sibling nantes remaining Established with 0 drops and never receiving the bad route). Limit: the live .ci test and ipv4 unit subtest exercise 33 \u003e 32 (IPv4 0..32 clause); \u003e 128 is proven on ParseEVPN by TestEVPNType5PrefixLengthTooLong/ipv6 (129) and on keyEVPN by untagged TestKeyEVPNMalformed.",
             "freshness": "fresh"
           }
         },
@@ -345570,7 +345635,8 @@
           }
         },
         "mandatory-by-kind": {
-          "unit": 6
+          "functional": 1,
+          "unit": 5
         },
         "unmet": [
           "RFC9136-3-1",
@@ -347089,7 +347155,7 @@
               "polarity": "negative",
               "unit": "internal/le/interoplab/ipsec/checkers.go::checkResponderEAPTLS13",
               "file": "internal/le/interoplab/ipsec/checkers.go",
-              "line": 608,
+              "line": 612,
               "carrier": "interop/nightly",
               "claim": "-- the same client refuses to produce an MSK when the indication is absent, and says so: get_msk logs \"missing protected success indication for EAP-TLS with TLS 1.3\" and returns FAILED. MEASURED 2026-08-12 with tlsMethod.indicateSuccess reverted: this line appears and wait_sa_established above times out, so the assertion below is what names the cause rather than leaving a bare timeout.",
               "tags": 1
@@ -347124,7 +347190,7 @@
               "polarity": "positive",
               "unit": "internal/le/interoplab/ipsec/checkers.go::checkResponderEAPTLS13",
               "file": "internal/le/interoplab/ipsec/checkers.go",
-              "line": 602,
+              "line": 606,
               "carrier": "interop/nightly",
               "claim": "-- charon's client_process reads the protected success indication, requires it to be exactly one octet equal to 0, and logs this line only after it has accepted it (src/libcharon/plugins/eap_tls/eap_tls.c). Its presence is another implementation confirming, on the wire, that Ze sent the encrypted TLS record with application data 0x00 the section demands.",
               "tags": 1
@@ -347335,7 +347401,7 @@
               "polarity": "positive",
               "unit": "internal/le/interoplab/ipsec/checkers.go::checkResponderEAPTLS13RevokedClient",
               "file": "internal/le/interoplab/ipsec/checkers.go",
-              "line": 645,
+              "line": 649,
               "carrier": "interop/nightly",
               "claim": "-- \"When EAP-TLS is used with TLS 1.3, the revocation status of all the certificates in the certificate chains MUST be checked (except the trust anchor).\" Ze is the EAP-TLS server here. charon negotiates TLS 1.3, sends its client certificate, and gets back ze's fatal bad_certificate alert instead of the protected success indication its sibling scenario receives. No SA is established and neither end installs an XFRM state. The certificate is valid and issued by the trusted CA, and responder-eap-tls13 establishes with the same material, so the revocation is the only thing this refusal can be about.",
               "tags": 1
@@ -382145,7 +382211,7 @@
         "audited": 0,
         "discrimination-records": 104,
         "escapes": 0,
-        "stale-records": 0
+        "stale-records": 2
       },
       "requirements": [
         {
@@ -384722,10 +384788,11 @@
               "tags": 1,
               "proof": {
                 "route": "mutant",
-                "state": "verified",
+                "state": "unit-changed",
+                "detail": "the tagged unit's behavior changed since the red was observed",
                 "producer": "internal/plugins/iface/dhcp/dhcp_v6_attach_linux.go::decline",
                 "break": "line 579: \"w.drop(b)\" -\u003e \"_ = iface.ReplaceAddressWithLifetime(w.c.ifaceName, b.prefix.String(), v6Seconds(v6Infinity), v6Seconds(v6Infinity))\"",
-                "verified": true,
+                "verified": false,
                 "proves": true
               }
             },
@@ -384976,10 +385043,11 @@
               "tags": 1,
               "proof": {
                 "route": "mutant",
-                "state": "verified",
+                "state": "unit-changed",
+                "detail": "the tagged unit's behavior changed since the red was observed",
                 "producer": "internal/plugins/iface/dhcp/dhcp_v6_attach_linux.go::checkDAD",
                 "break": "line 422: \"gone = append(gone, p)\" -\u003e \"w.dadChecked[p] = true\"",
-                "verified": true,
+                "verified": false,
                 "proves": true
               }
             },
@@ -391746,7 +391814,7 @@
         "optional-profiles": [],
         "path": "",
         "walked": true,
-        "mandatory-proven": 68,
+        "mandatory-proven": 67,
         "mandatory-total": 102,
         "optional-proven": 1,
         "optional-total": 3,
@@ -391754,13 +391822,13 @@
           "must": {
             "total": 102,
             "kept": 102,
-            "ze-proven": 65,
+            "ze-proven": 64,
             "os-verified": 3,
             "os-gap": 0,
             "proof-pending": 0,
             "exclusion-unchecked": 0,
             "not-assessed": 0,
-            "not-built": 34,
+            "not-built": 35,
             "not-owed": 0,
             "not-owed-by-kind": {}
           },
@@ -391779,7 +391847,7 @@
         },
         "mandatory-by-kind": {
           "os": 3,
-          "unit": 65
+          "unit": 64
         },
         "unmet": [
           "RFC4301-4.1-5",
@@ -391797,6 +391865,7 @@
           "RFC4301-4.4.2.1-17",
           "RFC4301-4.4.3.3-1",
           "RFC4301-5-1",
+          "RFC4301-5.1-5",
           "RFC4301-5.1-7",
           "RFC4301-5.1.2.1-1",
           "RFC4301-5.2-1",
@@ -393429,9 +393498,9 @@
           }
         },
         "mandatory-by-kind": {
-          "functional": 5,
+          "functional": 7,
           "interop": 2,
-          "unit": 45
+          "unit": 43
         },
         "unmet": []
       },
@@ -406982,7 +407051,8 @@
           }
         },
         "mandatory-by-kind": {
-          "unit": 6
+          "functional": 1,
+          "unit": 5
         },
         "unmet": [
           "RFC9136-3-1",
@@ -415404,9 +415474,9 @@
             }
           },
           "mandatory-by-kind": {
-            "functional": 5,
+            "functional": 7,
             "interop": 2,
-            "unit": 45
+            "unit": 43
           },
           "unmet": []
         },
@@ -420749,9 +420819,9 @@
             }
           },
           "mandatory-by-kind": {
-            "functional": 5,
+            "functional": 7,
             "interop": 2,
-            "unit": 45
+            "unit": 43
           },
           "unmet": []
         },
@@ -422052,9 +422122,9 @@
             }
           },
           "mandatory-by-kind": {
-            "functional": 5,
+            "functional": 7,
             "interop": 2,
-            "unit": 45
+            "unit": 43
           },
           "unmet": []
         },
@@ -423818,9 +423888,9 @@
             }
           },
           "mandatory-by-kind": {
-            "functional": 5,
+            "functional": 7,
             "interop": 2,
-            "unit": 45
+            "unit": 43
           },
           "unmet": []
         },
@@ -425411,7 +425481,7 @@
       "rollup": {
         "rfcs": 17,
         "not-walked": 0,
-        "mandatory-proven": 623,
+        "mandatory-proven": 622,
         "mandatory-total": 723,
         "optional-proven": 15,
         "optional-total": 224,
@@ -425419,13 +425489,13 @@
           "must": {
             "total": 723,
             "kept": 723,
-            "ze-proven": 555,
+            "ze-proven": 554,
             "os-verified": 68,
             "os-gap": 0,
             "proof-pending": 0,
             "exclusion-unchecked": 0,
             "not-assessed": 3,
-            "not-built": 97,
+            "not-built": 98,
             "not-owed": 0,
             "not-owed-by-kind": {}
           },
@@ -425865,7 +425935,7 @@
           "optional-profiles": [],
           "path": "vpn-concentrator: required by standards/rfc/short/rfc4301.md",
           "walked": true,
-          "mandatory-proven": 68,
+          "mandatory-proven": 67,
           "mandatory-total": 102,
           "optional-proven": 1,
           "optional-total": 3,
@@ -425873,13 +425943,13 @@
             "must": {
               "total": 102,
               "kept": 102,
-              "ze-proven": 65,
+              "ze-proven": 64,
               "os-verified": 3,
               "os-gap": 0,
               "proof-pending": 0,
               "exclusion-unchecked": 0,
               "not-assessed": 0,
-              "not-built": 34,
+              "not-built": 35,
               "not-owed": 0,
               "not-owed-by-kind": {}
             },
@@ -425898,7 +425968,7 @@
           },
           "mandatory-by-kind": {
             "os": 3,
-            "unit": 65
+            "unit": 64
           },
           "unmet": [
             "RFC4301-4.1-5",
@@ -425916,6 +425986,7 @@
             "RFC4301-4.4.2.1-17",
             "RFC4301-4.4.3.3-1",
             "RFC4301-5-1",
+            "RFC4301-5.1-5",
             "RFC4301-5.1-7",
             "RFC4301-5.1.2.1-1",
             "RFC4301-5.2-1",
@@ -427206,7 +427277,7 @@
       "rollup": {
         "rfcs": 12,
         "not-walked": 0,
-        "mandatory-proven": 468,
+        "mandatory-proven": 467,
         "mandatory-total": 550,
         "optional-proven": 9,
         "optional-total": 169,
@@ -427214,13 +427285,13 @@
           "must": {
             "total": 550,
             "kept": 550,
-            "ze-proven": 414,
+            "ze-proven": 413,
             "os-verified": 54,
             "os-gap": 0,
             "proof-pending": 0,
             "exclusion-unchecked": 0,
             "not-assessed": 0,
-            "not-built": 82,
+            "not-built": 83,
             "not-owed": 0,
             "not-owed-by-kind": {}
           },
@@ -427548,7 +427619,7 @@
           "optional-profiles": [],
           "path": "vpn-endpoint: required by standards/rfc/short/rfc4301.md",
           "walked": true,
-          "mandatory-proven": 68,
+          "mandatory-proven": 67,
           "mandatory-total": 102,
           "optional-proven": 1,
           "optional-total": 3,
@@ -427556,13 +427627,13 @@
             "must": {
               "total": 102,
               "kept": 102,
-              "ze-proven": 65,
+              "ze-proven": 64,
               "os-verified": 3,
               "os-gap": 0,
               "proof-pending": 0,
               "exclusion-unchecked": 0,
               "not-assessed": 0,
-              "not-built": 34,
+              "not-built": 35,
               "not-owed": 0,
               "not-owed-by-kind": {}
             },
@@ -427581,7 +427652,7 @@
           },
           "mandatory-by-kind": {
             "os": 3,
-            "unit": 65
+            "unit": 64
           },
           "unmet": [
             "RFC4301-4.1-5",
@@ -427599,6 +427670,7 @@
             "RFC4301-4.4.2.1-17",
             "RFC4301-4.4.3.3-1",
             "RFC4301-5-1",
+            "RFC4301-5.1-5",
             "RFC4301-5.1-7",
             "RFC4301-5.1.2.1-1",
             "RFC4301-5.2-1",
@@ -430620,9 +430692,9 @@
             }
           },
           "mandatory-by-kind": {
-            "functional": 5,
+            "functional": 7,
             "interop": 2,
-            "unit": 45
+            "unit": 43
           },
           "unmet": []
         },
@@ -434240,7 +434312,8 @@
             }
           },
           "mandatory-by-kind": {
-            "unit": 6
+            "functional": 1,
+            "unit": 5
           },
           "unmet": [
             "RFC9136-3-1",
@@ -438054,7 +438127,7 @@
       "rollup": {
         "rfcs": 21,
         "not-walked": 0,
-        "mandatory-proven": 511,
+        "mandatory-proven": 510,
         "mandatory-total": 708,
         "optional-proven": 11,
         "optional-total": 266,
@@ -438062,13 +438135,13 @@
           "must": {
             "total": 708,
             "kept": 708,
-            "ze-proven": 439,
+            "ze-proven": 438,
             "os-verified": 72,
             "os-gap": 0,
             "proof-pending": 0,
             "exclusion-unchecked": 0,
             "not-assessed": 25,
-            "not-built": 172,
+            "not-built": 173,
             "not-owed": 0,
             "not-owed-by-kind": {}
           },
@@ -438523,7 +438596,7 @@
           "optional-profiles": [],
           "path": "ikev2-ipsec: aggregate named by standards/rfc/short/rfc4301.md",
           "walked": true,
-          "mandatory-proven": 68,
+          "mandatory-proven": 67,
           "mandatory-total": 102,
           "optional-proven": 1,
           "optional-total": 3,
@@ -438531,13 +438604,13 @@
             "must": {
               "total": 102,
               "kept": 102,
-              "ze-proven": 65,
+              "ze-proven": 64,
               "os-verified": 3,
               "os-gap": 0,
               "proof-pending": 0,
               "exclusion-unchecked": 0,
               "not-assessed": 0,
-              "not-built": 34,
+              "not-built": 35,
               "not-owed": 0,
               "not-owed-by-kind": {}
             },
@@ -438556,7 +438629,7 @@
           },
           "mandatory-by-kind": {
             "os": 3,
-            "unit": 65
+            "unit": 64
           },
           "unmet": [
             "RFC4301-4.1-5",
@@ -438574,6 +438647,7 @@
             "RFC4301-4.4.2.1-17",
             "RFC4301-4.4.3.3-1",
             "RFC4301-5-1",
+            "RFC4301-5.1-5",
             "RFC4301-5.1-7",
             "RFC4301-5.1.2.1-1",
             "RFC4301-5.2-1",

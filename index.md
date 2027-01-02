@@ -267,7 +267,7 @@ We previously listed Q4 2026, and then December, as our release target on this s
 
  [What Ze can do after one year](https://ze-software.net/blog/ze-is-one-year-old/) [What we fixed and added in Linux and VPP](https://ze-software.net/blog/the-work-beneath-ze/) [Explore the activity charts](https://ze-software.net/project/activity/) [Commit history](https://github.com/ze-software/ze/commits/main/) [A year of building Ze with AI](https://ze-software.net/blog/a-year-of-building-ze-with-ai/)
 
-**24,915 commits** in the last 365 days, with at least one every day. One line is one day. The arrow marks the latest, 2 January 2027.
+**24,954 commits** in the last 365 days, with at least one every day. One line is one day. The arrow marks the latest, 2 January 2027.
 
  [![](https://ze-software.net/assets/zeledon.svg)](https://ze-software.net/zeledon/)
 
@@ -456,20 +456,20 @@ Protocol standards called RFCs use **MUST** to say what an implementation is req
 
 #### Requirements for features Ze ships
 
-**98.7%** 3,337 of 3,381 verified by tests
+**98.7%** 3,336 of 3,380 verified by tests
 
-- Ze verified 3,109
+- Ze verified 3,108
 - OS verified 228
 - Tests awaiting verification 23
 - Exclusion unchecked 21
 
 #### All RFC requirements that apply to Ze
 
-**71.1%** 3,337 of 4,694 verified by tests
+**71.1%** 3,336 of 4,694 verified by tests
 
-- Not built 1,313
+- Not built 1,314
 
-The larger total includes 1,313 requirements for features Ze has yet to build. We will test those requirements when Ze implements the features.
+The larger total includes 1,314 requirements for features Ze has yet to build. We will test those requirements when Ze implements the features.
 
  [See requirements and test results](https://ze-software.net/release/master/quality/rfc-compliance/?rfc=rfc1071,rfc1195,rfc1332,rfc1334,rfc1350,rfc1661,rfc1877,rfc1994,rfc1997,rfc2003,rfc2131,rfc2132,rfc2181,rfc2205,rfc2308,rfc2328,rfc2347,rfc2349,rfc2385,rfc2473,rfc2516,rfc2545,rfc2661,rfc2759,rfc2782,rfc2784,rfc2865,rfc2866,rfc2869,rfc2890,rfc2918,rfc2966,rfc3031,rfc3032,rfc3101,rfc3162,rfc3209,rfc3579,rfc3623,rfc3630,rfc3748,rfc3765,rfc3768,rfc3787,rfc3948,rfc3954,rfc4035,rfc4090,rfc4106,rfc4213,rfc4271,rfc4301,rfc4302,rfc4303,rfc4360,rfc4364,rfc4456,rfc4486,rfc4552,rfc4555,rfc4576,rfc4577,rfc4578,rfc4632,rfc4638,rfc4659,rfc4684,rfc4724,rfc4739,rfc4754,rfc4760,rfc4761,rfc4787,rfc4861,rfc4862,rfc5036,rfc5072,rfc5082,rfc5176,rfc5187,rfc5216,rfc5250,rfc5280,rfc5282,rfc5286,rfc5301,rfc5303,rfc5304,rfc5305,rfc5308,rfc5310,rfc5340,rfc5382,rfc5392,rfc5443,rfc5492,rfc5549,rfc5561,rfc5575,rfc5625,rfc5635,rfc5701,rfc5709,rfc5798,rfc5838,rfc5880,rfc5881,rfc5882,rfc5883,rfc5905,rfc5998,rfc6286,rfc6396,rfc6397,rfc6549,rfc6585,rfc6608,rfc6793,rfc6810,rfc6811,rfc6891,rfc7011,rfc7012,rfc7084,rfc7166,rfc7235,rfc7296,rfc7311,rfc7313,rfc7432,rfc7440,rfc7474,rfc7534,rfc7535,rfc7606,rfc7607,rfc7611,rfc7617,rfc7634,rfc7684,rfc7705,rfc7752,rfc7770,rfc7854,rfc7858,rfc7871,rfc7911,rfc7947,rfc7950,rfc7999,rfc8050,rfc8092,rfc8097,rfc8106,rfc8203,rfc8210,rfc8212,rfc8221,rfc8247,rfc8277,rfc8326,rfc8414,rfc8484,rfc8522,rfc8654,rfc8665,rfc8666,rfc8669,rfc8671,rfc8707,rfc8893,rfc8907,rfc8950,rfc8955,rfc8956,rfc9003,rfc9012,rfc905,rfc9069,rfc9072,rfc9085,rfc9086,rfc9117,rfc9136,rfc9234,rfc9252,rfc9256,rfc9494,rfc9514,rfc9552,rfc9568,rfc9582,rfc9687,rfc9728,rfc9774,rfc9830,rfc9915#rfc-list) [Explore the RFC coverage map](https://ze-software.net/release/master/quality/rfc-map/)
 
@@ -593,9 +593,9 @@ Protocol or test areaScenariosWhat the cases cover
 
 ### Go tests
 
-70,600+
+70,700+
 
-+37,034 since 1 October
++37,091 since 1 October
 
 Check encoded bytes and parsed values. Verify configuration, state transitions and plugins. Mutation checks with gomu examine whether tests catch code changes.
 
@@ -605,7 +605,7 @@ Check encoded bytes and parsed values. Verify configuration, state transitions a
 
 4,500+
 
-+2,396 since 1 October
++2,397 since 1 October
 
 Start sessions and exchange route updates. Run editor commands, commits and reloads. Check output, errors and saved state.
 
@@ -635,41 +635,42 @@ Our tests connect Ze to these programs and check what each side does.
 
 Specs to the first release · counting down
 
-189
+191
 
 Last closed on 2 January:
 
- 199open on 1 October +467added since −345closed since −132moved after the release
+ 199open on 1 October +470added since −346closed since −132moved after the release
 
 Work closed since 1 October, by component · Hover or select a component for what works today
 
 1. Subscribers100%0 left · 13 closed31 post-release
-2. OSPF100%0 left · 5 closed9 post-release
-3. MPLS100%0 left · 4 closed36 post-release
-4. IS-IS100%0 left · 1 closed3 post-release
-5. Containers100%0 left · 0 closed
-6. System services91%1 left · 11 closed30 post-release
+2. MPLS100%0 left · 4 closed36 post-release
+3. IS-IS100%0 left · 1 closed3 post-release
+4. Containers100%0 left · 0 closed
+5. System services91%1 left · 11 closed30 post-release
+6. OSPF83%1 left · 5 closed9 post-release
 7. BFD &amp; VRRP50%1 left · 1 closed6 post-release
 8. Access &amp; security91%2 left · 22 closed16 post-release
 9. APIs &amp; web75%2 left · 6 closed7 post-release
 10. BMP71%2 left · 5 closed
-11. VPP data plane42%4 left · 3 closed
+11. VPP data plane44%5 left · 4 closed
 12. Appliance55%8 left · 10 closed14 post-release
 13. IPsec &amp; IKE54%16 left · 19 closed45 post-release
 14. Kernel forwarding52%24 left · 26 closed60 post-release
 15. Daemon &amp; plugins67%25 left · 53 closed38 post-release
 16. Config &amp; CLI59%26 left · 38 closed29 post-release
-17. BGP63%36 left · 63 closed51 post-release
+17. BGP63%36 left · 63 closed50 post-release
 18. Release evidence60%42 left · 65 closed100 post-release
 
-### 345 specs closed since 1 October
+### 346 specs closed since 1 October
 
-#### 2 January 4 closed
+#### 2 January 5 closed
 
 - Kernel forwardingfirewall-follows-the-interface-name
 - IPsec &amp; IKEipsec-forward-entry-hides-another-tunnel
 - IPsec &amp; IKEipsec-hold-before-delivery
 - Release evidencerfc-weak-verdict-proof-gaps
+- VPP data planevpp-link-follows-the-cable
 
 #### 1 January 5 closed
 

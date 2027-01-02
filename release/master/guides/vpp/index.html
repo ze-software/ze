@@ -786,6 +786,14 @@ waits for the interfaces, because it uses them.</li>
 </ol>
 <p>The routes of the main table do not wait: <code>fib-vpp</code> sends them as soon as VPP
 answers.</p>
+<p>On VPP, an interface is <code>up</code> when it is turned on (<code>ADMIN_UP</code>) and has link
+(<code>LINK_UP</code>), and <code>down</code> otherwise. VLAN sub-interfaces follow their parent's
+link state and share its transition events (<code>interface/down</code> and
+<code>interface/up</code>). During a brief VPP restart Ze keeps its prior interface state
+silent for routing protocols while links come back; after repeated crashes
+(<code>vpp/withdrawn</code>), Ze withdraws every interface down and announces <code>up</code> again
+only after the recovery stability wait (<code>vpp/recovered</code>), never from an event
+received while withdrawn.</p>
 <p>With <code>firewall backend vpp</code>, the recreated VPP links stay admin down (and
 waiting tunnels carry the <code>ze-hold/deny</code> deny-all ACL) until the firewall
 applies again and binds their ACLs, so VPP does not forward unfiltered traffic
@@ -796,8 +804,9 @@ the unanswered try and the waiting links, and routing protocols are not told so
 their routes stay in place during recovery. When the finding stays because VPP
 never answers the firewall again, <a href="#restarting-vpp-by-hand">restart VPP</a>. If VPP refuses the rules (or
 refuses to raise a filtered link), Ze stops retrying on a timer, publishes
-<code>interface/down</code> for those links, and <code>ze show doctor</code> names the part that is
-missing and the fix:</p>
+<code>interface/down</code> once for each waiting link that was never announced up (leaving
+an already-up link untouched if VPP still holds link up), and <code>ze show doctor</code>
+names the part that is missing and the fix:</p>
 <p>If you commit a <code>firewall</code> or <code>traffic control</code> change while VPP is not
 connected, the commit succeeds immediately without waiting: Ze records the
 tables or QoS configuration, applies them automatically once VPP connects, and
@@ -1701,9 +1710,9 @@ fib {
 </tr>
 <tr>
 <td><code>fib.vpp.srv6.locator</code></td>
-<td>leafref (<code>/segment-routing/srv6/locator/name</code>)</td>
+<td>leafref (<code>/routing/segment/srv6/locator/name</code>)</td>
 <td>unset</td>
-<td>Optional selector naming which configured <code>segment-routing srv6 locator</code> prefix supplies local VPP binding SIDs. Optional when one locator is configured (auto-selected); required when multiple locators are configured. Changes apply live on commit without restarting VPP.</td>
+<td>Optional selector naming which configured <code>routing segment srv6 locator</code> prefix supplies local VPP binding SIDs. Optional when one locator is configured (auto-selected); required when multiple locators are configured. Changes apply live on commit without restarting VPP.</td>
 </tr>
 </tbody>
 </table>
@@ -1861,7 +1870,7 @@ same endpoints. <code>vppctl show interface</code> lists it. When a commit is re
 <h3 id="srv6-service-routes">SRv6 service routes</h3>
 <p>The received egress Service SID is the policy's segment. Ze allocates a
 deterministic local binding SID (BSID) sequentially inside the active
-configured <code>segment-routing srv6 locator</code> prefix starting at host offset <code>1</code>
+configured <code>routing segment srv6 locator</code> prefix starting at host offset <code>1</code>
 (reserving host offset <code>0</code> and skipping the remote Service SID, owned policies,
 and live VPP policies), and shares the policy across prefixes using that SID.
 Replacement installs new steering before releasing the old policy; withdrawal
@@ -1869,16 +1878,18 @@ releases a policy only after its final reference. This does not allocate egress
 Service SIDs or install remote endpoint behaviors.</p>
 <p>Configure at least one local SRv6 locator prefix (canonical IPv6 <code>/16</code>..<code>/126</code>,
 disjoint and outside <code>::/96</code>, <code>::ffff:0:0/96</code>, <code>fe80::/10</code>, and <code>ff00::/8</code>).
-<code>fib-vpp</code> reads <code>segment-routing/srv6</code> via <code>ConfigReads</code>, so writing
-<code>segment-routing</code> on a Linux kernel router does not auto-load <code>fib-vpp</code>. The
+<code>fib-vpp</code> reads <code>routing/segment/srv6</code> via <code>ConfigReads</code>, so writing
+<code>routing segment</code> on a Linux kernel router does not auto-load <code>fib-vpp</code>. The
 <code>fib vpp</code> block needs <code>interface backend vpp</code>:</p>
 <pre><code class="language-ze">vpp { enabled true; }
 interface { backend vpp; }
 
-segment-routing {
-  srv6 {
-    locator local {
-      prefix 2001:db8:96::/64;
+routing {
+  segment {
+    srv6 {
+      locator local {
+        prefix 2001:db8:96::/64;
+      }
     }
   }
 }
@@ -1896,10 +1907,10 @@ selects that sole locator automatically. When zero locators are configured,
 when multiple locators exist without <code>fib vpp srv6 locator</code>, or when the active
 locator prefix has no free binding SIDs, <code>fib-vpp</code> fails closed before writing
 durable state or calling VPP and reports the exact
-<code>set segment-routing srv6 locator ...</code> or <code>set fib vpp srv6 locator ...</code> fix in
+<code>set routing segment srv6 locator ...</code> or <code>set fib vpp srv6 locator ...</code> fix in
 <code>ze show doctor</code> under <code>doctor-fib-vpp-srv6-refused</code>. Withdrawals and
 SRv6-to-IP replacements still succeed without an active locator.</p>
-<p>Changes to <code>segment-routing srv6 locator</code> and <code>fib vpp srv6 locator</code> apply live
+<p>Changes to <code>routing segment srv6 locator</code> and <code>fib vpp srv6 locator</code> apply live
 without restarting VPP or blocking commits. Existing confirmed policies from a
 former locator remain owned and keep forwarding (including across restarts),
 <code>ze show doctor</code> warns under <code>doctor-fib-vpp-srv6-former-locator</code> naming each
@@ -2111,13 +2122,14 @@ Ze cannot tell, for example before VPP connects or while routes wait to be sent.
 prefix that VPP forwards by another route it prefers, such as a connected network or
 a route typed by hand in Linux, because VPP does not say whether it holds Ze's route
 too.</p>
-<p>VPP stops forwarding while it lists its routes: about 4.5 seconds for 1,000,000
-routes, and less for a smaller table. Because a router must keep forwarding
-packets uninterrupted, <code>fib-vpp</code> is declared manual-only: the background sweep of
-<code>system diagnostics drift-interval</code>, <code>show doctor</code>, <code>show system diagnostics</code>,
-<code>request support archive</code>, and bare <code>show system drift</code> skip <code>fib-vpp</code> without
-contacting VPP and report it as <code>unavailable</code>. Only an explicit
-<code>show system drift | limit subsystem fib-vpp</code> runs the dump.</p>
+<p>On Ze's patched VPP (<code>0114</code>), read-only FIB dumps are MP-safe and take no worker
+barrier, so worker threads keep forwarding traffic uninterrupted both during
+periodic <code>fib-vpp</code> sweeps and during <code>show doctor</code> (<code>fib-vpp-linux-routes</code>). At
+1,000,000 routes the dump still occupies VPP's main control-plane thread for
+about 4.5 seconds (and on single-threaded <code>workers 0</code> deployments the main thread
+handles forwarding too). On a single-threaded VPP with a large table,
+<code>set system diagnostics drift-interval 0</code> stops the background runs. See
+<a href="../production-diagnostics/#background-checks">Background checks</a>.</p>
 <p>A commit of <code>fib vpp</code> does not wait for a check that runs. A commit that removes a
 network instance with routes needs an answer from VPP, which gives none while it lists
 a table. If it runs out of time, the commit is rolled back: Ze installs the routes of
@@ -2361,7 +2373,7 @@ what ze does) skips the kernel route table entirely.</p>
                     <span class="footer-copyright">© 2025-2027 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 2 January 2027 11:52 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 2 January 2027 15:45 UTC</span>
                 </div>
             </div>
         </footer>

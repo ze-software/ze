@@ -91,17 +91,19 @@ ze_<target>_<type>{<target>="<which one>", about="<subject>", <detail>="<option>
 | target | What kind of thing is it? Name what an operator knows, and not the plugin that holds the code | `interface`, `peer`, `tunnel`, `plugin` |
 | type | What kind of data is it? `state`, or the unit of a number | `state`, `bytes_total`, `routes`, `seconds` |
 | which one | Which of them? | `interface="wan0"` |
-| about | Which subject of the target? | `about="address-ipv4"`, `about="session"` |
+| about | Which subject of the target? | `about="dhcp"`, `about="session"` |
 | detail | Which state, direction or other option? | `state="missing"`, `direction="in"` |
 
 There are two kinds. A **state** has one series for each possible state, and exactly one of
 them is 1:
 
 ```
-ze_interface_state{interface="wan0",about="address-ipv4",state="not-configured"} 0
-ze_interface_state{interface="wan0",about="address-ipv4",state="present"} 0
-ze_interface_state{interface="wan0",about="address-ipv4",state="missing"} 1
-ze_interface_state{interface="wan0",about="address-ipv4",state="unreadable"} 0
+ze_interface_state{interface="wan0",about="dhcp",state="not-configured"} 0
+ze_interface_state{interface="wan0",about="dhcp",state="disabled"} 0
+ze_interface_state{interface="wan0",about="dhcp",state="waiting"} 0
+ze_interface_state{interface="wan0",about="dhcp",state="present"} 0
+ze_interface_state{interface="wan0",about="dhcp",state="missing"} 1
+ze_interface_state{interface="wan0",about="dhcp",state="unreadable"} 0
 ```
 
 A **number** has one unit for each name:
@@ -488,16 +490,16 @@ Use labels for runtime dimensions. Never encode variable data in metric names.
 | `ze_interface_members` | subject, gauge | interface, about, member | iface, about `bond`: `configured` and `active`, for a bond of the configuration <!-- source: internal/component/iface/metric_bond.go -- writeConfiguredMembers, writeBond --> |
 | `ze_network_instance_state` | subject | network_instance, about, state | iface, about `interfaces`: `present`, `missing`, `unreadable`. `default` is always there <!-- source: internal/component/iface/instance_metric.go -- instanceSubject --> |
 | `ze_network_instance_interfaces` | subject, gauge | network_instance, about | iface, about `interfaces`: the interfaces that the kernel has in the instance <!-- source: internal/component/iface/instance_metric.go -- instanceListing.writeInstances --> |
-| `ze_daemon_state` | subject | about, state | iface, about `link-resync` and `interfaces`: `present` while the interface plugin runs, `unreadable` when it died <!-- source: internal/component/iface/metric_daemon.go -- linkResyncSubject, applySubject, startDaemonMetrics --> |
+| `ze_daemon_state` | subject | about, state | iface, about `link-resync` and `interfaces`: `present` while the interface plugin runs, `unreadable` when it died; about `dhcp-auto`: `not-configured`, `disabled`, `present`, `missing`, `unreadable` <!-- source: internal/component/iface/metric_daemon.go -- linkResyncSubject, applySubject, startDaemonMetrics --> <!-- source: internal/component/iface/metric_dhcp.go -- dhcpAutoSubject --> |
 | `ze_daemon_events_total` | subject, counter | about, result | iface, about `link-resync`: `queued-while-blocked`, `worker-waited` <!-- source: internal/component/iface/metric_daemon.go -- countBlocked --> |
 | `ze_daemon_applies_total` | subject, counter | about, result | iface, about `interfaces`: `started` <!-- source: internal/component/iface/metric_daemon.go -- countConfigApply --> |
+| `ze_interface_state` (dhcp) | subject | interface, unit, about, state | iface + iface-dhcp, about `dhcp`: `not-configured`, `disabled`, `waiting`, `present`, `missing`, `unreadable` <!-- source: internal/component/iface/metric_dhcp.go -- dhcpSubject, ReportDHCPv4State --> |
+| `ze_interface_state` (dhcpv6) | subject | interface, unit, about, state | iface + iface-dhcp, about `dhcpv6`: `not-configured`, `disabled`, `waiting`, `present`, `prefix-only`, `missing`, `unreadable` <!-- source: internal/component/iface/metric_dhcp.go -- dhcpv6Subject, ReportDHCPv6State --> |
+| `ze_interface_state`, `ze_interface_prefixes` | subject, gauge | interface, unit, about, state | iface + iface-dhcp, about `delegated-prefix`: state (`not-configured`, `disabled`, `waiting`, `present`, `missing`, `unreadable`) and `prefixes` count when `pd` is configured <!-- source: internal/component/iface/metric_dhcp.go -- delegatedPrefixSubject, ReportDelegatedPrefixState --> |
+| `ze_interface_state`, `ze_interface_messages_total` | subject, counter | interface, unit, about, state, reason | iface + iface-ra, about `router-advertisement`: state (`not-configured`, `disabled`, `present`, `missing`, `unreadable`) and `reason=periodic` / `reason=solicited` counts <!-- source: internal/component/iface/metric_ra.go -- raSubject, CountRAPeriodic, CountRASolicited --> |
+| `ze_interface_state`, `ze_interface_events_total` (pppoe-client) | subject, counter | interface, about, state, result | iface + l2tp-pppoe-client, about `pppoe-client`: state (`not-configured`, `disabled`, `disconnected`, `discovery`, `up`, `missing`, `unreadable`) and `result=renegotiated` count <!-- source: internal/component/iface/metric_pppoe.go -- pppoeClientSubject, CountPPPoERenegotiation --> |
+| `ze_interface_state` (pppoe-ipv6cp) | subject | interface, about, state | iface + l2tp-pppoe-client, about `pppoe-ipv6cp`: `not-configured`, `disabled`, `down`, `opened`, `unreadable` <!-- source: internal/component/iface/metric_pppoe.go -- pppoeIPv6CPSubject, RecordPPPoEIPv6CPOpened --> |
 | `ze_iface_owned_devices` | GaugeVec | owner | iface (owned-device registry) |
-| `ze_iface_ra_sent_total` | CounterVec | interface | iface-ra |
-| `ze_iface_ra_solicited_total` | CounterVec | interface | iface-ra |
-| `ze_iface_delegated_prefixes_held` | GaugeVec | name | iface (delegated-prefix table) |
-| `ze_iface_dhcp_address_held` | GaugeVec | interface, unit, family | iface-dhcp |
-| `ze_pppoe_client_renegotiations_total` | CounterVec | name | l2tp-pppoe-client |
-| `ze_pppoe_client_ipv6cp_opened` | GaugeVec | name | l2tp-pppoe-client |
 | `ze_radius_unsigned_eap_discards_total` | Counter | | radius (client) |
 | `ze_radius_unsigned_response_discards_total` | CounterVec | server | radius (client): one per Access answer discarded for carrying no Message-Authenticator |
 | `ze_aaa_login_service_refused_total` | CounterVec | service | aaa (login-service gate): login attempts refused by `system/authorization/login-service`, labeled by target login service (or `unknown` when omitted) <!-- source: internal/component/aaa/login_profiles.go -- registerAAAMetrics, bindAAAMetrics, countLoginServiceRefused --> |
@@ -556,37 +558,33 @@ Nothing counts the end, so an apply that hangs looks like one that ended.
 <!-- source: internal/component/iface/resolve.go -- onLinkEvent and sendLatest, the count of what was dropped -->
 <!-- test: internal/component/iface/metric_link_test.go TestLinkEventCountsForTheInterfaceOfItsDevice -->
 <!-- source: internal/component/iface/device_owner.go -- updateOwnedDeviceGauge -->
-<!-- source: internal/plugins/iface/ra/ifacera.go -- SetMetricsRegistry, incSent, incSolicited -->
+<!-- source: internal/component/iface/metric_ra.go -- raSubject, CountRAPeriodic, CountRASolicited -->
+<!-- source: internal/plugins/iface/ra/sender_linux.go -- send call sites -->
+<!-- source: internal/component/iface/metric_dhcp.go -- dhcpSubject, dhcpv6Subject, delegatedPrefixSubject, dhcpAutoSubject -->
+<!-- source: internal/plugins/iface/dhcp/dhcp_address_fault_linux.go -- settleFamily, reportFamilyMetrics -->
+<!-- source: internal/component/iface/metric_pppoe.go -- pppoeClientSubject, pppoeIPv6CPSubject, CountPPPoERenegotiation, RecordPPPoEIPv6CPOpened -->
+<!-- source: internal/component/l2tp/pppoeclient/ipv6cp_client.go -- applyIPv6CP -->
+<!-- source: internal/component/l2tp/pppoeclient/network_phase.go -- keepaliveLoop -->
 <!-- source: internal/component/managed/hub/managed_serve.go -- NewManagedServer metric registration -->
 <!-- source: internal/component/plugin/server/server.go -- NewServer write-watchdog hook -->
 <!-- source: internal/component/plugin/process/manager.go -- SetMetricsRegistry, wireMetrics -->
 <!-- source: pkg/plugin/rpc/conn.go -- fireWatchdog, SetWriteWatchdogHook -->
 
-The two `iface-ra` counters carry one `interface` label each.
-`ze_iface_ra_sent_total` counts every Router Advertisement put on the wire.
-`ze_iface_ra_solicited_total` counts the subset that answered a Router
-Solicitation, and each of those increments both counters, so the first one stays
-the total. A rise in the solicited counter with a flat send rate means that
-hosts join the link.
+`ze_interface_messages_total{about="router-advertisement"}` splits unsolicited and
+solicited Router Advertisements by `reason`: `reason="periodic"` counts only
+unsolicited advertisements (excluding solicited ones), and `reason="solicited"`
+counts advertisements that answered a Router Solicitation. A rise in `solicited`
+with a flat `periodic` rate means hosts are joining the link.
 
-<!-- source: internal/plugins/iface/ra/ifacera.go -- incSent, incSolicited -->
-<!-- source: internal/plugins/iface/ra/sender_linux.go -- send call sites -->
-
-`ze_iface_delegated_prefixes_held{name}` counts the delegated prefixes the
-DHCPv6 lease of the pppoe-client `name` holds. It is set each time the client
-binds, renews or loses a prefix, so 0 means no LAN unit that takes a /64 from
-that client has one. `ze_pppoe_client_ipv6cp_opened{name}` is 1 while that
-client's IPv6CP is Opened and IPv6 passes on the session, and 0 before it
-opens, after the access concentrator rejects or closes it, during an LCP
-restart and once the session ends. Read together: a client at 1 on IPv6CP and
-0 on delegated prefixes has IPv6 on the WAN but no delegation for the LAN.
-`ze_pppoe_client_renegotiations_total{name}` counts network-phase LCP
-renegotiations the client started.
-
-<!-- source: internal/component/iface/delegated_lease.go -- delegations.record, publishHeld -->
-<!-- source: internal/component/l2tp/pppoeclient/metrics.go -- bindClientMetrics, recordIPv6CPOpened, countRenegotiation -->
-<!-- source: internal/component/l2tp/pppoeclient/ipv6cp_client.go -- applyIPv6CP -->
-<!-- source: internal/component/l2tp/pppoeclient/network_phase.go -- keepaliveLoop -->
+`ze_interface_prefixes{about="delegated-prefix"}` counts the delegated prefixes
+held by a unit or PPPoE client whose DHCPv6 configuration asks for prefix
+delegation (`pd`), paired with `ze_interface_state{about="delegated-prefix"}`.
+`ze_interface_state{about="pppoe-ipv6cp"}` tracks whether IPv6CP is `opened` or
+`down` on IPv6-enabled PPPoE clients, and
+`ze_interface_events_total{about="pppoe-client",result="renegotiated"}` counts
+network-phase LCP renegotiations. Read together: `pppoe-ipv6cp` `opened` beside
+`delegated-prefix` `waiting` or `missing` shows IPv6 up on the WAN with no
+delegation for the LAN.
 
 `ze_interface_members{about="bond"}` has two numbers for each bond of the
 configuration. `configured` is what the configuration says, and it is there

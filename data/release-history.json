@@ -561,9 +561,9 @@
   },
   {
    "date": "2027-01-02",
-   "open": 189,
-   "closed": 345,
-   "added": 467
+   "open": 191,
+   "closed": 346,
+   "added": 470
   }
  ],
  "closed": [
@@ -586,6 +586,11 @@
    "date": "2027-01-02",
    "name": "rfc-weak-verdict-proof-gaps",
    "component": "evidence"
+  },
+  {
+   "date": "2027-01-02",
+   "name": "vpp-link-follows-the-cable",
+   "component": "vpp"
   },
   {
    "date": "2027-01-01",
@@ -2294,7 +2299,7 @@
   }
  ],
  "start": 199,
- "added": 467,
+ "added": 470,
  "moved_out": 132,
  "components": {
   "api-web": [
@@ -4023,18 +4028,18 @@
    0,
    1,
    3,
-   3
+   4
   ]
  },
  "view": {
   "countdown": {
-   "left": "189",
+   "left": "191",
    "quarter-day": "1 October",
    "start": "199",
-   "added": "467",
-   "closed": "345",
+   "added": "470",
+   "closed": "346",
    "moved-out": "132",
-   "closed-count": "345",
+   "closed-count": "346",
    "last-closed-day": "2 January",
    "last-closed-name": "firewall-follows-the-interface-name"
   },
@@ -4057,25 +4062,6 @@
     "delayed": "31 post-release",
     "area": "M0,30 L0.0,30.0 L1.1,30.0 L2.2,30.0 L3.2,30.0 L4.3,30.0 L5.4,30.0 L6.5,30.0 L7.5,30.0 L8.6,21.4 L9.7,21.4 L10.8,21.4 L11.8,21.4 L12.9,21.4 L14.0,21.4 L15.1,21.4 L16.1,21.4 L17.2,21.4 L18.3,21.4 L19.4,21.4 L20.4,19.2 L21.5,19.2 L22.6,19.2 L23.7,19.2 L24.7,19.2 L25.8,19.2 L26.9,19.2 L28.0,19.2 L29.0,17.1 L30.1,17.1 L31.2,17.1 L32.3,17.1 L33.3,17.1 L34.4,17.1 L35.5,17.1 L36.6,17.1 L37.6,17.1 L38.7,17.1 L39.8,17.1 L40.9,17.1 L41.9,17.1 L43.0,17.1 L44.1,17.1 L45.2,17.1 L46.2,17.1 L47.3,17.1 L48.4,17.1 L49.5,14.9 L50.5,14.9 L51.6,14.9 L52.7,10.6 L53.8,8.5 L54.8,8.5 L55.9,8.5 L57.0,6.3 L58.1,4.2 L59.1,4.2 L60.2,4.2 L61.3,4.2 L62.4,4.2 L63.4,4.2 L64.5,2.0 L65.6,2.0 L66.7,2.0 L67.7,2.0 L68.8,2.0 L69.9,2.0 L71.0,2.0 L72.0,2.0 L73.1,2.0 L74.2,2.0 L75.3,2.0 L76.3,2.0 L77.4,2.0 L78.5,2.0 L79.6,2.0 L80.6,2.0 L81.7,2.0 L82.8,2.0 L83.9,2.0 L84.9,2.0 L86.0,2.0 L87.1,2.0 L88.2,2.0 L89.2,2.0 L90.3,2.0 L91.4,2.0 L92.5,2.0 L93.5,2.0 L94.6,2.0 L95.7,2.0 L96.8,2.0 L97.8,2.0 L98.9,2.0 L100.0,2.0 L100,30 Z",
     "line": "M0,30.0 L0.0,30.0 L1.1,30.0 L2.2,30.0 L3.2,30.0 L4.3,30.0 L5.4,30.0 L6.5,30.0 L7.5,30.0 L8.6,21.4 L9.7,21.4 L10.8,21.4 L11.8,21.4 L12.9,21.4 L14.0,21.4 L15.1,21.4 L16.1,21.4 L17.2,21.4 L18.3,21.4 L19.4,21.4 L20.4,19.2 L21.5,19.2 L22.6,19.2 L23.7,19.2 L24.7,19.2 L25.8,19.2 L26.9,19.2 L28.0,19.2 L29.0,17.1 L30.1,17.1 L31.2,17.1 L32.3,17.1 L33.3,17.1 L34.4,17.1 L35.5,17.1 L36.6,17.1 L37.6,17.1 L38.7,17.1 L39.8,17.1 L40.9,17.1 L41.9,17.1 L43.0,17.1 L44.1,17.1 L45.2,17.1 L46.2,17.1 L47.3,17.1 L48.4,17.1 L49.5,14.9 L50.5,14.9 L51.6,14.9 L52.7,10.6 L53.8,8.5 L54.8,8.5 L55.9,8.5 L57.0,6.3 L58.1,4.2 L59.1,4.2 L60.2,4.2 L61.3,4.2 L62.4,4.2 L63.4,4.2 L64.5,2.0 L65.6,2.0 L66.7,2.0 L67.7,2.0 L68.8,2.0 L69.9,2.0 L71.0,2.0 L72.0,2.0 L73.1,2.0 L74.2,2.0 L75.3,2.0 L76.3,2.0 L77.4,2.0 L78.5,2.0 L79.6,2.0 L80.6,2.0 L81.7,2.0 L82.8,2.0 L83.9,2.0 L84.9,2.0 L86.0,2.0 L87.1,2.0 L88.2,2.0 L89.2,2.0 L90.3,2.0 L91.4,2.0 L92.5,2.0 L93.5,2.0 L94.6,2.0 L95.7,2.0 L96.8,2.0 L97.8,2.0 L98.9,2.0 L100.0,2.0"
-   },
-   {
-    "name": "OSPF",
-    "title": "OSPF (v2 and v3): 5 closed since 1 October, 0 left",
-    "heading": "OSPF (v2 and v3)",
-    "summary": "Unified native OSPF link-state engine for IPv4 and IPv6.",
-    "capabilities": "Single ospf config and engine for OSPFv2 (IPv4) and OSPFv3 (IPv6)\nMulti-area SPF, ABR summaries, area ranges, ASBR redistribution, and ECMP\nStub, totally-stubby, and NSSA areas (RFC 3101 Type 7 to Type 5 translation)\nVirtual links through transit areas (RFC 2328 / RFC 5340)\nOpaque LSAs, Traffic Engineering (RFC 3630), and Router Information (RFC 7770)\nGraceful Restart (restarter and helper, IPv4 and IPv6)\nSegment Routing over MPLS (RFC 8665 / 8666) and LFA / TI-LFA calculation (RFC 5286)\nPer-interface OSPFv2 authentication with key chains and replay protection",
-    "limitations": "LFA/TI-LFA backup paths are computed in Loc-RIB but not yet installed in the kernel FIB; single-ABR NSSA default origination is post-release.",
-    "features": "1 feature (partial scope) · 16 real-path tests · 9 interop scenarios",
-    "remaining": "No open release specs",
-    "style": "--c: color-mix(in oklab, var(--release-near) 100%, var(--release-blue))",
-    "percent": "100",
-    "unit": "%",
-    "post": "",
-    "left": "0",
-    "closed": "5",
-    "delayed": "9 post-release",
-    "area": "M0,30 L0.0,30.0 L1.1,30.0 L2.2,30.0 L3.2,30.0 L4.3,30.0 L5.4,30.0 L6.5,30.0 L7.5,18.8 L8.6,18.8 L9.7,18.8 L10.8,18.8 L11.8,18.8 L12.9,18.8 L14.0,18.8 L15.1,18.8 L16.1,18.8 L17.2,18.8 L18.3,18.8 L19.4,18.8 L20.4,18.8 L21.5,18.8 L22.6,18.8 L23.7,18.8 L24.7,18.8 L25.8,18.8 L26.9,18.8 L28.0,18.8 L29.0,18.8 L30.1,18.8 L31.2,18.8 L32.3,18.8 L33.3,18.8 L34.4,18.8 L35.5,18.8 L36.6,18.8 L37.6,18.8 L38.7,18.8 L39.8,18.8 L40.9,18.8 L41.9,18.8 L43.0,18.8 L44.1,18.8 L45.2,18.8 L46.2,18.8 L47.3,18.8 L48.4,7.6 L49.5,7.6 L50.5,7.6 L51.6,7.6 L52.7,7.6 L53.8,7.6 L54.8,7.6 L55.9,7.6 L57.0,7.6 L58.1,7.6 L59.1,7.6 L60.2,7.6 L61.3,7.6 L62.4,7.6 L63.4,7.6 L64.5,7.6 L65.6,7.6 L66.7,7.6 L67.7,7.6 L68.8,7.6 L69.9,7.6 L71.0,7.6 L72.0,7.6 L73.1,7.6 L74.2,7.6 L75.3,7.6 L76.3,7.6 L77.4,7.6 L78.5,7.6 L79.6,7.6 L80.6,7.6 L81.7,7.6 L82.8,7.6 L83.9,2.0 L84.9,2.0 L86.0,2.0 L87.1,2.0 L88.2,2.0 L89.2,2.0 L90.3,2.0 L91.4,2.0 L92.5,2.0 L93.5,2.0 L94.6,2.0 L95.7,2.0 L96.8,2.0 L97.8,2.0 L98.9,2.0 L100.0,2.0 L100,30 Z",
-    "line": "M0,30.0 L0.0,30.0 L1.1,30.0 L2.2,30.0 L3.2,30.0 L4.3,30.0 L5.4,30.0 L6.5,30.0 L7.5,18.8 L8.6,18.8 L9.7,18.8 L10.8,18.8 L11.8,18.8 L12.9,18.8 L14.0,18.8 L15.1,18.8 L16.1,18.8 L17.2,18.8 L18.3,18.8 L19.4,18.8 L20.4,18.8 L21.5,18.8 L22.6,18.8 L23.7,18.8 L24.7,18.8 L25.8,18.8 L26.9,18.8 L28.0,18.8 L29.0,18.8 L30.1,18.8 L31.2,18.8 L32.3,18.8 L33.3,18.8 L34.4,18.8 L35.5,18.8 L36.6,18.8 L37.6,18.8 L38.7,18.8 L39.8,18.8 L40.9,18.8 L41.9,18.8 L43.0,18.8 L44.1,18.8 L45.2,18.8 L46.2,18.8 L47.3,18.8 L48.4,7.6 L49.5,7.6 L50.5,7.6 L51.6,7.6 L52.7,7.6 L53.8,7.6 L54.8,7.6 L55.9,7.6 L57.0,7.6 L58.1,7.6 L59.1,7.6 L60.2,7.6 L61.3,7.6 L62.4,7.6 L63.4,7.6 L64.5,7.6 L65.6,7.6 L66.7,7.6 L67.7,7.6 L68.8,7.6 L69.9,7.6 L71.0,7.6 L72.0,7.6 L73.1,7.6 L74.2,7.6 L75.3,7.6 L76.3,7.6 L77.4,7.6 L78.5,7.6 L79.6,7.6 L80.6,7.6 L81.7,7.6 L82.8,7.6 L83.9,2.0 L84.9,2.0 L86.0,2.0 L87.1,2.0 L88.2,2.0 L89.2,2.0 L90.3,2.0 L91.4,2.0 L92.5,2.0 L93.5,2.0 L94.6,2.0 L95.7,2.0 L96.8,2.0 L97.8,2.0 L98.9,2.0 L100.0,2.0"
    },
    {
     "name": "MPLS",
@@ -4152,6 +4138,25 @@
     "delayed": "30 post-release",
     "area": "M0,30 L0.0,30.0 L1.1,30.0 L2.2,30.0 L3.2,30.0 L4.3,30.0 L5.4,30.0 L6.5,30.0 L7.5,27.7 L8.6,27.7 L9.7,27.7 L10.8,27.7 L11.8,27.7 L12.9,27.7 L14.0,27.7 L15.1,27.7 L16.1,27.7 L17.2,27.7 L18.3,27.7 L19.4,18.3 L20.4,18.3 L21.5,18.3 L22.6,18.3 L23.7,18.3 L24.7,18.3 L25.8,18.3 L26.9,18.3 L28.0,18.3 L29.0,18.3 L30.1,18.3 L31.2,18.3 L32.3,18.3 L33.3,18.3 L34.4,18.3 L35.5,18.3 L36.6,18.3 L37.6,18.3 L38.7,18.3 L39.8,18.3 L40.9,16.0 L41.9,16.0 L43.0,11.3 L44.1,11.3 L45.2,11.3 L46.2,11.3 L47.3,11.3 L48.4,11.3 L49.5,9.0 L50.5,9.0 L51.6,9.0 L52.7,9.0 L53.8,9.0 L54.8,9.0 L55.9,9.0 L57.0,9.0 L58.1,9.0 L59.1,9.0 L60.2,9.0 L61.3,4.3 L62.4,4.3 L63.4,4.3 L64.5,4.3 L65.6,4.3 L66.7,4.3 L67.7,4.3 L68.8,4.3 L69.9,4.3 L71.0,4.3 L72.0,4.3 L73.1,4.3 L74.2,4.3 L75.3,4.3 L76.3,4.3 L77.4,4.3 L78.5,4.3 L79.6,4.3 L80.6,4.3 L81.7,4.3 L82.8,4.3 L83.9,4.3 L84.9,4.3 L86.0,4.3 L87.1,4.3 L88.2,4.3 L89.2,4.3 L90.3,4.3 L91.4,4.3 L92.5,4.3 L93.5,4.3 L94.6,4.3 L95.7,4.3 L96.8,4.3 L97.8,4.3 L98.9,4.3 L100.0,4.3 L100,30 Z",
     "line": "M0,30.0 L0.0,30.0 L1.1,30.0 L2.2,30.0 L3.2,30.0 L4.3,30.0 L5.4,30.0 L6.5,30.0 L7.5,27.7 L8.6,27.7 L9.7,27.7 L10.8,27.7 L11.8,27.7 L12.9,27.7 L14.0,27.7 L15.1,27.7 L16.1,27.7 L17.2,27.7 L18.3,27.7 L19.4,18.3 L20.4,18.3 L21.5,18.3 L22.6,18.3 L23.7,18.3 L24.7,18.3 L25.8,18.3 L26.9,18.3 L28.0,18.3 L29.0,18.3 L30.1,18.3 L31.2,18.3 L32.3,18.3 L33.3,18.3 L34.4,18.3 L35.5,18.3 L36.6,18.3 L37.6,18.3 L38.7,18.3 L39.8,18.3 L40.9,16.0 L41.9,16.0 L43.0,11.3 L44.1,11.3 L45.2,11.3 L46.2,11.3 L47.3,11.3 L48.4,11.3 L49.5,9.0 L50.5,9.0 L51.6,9.0 L52.7,9.0 L53.8,9.0 L54.8,9.0 L55.9,9.0 L57.0,9.0 L58.1,9.0 L59.1,9.0 L60.2,9.0 L61.3,4.3 L62.4,4.3 L63.4,4.3 L64.5,4.3 L65.6,4.3 L66.7,4.3 L67.7,4.3 L68.8,4.3 L69.9,4.3 L71.0,4.3 L72.0,4.3 L73.1,4.3 L74.2,4.3 L75.3,4.3 L76.3,4.3 L77.4,4.3 L78.5,4.3 L79.6,4.3 L80.6,4.3 L81.7,4.3 L82.8,4.3 L83.9,4.3 L84.9,4.3 L86.0,4.3 L87.1,4.3 L88.2,4.3 L89.2,4.3 L90.3,4.3 L91.4,4.3 L92.5,4.3 L93.5,4.3 L94.6,4.3 L95.7,4.3 L96.8,4.3 L97.8,4.3 L98.9,4.3 L100.0,4.3"
+   },
+   {
+    "name": "OSPF",
+    "title": "OSPF (v2 and v3): 5 closed since 1 October, 1 left",
+    "heading": "OSPF (v2 and v3)",
+    "summary": "Unified native OSPF link-state engine for IPv4 and IPv6.",
+    "capabilities": "Single ospf config and engine for OSPFv2 (IPv4) and OSPFv3 (IPv6)\nMulti-area SPF, ABR summaries, area ranges, ASBR redistribution, and ECMP\nStub, totally-stubby, and NSSA areas (RFC 3101 Type 7 to Type 5 translation)\nVirtual links through transit areas (RFC 2328 / RFC 5340)\nOpaque LSAs, Traffic Engineering (RFC 3630), and Router Information (RFC 7770)\nGraceful Restart (restarter and helper, IPv4 and IPv6)\nSegment Routing over MPLS (RFC 8665 / 8666) and LFA / TI-LFA calculation (RFC 5286)\nPer-interface OSPFv2 authentication with key chains and replay protection",
+    "limitations": "LFA/TI-LFA backup paths are computed in Loc-RIB but not yet installed in the kernel FIB; single-ABR NSSA default origination is post-release.",
+    "features": "1 feature (partial scope) · 16 real-path tests · 9 interop scenarios",
+    "remaining": "1 fix",
+    "style": "--c: color-mix(in oklab, var(--release-near) 15%, var(--release-blue))",
+    "percent": "83",
+    "unit": "%",
+    "post": "",
+    "left": "1",
+    "closed": "5",
+    "delayed": "9 post-release",
+    "area": "M0,30 L0.0,30.0 L1.1,30.0 L2.2,30.0 L3.2,30.0 L4.3,30.0 L5.4,30.0 L6.5,30.0 L7.5,20.7 L8.6,20.7 L9.7,20.7 L10.8,20.7 L11.8,20.7 L12.9,20.7 L14.0,20.7 L15.1,20.7 L16.1,20.7 L17.2,20.7 L18.3,20.7 L19.4,20.7 L20.4,20.7 L21.5,20.7 L22.6,20.7 L23.7,20.7 L24.7,20.7 L25.8,20.7 L26.9,20.7 L28.0,20.7 L29.0,20.7 L30.1,20.7 L31.2,20.7 L32.3,20.7 L33.3,20.7 L34.4,20.7 L35.5,20.7 L36.6,20.7 L37.6,20.7 L38.7,20.7 L39.8,20.7 L40.9,20.7 L41.9,20.7 L43.0,20.7 L44.1,20.7 L45.2,20.7 L46.2,20.7 L47.3,20.7 L48.4,11.3 L49.5,11.3 L50.5,11.3 L51.6,11.3 L52.7,11.3 L53.8,11.3 L54.8,11.3 L55.9,11.3 L57.0,11.3 L58.1,11.3 L59.1,11.3 L60.2,11.3 L61.3,11.3 L62.4,11.3 L63.4,11.3 L64.5,11.3 L65.6,11.3 L66.7,11.3 L67.7,11.3 L68.8,11.3 L69.9,11.3 L71.0,11.3 L72.0,11.3 L73.1,11.3 L74.2,11.3 L75.3,11.3 L76.3,11.3 L77.4,11.3 L78.5,11.3 L79.6,11.3 L80.6,11.3 L81.7,11.3 L82.8,11.3 L83.9,6.7 L84.9,6.7 L86.0,6.7 L87.1,6.7 L88.2,6.7 L89.2,6.7 L90.3,6.7 L91.4,6.7 L92.5,6.7 L93.5,6.7 L94.6,6.7 L95.7,6.7 L96.8,6.7 L97.8,6.7 L98.9,6.7 L100.0,6.7 L100,30 Z",
+    "line": "M0,30.0 L0.0,30.0 L1.1,30.0 L2.2,30.0 L3.2,30.0 L4.3,30.0 L5.4,30.0 L6.5,30.0 L7.5,20.7 L8.6,20.7 L9.7,20.7 L10.8,20.7 L11.8,20.7 L12.9,20.7 L14.0,20.7 L15.1,20.7 L16.1,20.7 L17.2,20.7 L18.3,20.7 L19.4,20.7 L20.4,20.7 L21.5,20.7 L22.6,20.7 L23.7,20.7 L24.7,20.7 L25.8,20.7 L26.9,20.7 L28.0,20.7 L29.0,20.7 L30.1,20.7 L31.2,20.7 L32.3,20.7 L33.3,20.7 L34.4,20.7 L35.5,20.7 L36.6,20.7 L37.6,20.7 L38.7,20.7 L39.8,20.7 L40.9,20.7 L41.9,20.7 L43.0,20.7 L44.1,20.7 L45.2,20.7 L46.2,20.7 L47.3,20.7 L48.4,11.3 L49.5,11.3 L50.5,11.3 L51.6,11.3 L52.7,11.3 L53.8,11.3 L54.8,11.3 L55.9,11.3 L57.0,11.3 L58.1,11.3 L59.1,11.3 L60.2,11.3 L61.3,11.3 L62.4,11.3 L63.4,11.3 L64.5,11.3 L65.6,11.3 L66.7,11.3 L67.7,11.3 L68.8,11.3 L69.9,11.3 L71.0,11.3 L72.0,11.3 L73.1,11.3 L74.2,11.3 L75.3,11.3 L76.3,11.3 L77.4,11.3 L78.5,11.3 L79.6,11.3 L80.6,11.3 L81.7,11.3 L82.8,11.3 L83.9,6.7 L84.9,6.7 L86.0,6.7 L87.1,6.7 L88.2,6.7 L89.2,6.7 L90.3,6.7 L91.4,6.7 L92.5,6.7 L93.5,6.7 L94.6,6.7 L95.7,6.7 L96.8,6.7 L97.8,6.7 L98.9,6.7 L100.0,6.7"
    },
    {
     "name": "BFD \u0026 VRRP",
@@ -4231,22 +4236,22 @@
    },
    {
     "name": "VPP data plane",
-    "title": "VPP data plane: 3 closed since 1 October, 4 left",
+    "title": "VPP data plane: 4 closed since 1 October, 5 left",
     "heading": "VPP data plane",
     "summary": "Forwarding with VPP in place of the Linux kernel, managed by Ze.",
     "capabilities": "VPP process management: start, network card binding, health checks and recovery\nRoute programming with ECMP, LFA and TI-LFA backup paths, MPLS labels and SRv6\nInterfaces: Ethernet, VLAN, bridge, bond, WireGuard, GRE/VXLAN/IPIP tunnels and network instances\nLinux devices for VPP interfaces, so BGP, SSH and the other services run on them\nFirewall ACLs, NAT44, traffic policing, IPsec, VRRPv3 and PPPoE subscriber sessions",
     "limitations": "L2TP, policy routing, packet sampling, the PPPoE client and the IPv4 DHCP client need the Linux kernel data plane.",
     "features": "3 features (all full scope) · 26 real-path tests",
-    "remaining": "1 fix · 1 feature · 2 validation",
-    "style": "--c: color-mix(in oklab, var(--release-violet) 28%, var(--release-pink))",
-    "percent": "42",
+    "remaining": "2 fixes · 1 feature · 2 validation",
+    "style": "--c: color-mix(in oklab, var(--release-violet) 36%, var(--release-pink))",
+    "percent": "44",
     "unit": "%",
     "post": "",
-    "left": "4",
-    "closed": "3",
+    "left": "5",
+    "closed": "4",
     "delayed": "",
-    "area": "M0,30 L0.0,30.0 L1.1,30.0 L2.2,30.0 L3.2,30.0 L4.3,30.0 L5.4,30.0 L6.5,30.0 L7.5,30.0 L8.6,30.0 L9.7,30.0 L10.8,30.0 L11.8,30.0 L12.9,30.0 L14.0,30.0 L15.1,30.0 L16.1,30.0 L17.2,30.0 L18.3,30.0 L19.4,30.0 L20.4,30.0 L21.5,30.0 L22.6,30.0 L23.7,30.0 L24.7,30.0 L25.8,30.0 L26.9,30.0 L28.0,30.0 L29.0,30.0 L30.1,30.0 L31.2,30.0 L32.3,30.0 L33.3,30.0 L34.4,30.0 L35.5,30.0 L36.6,30.0 L37.6,30.0 L38.7,30.0 L39.8,30.0 L40.9,30.0 L41.9,30.0 L43.0,30.0 L44.1,30.0 L45.2,30.0 L46.2,30.0 L47.3,30.0 L48.4,30.0 L49.5,30.0 L50.5,30.0 L51.6,30.0 L52.7,30.0 L53.8,30.0 L54.8,30.0 L55.9,30.0 L57.0,30.0 L58.1,30.0 L59.1,30.0 L60.2,30.0 L61.3,30.0 L62.4,30.0 L63.4,30.0 L64.5,30.0 L65.6,30.0 L66.7,30.0 L67.7,30.0 L68.8,30.0 L69.9,30.0 L71.0,30.0 L72.0,30.0 L73.1,30.0 L74.2,30.0 L75.3,30.0 L76.3,30.0 L77.4,30.0 L78.5,30.0 L79.6,30.0 L80.6,30.0 L81.7,30.0 L82.8,30.0 L83.9,30.0 L84.9,30.0 L86.0,30.0 L87.1,30.0 L88.2,30.0 L89.2,30.0 L90.3,30.0 L91.4,30.0 L92.5,30.0 L93.5,30.0 L94.6,30.0 L95.7,30.0 L96.8,30.0 L97.8,26.0 L98.9,18.0 L100.0,18.0 L100,30 Z",
-    "line": "M0,30.0 L0.0,30.0 L1.1,30.0 L2.2,30.0 L3.2,30.0 L4.3,30.0 L5.4,30.0 L6.5,30.0 L7.5,30.0 L8.6,30.0 L9.7,30.0 L10.8,30.0 L11.8,30.0 L12.9,30.0 L14.0,30.0 L15.1,30.0 L16.1,30.0 L17.2,30.0 L18.3,30.0 L19.4,30.0 L20.4,30.0 L21.5,30.0 L22.6,30.0 L23.7,30.0 L24.7,30.0 L25.8,30.0 L26.9,30.0 L28.0,30.0 L29.0,30.0 L30.1,30.0 L31.2,30.0 L32.3,30.0 L33.3,30.0 L34.4,30.0 L35.5,30.0 L36.6,30.0 L37.6,30.0 L38.7,30.0 L39.8,30.0 L40.9,30.0 L41.9,30.0 L43.0,30.0 L44.1,30.0 L45.2,30.0 L46.2,30.0 L47.3,30.0 L48.4,30.0 L49.5,30.0 L50.5,30.0 L51.6,30.0 L52.7,30.0 L53.8,30.0 L54.8,30.0 L55.9,30.0 L57.0,30.0 L58.1,30.0 L59.1,30.0 L60.2,30.0 L61.3,30.0 L62.4,30.0 L63.4,30.0 L64.5,30.0 L65.6,30.0 L66.7,30.0 L67.7,30.0 L68.8,30.0 L69.9,30.0 L71.0,30.0 L72.0,30.0 L73.1,30.0 L74.2,30.0 L75.3,30.0 L76.3,30.0 L77.4,30.0 L78.5,30.0 L79.6,30.0 L80.6,30.0 L81.7,30.0 L82.8,30.0 L83.9,30.0 L84.9,30.0 L86.0,30.0 L87.1,30.0 L88.2,30.0 L89.2,30.0 L90.3,30.0 L91.4,30.0 L92.5,30.0 L93.5,30.0 L94.6,30.0 L95.7,30.0 L96.8,30.0 L97.8,26.0 L98.9,18.0 L100.0,18.0"
+    "area": "M0,30 L0.0,30.0 L1.1,30.0 L2.2,30.0 L3.2,30.0 L4.3,30.0 L5.4,30.0 L6.5,30.0 L7.5,30.0 L8.6,30.0 L9.7,30.0 L10.8,30.0 L11.8,30.0 L12.9,30.0 L14.0,30.0 L15.1,30.0 L16.1,30.0 L17.2,30.0 L18.3,30.0 L19.4,30.0 L20.4,30.0 L21.5,30.0 L22.6,30.0 L23.7,30.0 L24.7,30.0 L25.8,30.0 L26.9,30.0 L28.0,30.0 L29.0,30.0 L30.1,30.0 L31.2,30.0 L32.3,30.0 L33.3,30.0 L34.4,30.0 L35.5,30.0 L36.6,30.0 L37.6,30.0 L38.7,30.0 L39.8,30.0 L40.9,30.0 L41.9,30.0 L43.0,30.0 L44.1,30.0 L45.2,30.0 L46.2,30.0 L47.3,30.0 L48.4,30.0 L49.5,30.0 L50.5,30.0 L51.6,30.0 L52.7,30.0 L53.8,30.0 L54.8,30.0 L55.9,30.0 L57.0,30.0 L58.1,30.0 L59.1,30.0 L60.2,30.0 L61.3,30.0 L62.4,30.0 L63.4,30.0 L64.5,30.0 L65.6,30.0 L66.7,30.0 L67.7,30.0 L68.8,30.0 L69.9,30.0 L71.0,30.0 L72.0,30.0 L73.1,30.0 L74.2,30.0 L75.3,30.0 L76.3,30.0 L77.4,30.0 L78.5,30.0 L79.6,30.0 L80.6,30.0 L81.7,30.0 L82.8,30.0 L83.9,30.0 L84.9,30.0 L86.0,30.0 L87.1,30.0 L88.2,30.0 L89.2,30.0 L90.3,30.0 L91.4,30.0 L92.5,30.0 L93.5,30.0 L94.6,30.0 L95.7,30.0 L96.8,30.0 L97.8,26.9 L98.9,20.7 L100.0,17.6 L100,30 Z",
+    "line": "M0,30.0 L0.0,30.0 L1.1,30.0 L2.2,30.0 L3.2,30.0 L4.3,30.0 L5.4,30.0 L6.5,30.0 L7.5,30.0 L8.6,30.0 L9.7,30.0 L10.8,30.0 L11.8,30.0 L12.9,30.0 L14.0,30.0 L15.1,30.0 L16.1,30.0 L17.2,30.0 L18.3,30.0 L19.4,30.0 L20.4,30.0 L21.5,30.0 L22.6,30.0 L23.7,30.0 L24.7,30.0 L25.8,30.0 L26.9,30.0 L28.0,30.0 L29.0,30.0 L30.1,30.0 L31.2,30.0 L32.3,30.0 L33.3,30.0 L34.4,30.0 L35.5,30.0 L36.6,30.0 L37.6,30.0 L38.7,30.0 L39.8,30.0 L40.9,30.0 L41.9,30.0 L43.0,30.0 L44.1,30.0 L45.2,30.0 L46.2,30.0 L47.3,30.0 L48.4,30.0 L49.5,30.0 L50.5,30.0 L51.6,30.0 L52.7,30.0 L53.8,30.0 L54.8,30.0 L55.9,30.0 L57.0,30.0 L58.1,30.0 L59.1,30.0 L60.2,30.0 L61.3,30.0 L62.4,30.0 L63.4,30.0 L64.5,30.0 L65.6,30.0 L66.7,30.0 L67.7,30.0 L68.8,30.0 L69.9,30.0 L71.0,30.0 L72.0,30.0 L73.1,30.0 L74.2,30.0 L75.3,30.0 L76.3,30.0 L77.4,30.0 L78.5,30.0 L79.6,30.0 L80.6,30.0 L81.7,30.0 L82.8,30.0 L83.9,30.0 L84.9,30.0 L86.0,30.0 L87.1,30.0 L88.2,30.0 L89.2,30.0 L90.3,30.0 L91.4,30.0 L92.5,30.0 L93.5,30.0 L94.6,30.0 L95.7,30.0 L96.8,30.0 L97.8,26.9 L98.9,20.7 L100.0,17.6"
    },
    {
     "name": "Appliance",
@@ -4293,7 +4298,7 @@
     "summary": "Linux interface management, kernel routing, firewall, NAT, and QoS.",
     "capabilities": "Interfaces: Ethernet, VLAN, bridge, bond, WireGuard, GRE/VXLAN/IPIP tunnels, VRF, DHCP \u0026 PPPoE client\nKernel FIB installation (IPv4 \u0026 IPv6, ECMP multipath, recursive next-hop resolution, static \u0026 connected)\nStateful nftables firewall (15 match types, 19 actions, SNAT/DNAT/masquerade, conntrack helpers)\nBGP FlowSpec-to-firewall bridge and static, DNS, URL, country, and dynamic address groups\nPolicy-based routing (PBR), route policy chains, and Control-Plane Policing (CoPP)\nIPv6 Router Advertisements (SLAAC, RDNSS, and RFC 7084 DHCPv6-PD CE role)\nReverse-path filtering (RPF), traffic shaping/QoS, and eBPF per-port/IP traffic accounting",
     "limitations": "FlowSpec has a few partial RFC 8955/8956 predicates.",
-    "features": "21 features (19 full scope, 2 partial) · 250 real-path tests · 19 interop scenarios",
+    "features": "21 features (19 full scope, 2 partial) · 251 real-path tests · 19 interop scenarios",
     "remaining": "20 fixes · 1 feature · 3 validation",
     "style": "--c: color-mix(in oklab, var(--release-violet) 68%, var(--release-pink))",
     "percent": "52",
@@ -4350,7 +4355,7 @@
     "summary": "Native Go BGP speaker for transit, route reflection, IXP route servers, and automation.",
     "capabilities": "eBGP and iBGP (RFC 4271, 4-byte ASN, 64 KiB Extended Messages, RFC 8212 default-reject)\n23 address families (IPv4/IPv6 unicast \u0026 multicast, VPNv4/v6, EVPN, FlowSpec, BGP-LS, SR Policy, LU)\nRoute Reflector and IXP Route Server with dynamic peer groups\nGraceful Restart, LLGR, DelayOpen, and Update-Delay startup convergence\nADD-PATH (RFC 7911 + PATHS-LIMIT), AIGP (RFC 7311), and RFC 7999 BLACKHOLE\nRPKI origin validation (ROV), ASPA policy enforcement, and IRR import prefix filtering\nRoute aggregation (RFC 9774, no AS_SET) and RFC 1997 well-known community suppression\nRFC 6396 MRT dump (updates \u0026 periodic RIB snapshots) and ExaBGP config/API compatibility",
     "limitations": "Two things are not implemented: the MRAI timer (RFC 4271 §9.2.1.1), and removing attributes to fit a route to a peer without Extended Messages (RFC 8654 §4).",
-    "features": "19 features (14 full scope, 5 partial) · 130 real-path tests · 36 interop scenarios",
+    "features": "19 features (14 full scope, 5 partial) · 131 real-path tests · 37 interop scenarios",
     "remaining": "27 fixes · 9 validation",
     "style": "--c: color-mix(in oklab, var(--release-blue) 15%, var(--release-violet))",
     "percent": "63",
@@ -4358,7 +4363,7 @@
     "post": "",
     "left": "36",
     "closed": "63",
-    "delayed": "51 post-release",
+    "delayed": "50 post-release",
     "area": "M0,30 L0.0,30.0 L1.1,30.0 L2.2,30.0 L3.2,29.4 L4.3,29.4 L5.4,29.4 L6.5,29.4 L7.5,29.4 L8.6,28.9 L9.7,28.6 L10.8,28.6 L11.8,28.6 L12.9,28.3 L14.0,28.3 L15.1,28.3 L16.1,28.3 L17.2,28.3 L18.3,28.3 L19.4,28.3 L20.4,28.0 L21.5,27.5 L22.6,27.5 L23.7,26.9 L24.7,26.6 L25.8,26.6 L26.9,26.3 L28.0,25.8 L29.0,25.8 L30.1,25.8 L31.2,25.8 L32.3,25.2 L33.3,25.2 L34.4,25.2 L35.5,25.2 L36.6,25.2 L37.6,25.2 L38.7,25.2 L39.8,25.2 L40.9,25.2 L41.9,24.9 L43.0,24.6 L44.1,24.6 L45.2,24.6 L46.2,24.6 L47.3,24.1 L48.4,24.1 L49.5,23.8 L50.5,23.8 L51.6,23.8 L52.7,23.5 L53.8,23.5 L54.8,23.5 L55.9,23.2 L57.0,22.9 L58.1,22.9 L59.1,22.6 L60.2,21.2 L61.3,20.4 L62.4,19.3 L63.4,19.3 L64.5,19.0 L65.6,19.0 L66.7,19.0 L67.7,17.3 L68.8,16.7 L69.9,16.7 L71.0,14.7 L72.0,14.4 L73.1,14.4 L74.2,14.4 L75.3,14.4 L76.3,14.4 L77.4,14.4 L78.5,14.4 L79.6,14.4 L80.6,14.4 L81.7,14.4 L82.8,14.4 L83.9,14.2 L84.9,13.9 L86.0,13.9 L87.1,13.9 L88.2,13.9 L89.2,13.6 L90.3,13.6 L91.4,13.6 L92.5,13.6 L93.5,13.3 L94.6,13.3 L95.7,13.0 L96.8,13.0 L97.8,12.2 L98.9,12.2 L100.0,12.2 L100,30 Z",
     "line": "M0,30.0 L0.0,30.0 L1.1,30.0 L2.2,30.0 L3.2,29.4 L4.3,29.4 L5.4,29.4 L6.5,29.4 L7.5,29.4 L8.6,28.9 L9.7,28.6 L10.8,28.6 L11.8,28.6 L12.9,28.3 L14.0,28.3 L15.1,28.3 L16.1,28.3 L17.2,28.3 L18.3,28.3 L19.4,28.3 L20.4,28.0 L21.5,27.5 L22.6,27.5 L23.7,26.9 L24.7,26.6 L25.8,26.6 L26.9,26.3 L28.0,25.8 L29.0,25.8 L30.1,25.8 L31.2,25.8 L32.3,25.2 L33.3,25.2 L34.4,25.2 L35.5,25.2 L36.6,25.2 L37.6,25.2 L38.7,25.2 L39.8,25.2 L40.9,25.2 L41.9,24.9 L43.0,24.6 L44.1,24.6 L45.2,24.6 L46.2,24.6 L47.3,24.1 L48.4,24.1 L49.5,23.8 L50.5,23.8 L51.6,23.8 L52.7,23.5 L53.8,23.5 L54.8,23.5 L55.9,23.2 L57.0,22.9 L58.1,22.9 L59.1,22.6 L60.2,21.2 L61.3,20.4 L62.4,19.3 L63.4,19.3 L64.5,19.0 L65.6,19.0 L66.7,19.0 L67.7,17.3 L68.8,16.7 L69.9,16.7 L71.0,14.7 L72.0,14.4 L73.1,14.4 L74.2,14.4 L75.3,14.4 L76.3,14.4 L77.4,14.4 L78.5,14.4 L79.6,14.4 L80.6,14.4 L81.7,14.4 L82.8,14.4 L83.9,14.2 L84.9,13.9 L86.0,13.9 L87.1,13.9 L88.2,13.9 L89.2,13.6 L90.3,13.6 L91.4,13.6 L92.5,13.6 L93.5,13.3 L94.6,13.3 L95.7,13.0 L96.8,13.0 L97.8,12.2 L98.9,12.2 L100.0,12.2"
    },
@@ -4385,7 +4390,7 @@
   "log": [
    {
     "day": "2 January",
-    "count": "4",
+    "count": "5",
     "specs": [
      {
       "component": "Kernel forwarding",
@@ -4402,6 +4407,10 @@
      {
       "component": "Release evidence",
       "name": "rfc-weak-verdict-proof-gaps"
+     },
+     {
+      "component": "VPP data plane",
+      "name": "vpp-link-follows-the-cable"
      }
     ]
    },

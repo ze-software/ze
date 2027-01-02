@@ -1444,10 +1444,14 @@ Both transports return one ordered final receipt per route. Outcome `1`
 records a physical announcement. Outcome `5` records an ordinary local
 origin whose identical output remains installed at the requested revision.
 Keep that route eligible for withdrawal and refresh. Outcomes `2` (suppressed)
-and `3` (absent) confirm retirement. Outcome `4` (stale revision) requires
+and `3` (absent) confirm retirement; outcome `3` may also carry `refusal` `4`
+when a route lacks a valid family key. Outcome `4` (stale revision) requires
 reconciliation. Outcome `7` (refused) says that Ze cannot send this route to this
 peer and has withdrawn the earlier version. Its `refusal` field gives the cause:
-`1` size, `2` next hop, `3` build. Do not send the route again until it changes.
+`1` size, `2` next hop, `3` build, `4` key. Do not send the route again until it
+changes. Outcome `8` (retry) reports a transient per-route refusal that did not
+end the session; keep that key pending and retry it later without holding up
+sibling keys.
 Success must follow final writer
 completion. Never wait for a sent-event callback to finish the RPC: a lifecycle
 callback may already hold that plugin delivery loop. An unsupported reactor

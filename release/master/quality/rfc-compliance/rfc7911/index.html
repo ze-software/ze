@@ -615,7 +615,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc7911-2-2"><code>RFC7911-2-2</code></a></h3>
 <p>A BGP speaker that re-advertises a route MUST generate its own Path Identifier to be associated with the re-advertised route. (Section 2)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Independent re-judgement 2026-12-31 of the working tree, by reading; no test was run. RFC 7911 Section 2: &#34;A BGP speaker that re-advertises a route MUST generate its own Path Identifier to be associated with the re-advertised route.&#34; The one changed producer, writeUpdateBodyWithOptions, only stores the message ID of a published UPDATE after the write (noteUpdatePublishedHeld); the identifiers are written before that, in buildFwdBody. The tagged units are unchanged: same-context, cross-context and MP rewrites, unframed sources, the boundary values, the full namespace, withdrawals, one wire test and one FRR scenario. A relayed received identifier turns them red.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Independent re-judgement 2027-01-02 of the working tree, by reading (no test was run). RFC 7911 Section 2: &#34;A BGP speaker that re-advertises a route MUST generate its own Path Identifier to be associated with the re-advertised route.&#34; In internal/component/bgp/reactor/forward_path_id.go, fwdPathKeyFor now wraps key-generation and length-limit errors with errRouteKeyMalformed so callers can classify unkeyable NLRIs; local Path Identifier generation, lookup, stability, and release in generate, generatePath, lookupPath, mintLocked, releasePath, releaseSource, fwdPathIDMemo, fwdRegenerateRawPathIDs, fwdPatchPathIDs, buildFwdBody, and fwdReencodeNLRIs are unchanged for valid NLRIs. Tagged carriers read: TestForwardPathIDDiffersForTwoSourcePeers, TestForwardPathIDsDifferForCollidingSources, TestForwardPathIDMatchesAnnounceAndWithdraw, TestForwardPathIDWithdrawCarriesTheAnnouncedValue, TestForwardPathIDsFreedOnRelayedWithdraw, TestForwardPathIDSurvivesAttributeChange, TestForwardPathIDStableAcrossUpdates, TestForwardPathIDSeparatesNonAddPathSources, TestForwardPathIDBoundaryReceivedValues, TestForwardPathIDStableForEachDestination, TestForwardPathIDFiniteNamespace, TestForwardPathIDMPGeneration, TestForwardPathIDKeepsTheSourceOfARebuiltFrame, TestForwardPathIDKeptWhenOneUpdateWithdrawsAndAnnouncesIt, TestPathIDKeyFollowsWhatTheSourceFramed, checkAddPathReadvertiseCollision, and test/plugin/adj-rib-in-replay-addpath-source.ci. Relaying the source&#39;s identifier or minting a fresh identifier per UPDATE fails them.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -1186,7 +1186,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
                     <span class="footer-copyright">© 2025-2027 Thomas Mangin.</span>
                     <a href="../../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 19 December 2026 12:23 UTC · Updated 1 January 2027 20:55 UTC</span>
+                    <span class="footer-published">Published 19 December 2026 12:23 UTC · Updated 2 January 2027 15:45 UTC</span>
                 </div>
             </div>
         </footer>

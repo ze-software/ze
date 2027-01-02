@@ -921,6 +921,18 @@ image, with `NET_ADMIN`, `SYS_ADMIN` and `IPC_LOCK` and never `--privileged`:
 
 <!-- source: internal/plugins/iface/vpp/bond_deployment_integration_linux_test.go -- TestVPPBondLACPDeployment -->
 
+`TestVPPLinkFollowsTheCableDeployment` proves against real VPP v26.06 (`ze-vpp-deployment:latest`)
+that an `active-backup` bond and its VLAN sub-interface keep `admin up` and drop operational state to
+`down` (with `interface/down` events for both bond and VLAN) when all bond members go down, and
+regain `up` (with `interface/up` for both) when a member returns:
+
+```bash
+./le job run label vpp-link-carrier command go test -tags 'integration ze_core ze_vpp' \
+  -count=1 ./internal/plugins/iface/vpp -run '^TestVPPLinkFollowsTheCableDeployment$' -v
+```
+
+<!-- source: internal/plugins/iface/vpp/link_carrier_deployment_integration_linux_test.go -- TestVPPLinkFollowsTheCableDeployment -->
+
 Two tests prove that the VPP firewall follows `mac match`. Ze starts its own VPP in a
 container of the same image, and VPP calls two other ports `uplink` and `printer`:
 
@@ -962,7 +974,7 @@ runs their real container and packet probes rather than substituting guest mocks
 
 The compiled peer sends IPv4/unicast MP_REACH with an IPv6 next hop and an
 RFC 9252 L3 Service TLV through a real BGP session. Both the container-VPP and
-Ze-started phases configure `segment-routing { srv6 { locator local { prefix 2001:db8:96::/64; } } }`
+Ze-started phases configure `routing { segment { srv6 { locator local { prefix 2001:db8:96::/64; } } } }`
 (disjoint from the `2001:db8:94::/64` link network and `2001:db8:95::/64`
 remote SID network). Only Ze installs service policies and steering. The probe
 reads VPP's live `sr_policies_dump` and `sr_steering_pol_dump` and CLI output.
@@ -983,7 +995,7 @@ uses the existing `sdk.Plugin.EmitEvent` ingress to publish best-change entries
 for the same prefix in the main table (254) and in tenant tables 1001 and 1002.
 This is a separate producer contract from the BGP/sysrib path above, not a claim
 of BGP VRF configuration. Ze runs with `fib vpp table-id 7` and the same
-`2001:db8:96::/64` `segment-routing srv6 locator`, so VPP must steer the
+`2001:db8:96::/64` `routing segment srv6 locator`, so VPP must steer the
 prefix in its tables 7, 1001 and 1002, every policy must look its outer packet
 up in table 7, and every policy and steering BSID in VPP's live dumps must
 satisfy `locatorPrefix.Contains(bsid)`, `bsid != locatorPrefix.Addr()`, and
@@ -2389,7 +2401,7 @@ moves the Linux end of the TAP into the container at the other end. That needs
 | `bgp-named-netns` | A port gets its Linux side in a named namespace on the first commit after that namespace exists, and learns nothing from router advertisements there |
 | `bgp-over-tunnel` | BGP over GRE, IPIP, VXLAN and WireGuard, with a TTL of 1. VPP forwards to the WireGuard peer by the routes Ze keeps, for each form of `allowed-ips`, through commits and a restart of Ze, and with `lcp { enabled false; }` |
 | `bgp-far-neighbor` | Ze reports a neighbor that VPP has a route to and Linux has not, and the session comes up with `fib vpp` and `fib kernel` both set |
-| `bgp-srv6-change` | Ze configures `segment-routing { srv6 { locator local { prefix 2001:db8:96::/64; } } }`. No packet is lost while Ze changes a prefix from IP to SRv6 and back, SRv6 is used after a Ze that was killed left the IP route in VPP, and every SRv6 phase checks VPP's live `show sr policies` and `show sr steering-policies` output so every policy and steering BSID satisfies `locatorPrefix.Contains(bsid)`, `bsid != locatorPrefix.Addr()`, and `bsid != sid`. A second Ze, in the container that sends the traffic, sends both routes, so FRR's own SRv6 encoding is not part of the proof |
+| `bgp-srv6-change` | Ze configures `routing { segment { srv6 { locator local { prefix 2001:db8:96::/64; } } } }`. No packet is lost while Ze changes a prefix from IP to SRv6 and back, SRv6 is used after a Ze that was killed left the IP route in VPP, and every SRv6 phase checks VPP's live `show sr policies` and `show sr steering-policies` output so every policy and steering BSID satisfies `locatorPrefix.Contains(bsid)`, `bsid != locatorPrefix.Addr()`, and `bsid != sid`. A second Ze, in the container that sends the traffic, sends both routes, so FRR's own SRv6 encoding is not part of the proof |
 | `vpp-slaac-tap` | With `accept_ra=2`, `autoconf=1`, and `disable_ipv6=0` verified before and after on both parent `port0` and VLAN `port0.100`, FRR transmits IPv6 Router Advertisements and VPP counts them on both `tap2` and `tap2.100` while Linux `Icmp6InRouterAdvertisements` stays 0 and neither LCP tap learns a SLAAC address. In Phase B inside the same `l.ze` container, direct kernel control devices `ctl1` and `ctl1.100` learn global SLAAC addresses from the same FRR sender |
 <!-- source: internal/le/test/deployment/vppifacebgp.go -- bgpScenarios -->
 <!-- source: internal/le/test/deployment/vppifacebgpnetns.go -- proveSettingRefused, proveNamedNetns -->
@@ -4249,6 +4261,26 @@ scenario asks for the loop with `restartsZe` in `scenarioCheckers`.
 <!-- source: internal/le/interoplab/ipsec/checkers.go -- scenarioCheck.restartsZe -->
 <!-- source: test/interop-ipsec/scenarios/planned-restart-no-cleartext-leak/ze.conf -- unmatched bypass, and the OSPFv3 entry -->
 <!-- test: internal/le/interoplab/ipsec/plannedrestart_test.go TestJudgeRestarts, TestTunnelReplaced, TestJudgeBetween, TestRestartingZeKnowsTheStatus -->
+
+### All IPv4 traffic of a LAN through one policy-based tunnel
+
+`all-traffic-of-a-lan` proves AC-1 of `spec-ipsec-tunnel-for-every-address-drops-the-lan`
+against strongSwan 6.1.0 under `unmatched discard`. Ze configures `traffic-selector 1` with
+`local prefix 10.2.0.0/24` and `remote prefix 0.0.0.0/0`, `icmp-error-check false`, and
+`policy lan-stays-here action bypass order 1999` (`10.2.0.0/24` to `10.2.0.0/24`), while
+strongSwan accepts `local_ts = 0.0.0.0/0` and `remote_ts = 10.2.0.0/24`. A third container
+(`lan`, `needsLANHost`) runs without IPsec policies at `10.2.0.10` behind Ze so forwarded
+LAN traffic traverses Ze's FWD and OUT lookups without strongSwan's own `0.0.0.0/0 ->
+10.2.0.0/24` policies capturing LAN-to-Ze clear traffic. The checker proves: (1) echoes from
+the LAN host to a host behind the tunnel (`198.51.100.5`) and an Internet address
+(`203.0.113.5`) complete without loss and advance all four simplex ESP SA byte counters; (2)
+echoes between the LAN host (`10.2.0.10`) and Ze's LAN IP (`10.2.0.1`) succeed in both
+directions in the clear via `lan-stays-here` with all four ESP counters still; and (3)
+forged clear packets from the WAN with a source behind the tunnel (`198.51.100.99`) toward
+Ze's LAN IP and a LAN host are dropped (`XfrmInTmplMismatch` rises, ESP counters stay still).
+
+<!-- source: internal/le/interoplab/ipsec/alltrafficlan.go -- checkAllTrafficOfALAN, requireClearLANRoundTrips, requireForgedClearDropped -->
+<!-- source: test/interop-ipsec/scenarios/all-traffic-of-a-lan/ -- F-1 scenario configuration -->
 
 ### Address-group traffic selectors (RFC 7296)
 
