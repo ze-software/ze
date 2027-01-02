@@ -45,6 +45,28 @@
   },
   {
     "rid": "RFC4760-3-3",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/plugins/rib/rfc4760_stored_route_mandatory_send_test.go::TestRFC4760StaleCopyKeepsOriginAndASPath",
+    "unit-sha": "88768ac3e2ae9e57",
+    "claim-sha": "83bb7c44caf9e2a3",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/rib/rib_sent_lifecycle.go::blockWithCommunity",
+    "producer-sha": "5e0ef24ceec13d1b",
+    "break": "line 383: \"wire[:place]\" -\u003e \"wire[min(4, place):place]\""
+  },
+  {
+    "rid": "RFC4760-3-3",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/plugins/rib/rfc4760_stored_route_mandatory_send_test.go::TestRFC4760StoredRouteCarriesOriginAndASPath",
+    "unit-sha": "43afa1474bbeaa88",
+    "claim-sha": "151ef8b3013852cf",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/rib/storage/attributes.go::EachAttribute",
+    "producer-sha": "75060a43aa5bef2b",
+    "break": "line 258: \"visit(attribute.AttrOrigin, 0x40, append(room, list.origin))\" -\u003e \"_ = list.origin\""
+  },
+  {
+    "rid": "RFC4760-3-3",
     "polarity": "negative",
     "unit": "internal/component/bgp/reactor/rfc4760_session_rails_test.go::TestRFC4760AnnounceRailsCarryOriginAndASPath",
     "unit-sha": "16f1cf63d76416bd",
@@ -97,5 +119,27 @@
     "producer": "internal/component/bgp/wireu/split.go::separateMPAttributes",
     "producer-sha": "8548a3b1281a0bff",
     "break": "line 173: \"default:\" -\u003e \"case attribute.AttrOrigin: default:\""
+  },
+  {
+    "rid": "RFC4760-3-3",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/plugins/filter_community/rfc4760_rewrite_mandatory_send_test.go::TestRFC4760CommunityFilterKeepsOriginAndASPath",
+    "unit-sha": "ff3d98afb475d913",
+    "claim-sha": "f8649de95395c773",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/filter_community/filter.go::ingressStripCommunities",
+    "producer-sha": "31ae0aa2f8b18852",
+    "break": "line 350: \"removedLen := attrEnd - attrStart\" -\u003e \"attrEnd += 4; removedLen := attrEnd - attrStart\""
+  },
+  {
+    "rid": "RFC4760-3-3",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/reactor/rfc4760_rewrite_mandatory_send_test.go::TestRFC4760RewrittenUpdateKeepsOriginAndASPath",
+    "unit-sha": "81848ff11ab3daed",
+    "claim-sha": "90ce991eacc4416b",
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/session_aigp.go::stripAIGPAttributes",
+    "producer-sha": "da2780ccd1779f1a",
+    "break": "line 164: \"code != attribute.AttrAIGP\" -\u003e \"code != attribute.AttrAIGP \u0026\u0026 code != attribute.AttrOrigin\""
   }
 ]
