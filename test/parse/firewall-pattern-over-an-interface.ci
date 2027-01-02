@@ -1,0 +1,75 @@
+# Test: a firewall rule on a pattern that fits an interface with a mac match is refused.
+# Question: does `ze config validate` refuse `input-interface "up*"` beside an `uplink` that
+# has a `mac match`, and accept the interface group that the refusal gives in its place?
+# A unit test cannot establish it: TestPatternOverASelectedInterfaceIsRefused hands the
+# `interface` section to the check, and the check passes when that section is missing. Only
+# the command shows that the section reaches the registered verifier of the firewall.
+# VALIDATES: spec-firewall-follows-the-interface-name AC-13.
+# PREVENTS: a rule that is accepted and matches no packet of uplink, because the check never
+# saw the interfaces.
+
+stdin=pattern:refused=config-plugin-verify:terminator=EOF_PATTERN
+interface {
+    backend kernel;
+    ethernet uplink {
+        mac { match a0:36:9f:12:34:56; }
+    }
+}
+firewall {
+    backend kernel;
+    table web {
+        family inet;
+        chain input {
+            type filter;
+            hook input;
+            priority 0;
+            policy accept;
+            term no-telnet {
+                when { input-interface "up*"; }
+                then { drop; }
+            }
+        }
+    }
+}
+EOF_PATTERN
+
+stdin=group:terminator=EOF_GROUP
+interface {
+    backend kernel;
+    ethernet uplink {
+        mac { match a0:36:9f:12:34:56; }
+    }
+}
+policy {
+    interface-group up-interfaces {
+        interface [ uplink ];
+    }
+}
+firewall {
+    backend kernel;
+    table web {
+        family inet;
+        chain input {
+            type filter;
+            hook input;
+            priority 0;
+            policy accept;
+            term no-telnet {
+                when { input-interface @up-interfaces; }
+                then { drop; }
+            }
+            term sessions {
+                when { input-interface "ppp*"; }
+                then { accept; }
+            }
+        }
+    }
+}
+EOF_GROUP
+
+cmd=foreground:seq=1:exec=ze config validate -:stdin=pattern:exit=1
+expect=stdout:contains=when input-interface "up*" fits the configured interface uplink
+expect=stdout:contains=set policy interface-group up-interfaces interface [ uplink ], then set firewall table web chain input term no-telnet when input-interface @up-interfaces
+
+cmd=foreground:seq=2:exec=ze config validate -:stdin=group:exit=0
+expect=stdout:contains=configuration valid

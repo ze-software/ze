@@ -8,7 +8,7 @@
 | Subsystem | forwarding |
 | Release reason | After a boot, and when a card arrives, a card can be on before any firewall rule is loaded for it |
 | RFC gaps | - |
-| Depends | plan/release/fixes/spec-firewall-follows-the-interface-name.md, plan/release/fixes/spec-listeners-open-on-a-waiting-card.md |
+| Depends | spec-firewall-follows-the-interface-name, plan/release/fixes/spec-listeners-open-on-a-waiting-card.md |
 | Phase | - |
 | Handoff | - |
 | Design tier | development tier |
@@ -19,7 +19,7 @@ Recovery after compaction: `.claude/rules/post-compaction.md`.
 
 ## Task
 
-On Linux a card stays off until its firewall rules are in, as on VPP. This spec is the second of three. The first, `plan/release/fixes/spec-firewall-follows-the-interface-name.md`, makes a rule find its card, and loads the rules again when a card arrives. The third, `plan/release/fixes/spec-firewall-address-list-never-stored.md`, is about a rule on an address list that was never stored. An independent judge read the three as one spec on 2027-01-01 and refused it: he found the first part sound, and the faults in the part that is here. They are open points of this design, under "Open points".
+On Linux a card stays off until its firewall rules are in, as on VPP. This spec is the second of three. The first, `spec-firewall-follows-the-interface-name`, makes a rule find its card, and loads the rules again when a card arrives. The third, `plan/release/fixes/spec-firewall-address-list-never-stored.md`, is about a rule on an address list that was never stored. An independent judge read the three as one spec on 2027-01-01 and refused it: he found the first part sound, and the faults in the part that is here. They are open points of this design, under "Open points".
 
 What Thomas was shown, and his words (`plan/records/ruling-firewall-follows-the-interface-name.md`). He was shown a table of what Ze does in each situation, and examples of it. In the last row, Ze cannot set up the rules of a card: the card stays off, with an alarm, and the other cards work. He was told the price: when that card is the one through which the router is managed, the operator needs the console or another card. Asked whether he approves the plan, with an unprotected card staying off, he answered: "Okay, you can do it." Then the main session proposed to do on Linux what Ze does on VPP, in place of a list for each interface: the cards are set up, but off, then the rules go in, then the cards go on. He answered (voice-transcribed): "Okay, it's actually better."
 
@@ -483,7 +483,7 @@ To be written again when the open points are answered. Today's cut:
 | Class file | Date | Surface (short) |
 |------------|------|-----------------|
 
-None. The one open row of the spec before the split belongs to `plan/release/fixes/spec-firewall-follows-the-interface-name.md`.
+None. The one open row of the spec before the split belongs to `spec-firewall-follows-the-interface-name`.
 
 ## Key Design Decisions
 | Decision | Alternatives Considered | Rationale |

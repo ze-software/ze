@@ -31,7 +31,7 @@ Today the whole table of the rule stays out of the kernel then. Its other rules 
 
 The proposal: a list with no stored data is an empty list. Its table is loaded, and only the rule on the list has no effect. What this costs is the question to Thomas (`C-4`), and nothing is built before his answer.
 
-This is the third of three specs that were one until 2027-01-01. `plan/release/fixes/spec-firewall-follows-the-interface-name.md` makes a rule find its card. `plan/release/fixes/spec-cards-wait-for-their-rules.md` keeps a card off until its rules are in. This one does not need the other two, and they do not wait for it.
+This is the third of three specs that were one until 2027-01-01. `spec-firewall-follows-the-interface-name` makes a rule find its card. `plan/release/fixes/spec-cards-wait-for-their-rules.md` keeps a card off until its rules are in. This one does not need the other two, and they do not wait for it.
 
 ## Required Reading
 

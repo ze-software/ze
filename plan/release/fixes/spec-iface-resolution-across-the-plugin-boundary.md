@@ -31,7 +31,7 @@ Since the 2026-10-29 skeleton was opened, several related parts already moved on
 - `interface`, `firewall`, `tftpserver` (moved to `iface.ListenDevice`), `imageserver`, `dhcpserver`, `vrrp`, `fib/kernel`, `fib/vpp`, `iface/dhcp`, `iface/ra`, `policyroute`, `ike`, `traffic`, `flowexport`, and `trafficusage` all declare `RunsInProcessOnly: true` on `HEAD` (several explicitly citing `iface`'s in-process selector table).
 - `internal/plugins/diag/cmd/capture_interface_linux.go` is a daemon-side RPC handler (`plugindispatch.RegisterRPCs`), not a plugin subprocess.
 
-The firewall is not part of this spec since 2027-01-01. Its rules, its NAT, its IRR plugin and both of its backends follow the card of a declared interface in `plan/release/fixes/spec-firewall-follows-the-interface-name.md`, which took gap 2, `A-3`, `R-1`, `AC-5`, user story 3, `C-5` and phase 4 from here. Those numbers stay unused. The reasons of the rows under "Design documents" still name the firewall, and are written again when the design starts.
+The firewall is not part of this spec since 2027-01-01. Its rules, its NAT, its IRR plugin and both of its backends follow the card of a declared interface in `spec-firewall-follows-the-interface-name`, which took gap 2, `A-3`, `R-1`, `AC-5`, user story 3, `C-5` and phase 4 from here. Those numbers stay unused. The reasons of the rows under "Design documents" still name the firewall, and are written again when the design starts.
 
 Three concrete gaps remain open: the calls across the boundary, the rate tracker readers, and the static boundary gate (`124` production calls across `54` files, zero cross-boundary resolution protocol on `HEAD`):
 1. Forkable plugins (`bfd`, `ldp`, `isis`, `ospf`, `static`, `cos`, `bgp-healthcheck`) still read `iface` package globals directly (`static` and `cos` use `warnIfExternal`, which only logs a warning and still runs broken in a forked process).
@@ -93,7 +93,7 @@ This spec reconciles the skeleton against `HEAD` and frames open design choices 
 | Core leaf `iface/events` constants | `internal/core/iface/events/events.go` (`Namespace`, `EventUp`, `EventDown`, `EventCreated`) | Defines EventBus event names without component imports | extends: carries logical-name link-change notifications to forked `Subscribe` consumers (and invalidates SDK resolver caches) (`C-1`) |
 | Dispatcher-backed `show interface rate` | `internal/component/iface/cmd/interface_rate.go`, `internal/component/iface/rate_command.go` (`RateCommand`) | Queries live per-interface rates inside the `interface` plugin via `plugindispatch.Dispatcher` instead of reading `globalTracker` | extends (`C-4`): `trafficstat/service.go` and `web/page_interfaces.go` adopt the same dispatcher query so `iface.ListRates`/`GetRate` can be removed |
 | Static kernel/boundary architecture gates | `internal/le/plugin/boundary/pluginboundary.go` (`dangerousCalls`, `Check`), `internal/le/arch/ifaceresolution/ifaceresolution.go` | Enforces `iface.Resolve*` adoption (`ifaceresolution`) and guards process-global calls (`pluginboundary`) | extends (`C-2`): adds the 14 resolver symbols + `ListRates`/`GetRate` to `dangerousCalls`, removes `warnIfExternal` bypass, and honors `RunsInProcessOnly` / daemon-RPC allowlists |
-| Interface names in the firewall | `internal/component/firewall`, `internal/plugins/firewall` | Writes the configured name into the rules | does not apply: `plan/release/fixes/spec-firewall-follows-the-interface-name.md` owns it. The firewall runs in the daemon only, and calls the resolver there |
+| Interface names in the firewall | `internal/component/firewall`, `internal/plugins/firewall` | Writes the configured name into the rules | does not apply: `spec-firewall-follows-the-interface-name` owns it. The firewall runs in the daemon only, and calls the resolver there |
 
 ## Design documents
 
@@ -428,7 +428,7 @@ This spec reconciles the skeleton against `HEAD` and frames open design choices 
 |----------|--------|
 | What breaks if this is wrong? | Forked routing/CoS/static/healthcheck plugins fail to resolve `os-name`/`mac match` interfaces or bind wrong OS ports; web/trafficstat lose interface rate counters |
 | How is it reverted? | Reverting the implementation commits restores direct in-process `iface` calls; internal RPC method names leave no persisted disk config migration |
-| Who else touches this path? | `internal/component/iface`, `pkg/plugin/{rpc,sdk}`, `internal/le/plugin/boundary`, `internal/component/{trafficstat,web}`, and forkable routing plugins. `plan/release/fixes/spec-firewall-follows-the-interface-name.md` calls the same resolver from the firewall |
+| Who else touches this path? | `internal/component/iface`, `pkg/plugin/{rpc,sdk}`, `internal/le/plugin/boundary`, `internal/component/{trafficstat,web}`, and forkable routing plugins. `spec-firewall-follows-the-interface-name` calls the same resolver from the firewall |
 
 ## Wiring Test (MANDATORY -- NOT deferrable)
 

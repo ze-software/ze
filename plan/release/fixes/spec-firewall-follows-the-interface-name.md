@@ -356,8 +356,8 @@ At a start, the interfaces are set up in an earlier stage, so the first load fin
 ### Boundaries Crossed
 | Boundary | How | Verified |
 |----------|-----|----------|
-| Firewall to interface component | In-process call. Both plugins are `RunsInProcessOnly` | No |
-| Firewall to kernel, and to VPP | One nftables batch, and the binary API, as today | No |
+| Firewall to interface component | In-process call. Both plugins are `RunsInProcessOnly` | Yes: `firewall-follows-mac-match`, and `TestVPPIsAskedForEachInterface` |
+| Firewall to kernel, and to VPP | One nftables batch, and the binary API, as today | Yes: `TestBoundNamesReachTheKernelRule`, and `TestVPPFirewallFollowsMACMatchDeployment` |
 
 ### Changed-Wire Census
 
@@ -396,12 +396,12 @@ The numbers are those of the spec before the split. Those of the other two specs
 ### Assumptions
 | ID | Assumption | Basis (file/doc/user statement) | If wrong | Validated by | Status |
 |----|-----------|--------------------------------|----------|--------------|--------|
-| A-3 | A kernel before v6.16 refuses a flowtable that names a missing device, and each supported kernel takes one with no device | The source of Linux, read ("A flowtable and a missing device"). Measured on 7.4 alone, where a missing device is accepted | When an old kernel accepts it too, leaving the device out is harmless. When a kernel refuses an empty flowtable, it and the rule that offloads to it are left out | `TestIntegrationFlowtableWithoutItsCard`, on the kernel of Ze and in the Debian 13 guest (v6.12, `docs/architecture/testing/qemu-integration.md`) | unvalidated |
-| A-7 | The owners that are not marked hold devices, and not names of the configuration | Reading of the fields that their matches take. Only policy routing was followed to its source | That owner has the same defect | Phase 1 reads each one. One that holds a name sets the mark | unvalidated |
-| A-8 | The import of the interface component by the firewall makes no cycle | The import lines of `internal/component/iface` name no firewall package | The resolver is registered instead of imported | `go vet` of both packages | unvalidated |
-| A-10 | The VPP interface backend gives a DPDK port the name of VPP that the firewall then finds | Read: `detailsToInfo` fills `OsName` from the name of VPP, `ResolveDevice` answers it, and both lookups compare that name with the one VPP lists | The lookup takes the index from `ResolveVPPIndex` | `TestVPPFindsThePortOfAMacMatch`, and a run on real VPP | unvalidated |
-| A-13 | No table without the mark carries a topology, whose members would then stay names | A search for `Topology` in the other owners found none | That table needs the mark | The search again in phase 2 | unvalidated |
-| A-17 | No device of Linux has `/` in its name, and a rule that compares with it matches no packet | `dev_valid_name`, read in v5.14 and v7.3 | Another value that the kernel refuses | `TestBoundNamesReachTheKernelRule`, with a packet that the router sends | unvalidated |
+| A-3 | A kernel before v6.16 refuses a flowtable that names a missing device, and each supported kernel takes one with no device | The source of Linux, read ("A flowtable and a missing device"). Measured on 7.4 alone, where a missing device is accepted | When an old kernel accepts it too, leaving the device out is harmless. When a kernel refuses an empty flowtable, it and the rule that offloads to it are left out | `TestIntegrationFlowtableWithoutItsCard`, on the kernel of Ze and in the Debian 13 guest (v6.12, `docs/architecture/testing/qemu-integration.md`) | confirmed |
+| A-7 | The owners that are not marked hold devices, and not names of the configuration | Reading of the fields that their matches take. Only policy routing was followed to its source | That owner has the same defect | Phase 1 reads each one. One that holds a name sets the mark | confirmed |
+| A-8 | The import of the interface component by the firewall makes no cycle | The import lines of `internal/component/iface` name no firewall package | The resolver is registered instead of imported | `go vet` of both packages | confirmed |
+| A-10 | The VPP interface backend gives a DPDK port the name of VPP that the firewall then finds | Read: `detailsToInfo` fills `OsName` from the name of VPP, `ResolveDevice` answers it, and both lookups compare that name with the one VPP lists | The lookup takes the index from `ResolveVPPIndex` | `TestVPPFindsThePortOfAMacMatch`, and a run on real VPP | confirmed for AF_PACKET ports |
+| A-13 | No table without the mark carries a topology, whose members would then stay names | A search for `Topology` in the other owners found none | That table needs the mark | The search again in phase 2 | confirmed |
+| A-17 | No device of Linux has `/` in its name, and a rule that compares with it matches no packet | `dev_valid_name`, read in v5.14 and v7.3 | Another value that the kernel refuses | `TestBoundNamesReachTheKernelRule`, with a packet that the router sends | confirmed |
 
 ### Risks
 | ID | Risk | Early signal | Mitigation / fallback |
@@ -529,10 +529,11 @@ N-A: no protocol with a peer changes.
 ### Public Pages (BLOCKING when an operator sees the change)
 | Surface | Page, or `none: <search run>` | What the change makes wrong or missing | Phase |
 |---------|-------------------------------|----------------------------------------|-------|
-| Feature declaration (`features/`) | none: a search for `firewall` in `features/` found no page. To be confirmed with `./le doc pages list` | nothing | 2 |
+| Feature declaration (`features/`) | `features/firewall.md`, `features/vpp-firewall-backend.md`, `features/policy-address-group.md` | The tests that reach the real path, and the review of the changed guide. The scope and the level stay | 2, 3, closure |
 | User documentation (`docs/guide/`, `docs/features/`) | `docs/guide/firewall.md` | That a rule follows the card, what happens while a card is missing and when it comes, the refused pattern, and the table that calls the members of an interface group "Exact Linux interface names" | 2, 3 |
-| Website-only (`website/use-cases/`, `faq/`, `labs/`, `guides/`) | `website/faq/faq.md` names the firewall. Its text was not read | To be read in the phase | 3 |
-| Comparison (`docs/comparison.md` with `website/compare/bgp.md`; `website/compare/nos.md`) | none: no `firewall` in `docs/comparison.md`. `website/compare/nos.md` was not read | To be read in the phase | 3 |
+| User documentation that the table did not name | `docs/guide/configuration.md`, `docs/guide/migrating-from-vyos.md` | That an interface group holds exact Linux names, and how a VyOS rule on an interface converts | 2 |
+| Website-only (`website/use-cases/`, `faq/`, `labs/`, `guides/`) | none: read at closure. `website/faq/faq.md` has the firewall in a list of experimental areas. `website/use-cases/fttp-cpe/index.md` has rules on a bridge and a PPPoE client, which are their own device | nothing | closure |
+| Comparison (`docs/comparison.md` with `website/compare/bgp.md`; `website/compare/nos.md`) | none: read at closure. `website/compare/nos/security.md` says that a rule can match interface groups, and no page says how a rule finds its card | nothing | closure |
 | Wiki (`grep -il "firewall" ../wiki/*.md`) | the pages that follow `docs/guide/firewall.md` | the same as the guide | wiki sync |
 
 ## Design presentation
@@ -683,7 +684,10 @@ none. That a pattern over a selected interface is refused (`C-2`, AC-13) was set
 - Until `plan/release/fixes/spec-cards-wait-for-their-rules.md` lands, a card that arrives is on for a moment before its rules name it: until the worker has loaded them, 5 seconds at most. A start has the gap that it has today: the cards can be on before any rule is loaded.
 - When the firewall applies before the interfaces in a commit, the rules are wrong from that moment until the commit ends. A rule on a new `ethernet uplink { mac { match a0:36:9f:12:34:56; } }` misses its card, and matches another card that Linux calls `uplink`. A rule on an entry whose `mac match` changed points at the old card. When the commit is refused, a rule can follow the card of the refused configuration until the undo has ended. The load that corrects this starts when the commit ends. `plan/release/fixes/spec-refused-commit-changes-nothing-1-apply-order.md` is about the order in which the parts of Ze apply.
 - After a restart with two cards that have the MAC address of `uplink`, the rules on `uplink` match nothing. Before it, they still held for the first card.
-- `ze firewall show` prints the names of the system, because it reads the kernel beside the daemon. `show firewall ruleset` prints the names of the configuration.
+- `ze firewall show` prints the names of the system, because it reads the kernel beside the daemon. `show firewall ruleset` prints the names of the configuration for the members of an interface group, and no interface for a rule.
+- The tests on a real VPP use AF_PACKET ports. A PCI card that VPP takes whole was not tested.
+- On VPP, a port that arrives late and has a `mac match` gets its rules and no address. `plan/release/fixes/spec-iface-apply-on-device-appear.md` owns the address.
+- The refusal of AC-13 reads `input-interface` and `output-interface`. A pattern as the `device` of a flowtable is not judged by it.
 
 ## Checklist
 
@@ -726,3 +730,213 @@ none. That a pattern over a selected interface is refused (`C-2`, AC-13) was set
 - [ ] Any lesson routed to its governing surface under `ai/rules/planning.md`; no lesson artifact created merely for closure
 - [ ] **Commit A:** code + tests + docs + edited spec + any journal rows owed by the work
 - [ ] **Commit B:** `remove <the spec's path in its bucket>` only, in the same `./le commit create` script (commit A preserves the spec in history)
+
+---
+
+## Implementation Summary
+
+### What Was Implemented
+- `bindTables` (`internal/component/firewall/binding.go`) finds the device of every interface that a marked table names. `applyMerged` and `TableRestore.Prepare` call it. `Table.OnDevices` is what the kernel backend writes (142da5c3ea).
+- `findVPPInterface`, `boundDevice` and `setOutsideDevices` (`internal/plugins/firewall/vpp`) use the same device on VPP (142da5c3ea).
+- `deviceWorker` (`internal/component/firewall/device_worker.go`) looks after an interface event, at the end of each commit and every 5 seconds, and loads the rules when a device differs (f44e77cce4).
+- `refuseSelectedPatterns` refuses a pattern over an interface with a selector at a commit. `reportSelectedPatterns` reports it at a start (142da5c3ea, 659fecd46f).
+- The help and the messages ask for an interface of the configuration (0c7f7a0886).
+- Tests: bedd524b52 (functional, and the VPP stub), 48429ca419 (real VPP), 1fa84794e0 (the Debian guest), ef3dc3f6b5 (the test binaries of other packages).
+
+### Bugs Found/Fixed
+- A rule on a network instance with no member compared with an empty device name, which a packet of the router itself fulfils. It compares with `/` now (`lowerIfaceInclusion`). No test has an instance without a member: `TestBatchHoldsTheDeviceOfAnInterface` and the `sent-absent` case of `TestBoundNamesReachTheKernelRule` cover the value itself.
+- `iface.ResolveDevice` answers the configured name when VPP cannot be read, and a deletion by Ze leaves its cache. The firewall asks VPP through `ResolveForBackend` (`TestVPPIsAskedForEachInterface`, `TestInterfaceThatIsGoneLosesItsDevice`).
+- The check of AC-13 also ran at a start, and Ze did not enter service (`TestStartReportsAPatternOverASelectedInterface`).
+
+### Documentation Updates
+- `docs/architecture/firewall/README.md`, "The device of an interface" and "The rules are loaded again when a device changes", `docs/architecture/firewall/table-ownership-and-shutdown-flush.md`, `docs/architecture/firewall/fw-6-firewall-vpp.md`, `docs/architecture/iface/logical-name-resolution.md`, `docs/architecture/core-design.md`, `docs/architecture/doctor-and-health-checks.md`, `docs/architecture/api/process-protocol.md`, `ai/digests/firewall.md`: 142da5c3ea, f44e77cce4 and 659fecd46f.
+- `docs/guide/firewall.md` ("The card of an interface", "Interface Wildcard"), `docs/guide/configuration.md`, `docs/guide/migrating-from-vyos.md`: the same commits.
+- `docs/functional-tests.md`, `docs/architecture/testing/qemu-integration.md`, `docs/architecture/testing/interop.md`: bedd524b52, 1fa84794e0, 48429ca419.
+- `features/firewall.md` and `features/vpp-firewall-backend.md`: a renewed `Doc review`, in commit A.
+- Wiki, until the next sync: the pages that follow `docs/guide/firewall.md` and `docs/guide/configuration.md`, among them `firewall.md`, `address-groups.md`, `configuration-reference.md` and `dataplane-features.md`.
+
+### Deviations from Plan
+- A device that cannot be told has a finding of its own, `doctor-firewall-interface-device`. The Integration Checklist planned one log line.
+- One call of `bindTables` asks for 10 seconds at most (`bindTimeMax`). "How long the pass can wait" and R-14 say that no limit covers the pass.
+- AC-13 at a start: the rule is loaded and reported as `doctor-firewall-interface-pattern`, because a router with no firewall is worse than a rule that matches nothing.
+- The loss of a flowtable device runs one pass that writes nothing (step 8 runs none). It marks the device as gone, so a device that returns with the same index is written again.
+- A look that an event starts waits 1 second after the one before it. The worker does not look while VPP makes its interfaces again (`SettlingBackend`).
+- After a load that got no answer, or that lost the rules, Ze loads them again also when the card of before is back.
+- The members of an instance are in the binding of a kernel table only when one of its rules reads them.
+- The work also reached `internal/core/policygroup`, `internal/component/policy/yang` and `internal/plugins/container/network` (texts), and the test tools in `internal/test` and `internal/le/test`.
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| approach | AC-13 was checked where a start reads the configuration too | A start that refuses one rule leaves the router out of service | after phase 3 landed | fixed in 659fecd46f |
+| approach | The firewall began to use the interface component, and test binaries of other packages had no interface backend | Each test binary that loads a configuration has to link one | red tests of `config`, `rpki` and `rs` | fixed in ef3dc3f6b5 |
+| approach | "Public Pages" said that no page under `features/` is about the firewall | `features/firewall.md` exists | the closure, with `./le doc pages list` | the table is corrected, and the review of the page is renewed |
+| approach | AC-13 was planned with unit tests alone, which hand the `interface` section to the check | The check passes when the section is missing, so a test has to come through the command | the closure review | `test/parse/firewall-pattern-over-an-interface.ci` |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| A rule on a declared interface follows its card | Done | `internal/component/firewall/binding.go` `bindTables` | On the kernel and on VPP |
+| Ze finds the card when it loads the rules | Done | `internal/component/firewall/registry.go` `applyMerged`, `internal/component/firewall/restore.go` `TableRestore.Prepare` | |
+| Ze loads the rules again when a card arrives | Done | `internal/component/firewall/device_worker.go` `deviceWorker.look` | |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 | Done | `firewall-follows-mac-match` at a start, `TestEndOfACommitLoadsTheRules` at a commit | No test measures the 1 second. The look comes from the end of the commit with no rest before it, and the test has no tick and no event |
+| AC-2 | Done | `TestBoundNamesReachTheKernelRule`, `TestEveryFirewallLeafFollowsItsInterface`, `TestVPPFirewallFollowsMACMatchDeployment` | The IRR binding is judged by the table that the backend gets, and not with packets |
+| AC-3 | Done | `firewall-follows-mac-match`, `TestBoundNamesReachTheKernelRule`, `TestTableIsBoundOnceForEachOwner` | Two cards at a start: the unit test alone |
+| AC-7 | Done | `firewall-card-arrives`, `firewall-vpp-card-arrives`, `TestVPPFirewallCardArrivesDeployment` | |
+| AC-12 | Done | `TestShowPrintsConfiguredNames`, and steps 17 to 19 of `firewall-follows-mac-match` | The web page by reading: it reads `LastApplied`, which keeps the names |
+| AC-13 | Done | `TestPatternOverASelectedInterfaceIsRefused`, `TestStartReportsAPatternOverASelectedInterface` | `test/parse/firewall-pattern-over-an-interface.ci` goes through `ze config validate`. No test makes a commit |
+| AC-14 | Done | `TestTableIsBoundOnceForEachOwner`, `TestLookReportsWhatItCannotTell` | |
+| AC-18 | Done | `TestFlowtableFollowsTheLifeOfADevice`, `TestLookLoadsOnceForASessionThatReturns`, `firewall-card-arrives`, `TestIntegrationFlowtableWithoutItsCard` | On a kernel before v6.16 the last test alone ran. A dummy device stands for the PPPoE client |
+| AC-19 | Done | `TestRestoredTablesAreBound` | With a backend that records |
+| AC-20 | Done | `TestRefusedLoadIsAFindingAndIsTriedAgain` | |
+| AC-21 | Done | `TestEndOfACommitLoadsTheRules`, its refused case | |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| `TestTableIsBoundOnceForEachOwner`, `TestTableEqualSeesTheBinding`, `TestPatternOverASelectedInterfaceIsRefused`, `TestRestoredTablesAreBound` | Done | `internal/component/firewall/binding_test.go` | |
+| `TestEveryFirewallLeafFollowsItsInterface` | Done | `internal/component/firewall/plugins/irr/interface_leaves_test.go` | |
+| `TestFirewallLooksAtDevicesAgain` | Changed | `internal/component/firewall/device_worker_test.go` | Split into one test for each question |
+| `TestBoundNamesReachTheKernelRule` | Done | `internal/plugins/firewall/nft/binding_integration_linux_test.go` | |
+| `TestShowPrintsConfiguredNames` | Done | `internal/plugins/firewall/nft/binding_linux_test.go` | |
+| `TestVPPFindsThePortOfAMacMatch` | Done | `internal/plugins/firewall/vpp/binding_linux_test.go` | |
+| `firewall-follows-mac-match`, `firewall-card-arrives` | Done | `test/firewall/` | |
+| `firewall-vpp-follows-mac-match` | Done | `test/vpp/` | `firewall-vpp-card-arrives` was added |
+| `TestIntegrationFlowtableWithoutItsCard` | Done | `internal/plugins/firewall/nft/flowtable_device_integration_linux_test.go` | On 6.12, 6.18 and 7.4 |
+| `firewall-pattern-over-an-interface` | Added | `test/parse/` | The closure review asked for it |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| `internal/component/firewall` | Done | `resolveTopologyDevices` is gone |
+| `internal/plugins/firewall/nft` | Done | |
+| `internal/plugins/firewall/vpp` | Done | |
+
+### Audit Summary
+- **Total items:** 3 requirements, 11 acceptance criteria, 13 tests, 3 directories
+- **Done:** all but the one below
+- **Partial:** none
+- **Skipped:** none
+- **Changed:** `TestFirewallLooksAtDevicesAgain` is several tests
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| A rule on a declared interface follows the card, whatever the system calls it | functional, on Linux 7.4.0-ze | `firewall-follows-mac-match`: Linux calls the card `enp3s0`, telnet to it gets no answer, and the counter of the rule is not zero. 80 of 80 runs. Telnet passed before the change (commit message of 142da5c3ea) |
+| The same on VPP | deployment, on VPP v26.06 | `TestVPPFirewallFollowsMACMatchDeployment`: a masquerade, a port forward and a filter act on the ports with the MAC addresses, while VPP gives their names to other ports. The main session reports it green, and red when `bindTables` gets nil in place of the tables |
+| Nothing else of the firewall changed | functional, on Linux 7.4.0-ze | Each of the 58 tests of `test/firewall`, run one by one on 2027-01-02: 58 passed, 0 skipped |
+| The rules are loaded again when a card arrives | functional | `firewall-card-arrives`: the card comes back as `enp9s0`, and the rule names it within 5 seconds with no commit. 80 of 80 runs. `TestVPPFirewallCardArrivesDeployment` on a real VPP, reported by the main session |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| A card stays off until its rules are in | Split from this spec on 2027-01-01 | `plan/release/fixes/spec-cards-wait-for-their-rules.md` |
+| A rule on an address list that was never stored | Split from this spec on 2027-01-01 | `plan/release/fixes/spec-firewall-address-list-never-stored.md` |
+| The address of a port of VPP that arrives late and has a `mac match` | It is the work of the interface component | `plan/release/fixes/spec-iface-apply-on-device-appear.md` |
+| A rule or a zone with a name of the operating system | It needs the type of each setting | `plan/release/fixes/spec-interface-names-are-declared.md` |
+
+## Review Gate
+
+| Field | Value |
+|-------|-------|
+| Artifact | written by `./le spec review record`, verdict CLEAN, before commit A |
+| `./le spec review check` | run on the files of commit A |
+| Rounds | 3 |
+| Reviewer lenses used | logic and wiring; security and fail-open paths; tests, documents and style. Independent agents reviewed phases 2 and 3 before this |
+
+### Run 1 (closing agent, over the nine commits)
+0 BLOCKER, 1 ISSUE. The style pass ran over the new Go files and found nothing.
+
+| # | Severity | Finding |
+|---|----------|---------|
+| test-1 | ISSUE | No test brings a pattern over an interface with a selector through `ze config validate` or a commit. `refuseSelectedPatterns` passes when it gets no `interface` section, and the unit test gives it one by hand. By reading, the section does arrive: `ConfigReads` in `internal/component/firewall/register.go` names it, and `VerifyPluginConfigMapTransition` (`internal/component/config/plugin_verify.go`) delivers it |
+| code-1 | NOTE | A pattern as the `device` of a flowtable over an interface with a selector is accepted, and takes no packet of that interface. AC-13 is about rules |
+| docs-1 | NOTE | Two examples of `docs/guide/firewall.md` use `eth0`. `plan/release/fixes/spec-interface-names-are-declared.md` owns them |
+
+### Run 2 (an independent reader, over the new test, the record and the news fragment)
+0 BLOCKER, 1 ISSUE. test-1 is resolved: the refused half needs the `interface` section at `parseAndVerifyFirewallSections`, and the accepted half loads the form that the refusal gives.
+
+| # | Severity | Finding |
+|---|----------|---------|
+| frag-1 | ISSUE | The news fragment said that a chain with `policy drop` was not exposed. It was, when a later rule of the chain accepts those packets |
+| frag-2 | NOTE | The fragment said that a commit refuses a pattern. It refuses a rule on a pattern |
+| frag-3 | NOTE | The fragment read as if filter rules and fast paths held on VPP too |
+| rec-1 | NOTE | The record still called the new test a draft |
+| rec-2 | NOTE | The guide, the page of the firewall and this spec said that `show firewall ruleset` prints the interface of a rule. It prints the members of an interface group |
+
+### Run 3 (the same reader, over the corrected texts)
+0 BLOCKER, 0 ISSUE. test-1, frag-1, frag-2, frag-3 and rec-2 are resolved. CLEAN.
+
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| test-1 | ISSUE | AC-13 has no test from its entry point | `internal/component/firewall/validate_interface_pattern.go` `refuseSelectedPatterns` | `test/parse/firewall-pattern-over-an-interface.ci`: green, red without the check, green again, 80 of 80 |
+| frag-1 | ISSUE | The exposure was told too small | `website/changes/fragments/firewall-follows-the-interface-name.md` | The sentence names the chain in which no later rule accepts the packets |
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| `internal/component/firewall/binding.go`, `binding_report.go`, `device_worker.go`, `validate_interface_pattern.go` | Yes | `ls`: 15K, 5.5K, 13K, 4.4K |
+| `internal/component/firewall/binding_test.go`, `device_worker_test.go`, `plugins/irr/interface_leaves_test.go` | Yes | `ls`: 29K, 21K, 4.8K |
+| `internal/plugins/firewall/nft/binding_integration_linux_test.go`, `binding_linux_test.go`, `flowtable_device_integration_linux_test.go` | Yes | `ls`: 9.5K, 4.0K, 4.9K |
+| `internal/plugins/firewall/vpp/binding_linux_test.go`, `settled_linux_test.go` | Yes | `ls`: 5.3K, 2.5K |
+| `test/firewall/firewall-follows-mac-match.ci`, `firewall-card-arrives.ci` | Yes | `ls`: 6.9K, 7.3K |
+| `test/vpp/firewall-vpp-follows-mac-match.ci`, `firewall-vpp-card-arrives.ci` | Yes | `ls`: 2.2K, 2.1K |
+| `internal/test/fixture/vpp_fixture_firewall_mac_match.go` and its test, `internal/test/vppstub/vppstub_port_log_test.go` | Yes | `ls`: 11K, 3.8K, 2.3K |
+| `internal/le/test/deployment/vppfirewall_mac_match_integration_linux_test.go`, `vppfirewall_mac_match_checksum_integration_linux_test.go` | Yes | `ls`: 20K, 2.7K |
+| `iface_backend_test.go` in `internal/component/config`, `internal/component/bgp/plugins/rpki` and `internal/component/bgp/plugins/rs` | Yes | `ls`: 477, 402 and 400 bytes |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1 | The rule acts on the card at a start and after a commit | Stress log: `firewall-follows-mac-match` completed=80, result 0. Guest log: `--- PASS: TestEndOfACommitLoadsTheRules`, both cases |
+| AC-2 | Each form acts on the card | Guest log: `--- PASS: TestBoundNamesReachTheKernelRule`, `--- PASS: TestVPPFindsThePortOfAMacMatch`. The run on VPP v26.06 is reported by the main session |
+| AC-3 | A missing card matches nothing | `TestBoundNamesReachTheKernelRule` requires 0 for `in-absent`, `out-absent` and `sent-absent`, and passed. Steps 14 and 15 of `firewall-follows-mac-match` |
+| AC-7 | The rules follow a card that arrives | Stress logs: `firewall-card-arrives` and `firewall-vpp-card-arrives` completed=80, result 0 |
+| AC-12 | Each answer prints `uplink` | Guest log: `--- PASS: TestShowPrintsConfiguredNames`. `collectTables` in `internal/component/web/page_firewall.go` reads `firewall.LastApplied` |
+| AC-13 | The pattern is refused | Guest log: `--- PASS: TestPatternOverASelectedInterfaceIsRefused`. `firewall-pattern-over-an-interface` passed 80 of 80 runs under load. Without the call of `refuseSelectedPatterns` it failed: "seq 1: expected exit code 1, got 0" |
+| AC-14 | A second card moves no rule | Guest log: `--- PASS: TestTableIsBoundOnceForEachOwner` |
+| AC-18 | A flowtable leaves out a missing device and gets it back | Guest log: `--- PASS: TestLookLoadsOnceForASessionThatReturns`. Debian log: 6.12.122 accepts a flowtable with no device and refuses a missing one |
+| AC-19 | A restore is bound in both directions | Guest log: `--- PASS: TestRestoredTablesAreBound`, `undone` and `taken` |
+| AC-20 | A refused load is a finding, and is tried again | Guest log: `--- PASS: TestRefusedLoadIsAFindingAndIsTriedAgain` |
+| AC-21 | A refused commit ends on the card of before | Guest log: `--- PASS: TestEndOfACommitLoadsTheRules/refused` |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| A configuration with a `mac match`, at a start | `test/firewall/firewall-follows-mac-match.ci` | Read: `ze start`, a connection from another namespace to port 23 and one to port 24, then the ruleset of the kernel |
+| A card that arrives under another name | `test/firewall/firewall-card-arrives.ci` | Read: the test makes the card after `ze start`, deletes it, and makes it again as `enp9s0`. No step commits |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-3 | confirmed | `TestIntegrationFlowtableWithoutItsCard`: 6.12.122 refuses a missing device with ENOENT and accepts no device. 6.18.58 accepts both (logs read). 7.4.0-ze accepts both, as the main session reports |
+| A-7 | confirmed | Policy routing and VRRP resolve each name first. Control-plane protection and GTSM name VRF devices. The rule of GTSM for a link-local peer takes the zone of the address, which is a name of the kernel, and `spec-interface-names-are-declared` owns that form |
+| A-8 | confirmed | Both packages are built and tested together on Linux |
+| A-10 | confirmed | `TestVPPFirewallFollowsMACMatchDeployment` on VPP v26.06, with AF_PACKET ports. No PCI card was tested |
+| A-13 | confirmed | A search for `Topology` in the unmarked owners finds no firewall table. The conntrack zones have the mark (`TestMembersAreBoundWhereTheyAreRead`) |
+| A-17 | confirmed | `TestBoundNamesReachTheKernelRule` passed, and requires 0 packets for `in-absent`, `out-absent` and `sent-absent` |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| The guide: 5 seconds, 1 second after a commit, the three states of a card | `deviceLookInterval`, `lookAfterCommit`, `tableBinder.ask` | Yes, by reading |
+| The guide: the refused pattern and its commands | `refuseSelectedPattern`, `reportSelectedPatterns` | Yes |
+| The README: the table of what follows a failed load | `heldAfter`, `refusedLoad.waits`, `refusedLoad.owesLoad` | Yes |
+| The VPP page: a port is found by the name of VPP, then by the tag | `findVPPInterface` | Yes |
+| No page for commands, metrics or RFC | The diff adds no command, no metric and no protocol behavior | Yes |
+
+## Core Insight
+
+The name that an operator wrote stays in the model, and the device is a separate fact that is found at each load and compared with the rest. Every output keeps the name of the operator for free, and a changed card is an ordinary difference between two tables.
