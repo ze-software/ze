@@ -167,6 +167,8 @@ func TestRedistributeInstanceDestinationNeedsItsBlock(t *testing.T) {
 	registerInstanceRouteSource(t)
 	accepted := instanceRuleTree(rootNeedDestination, instanceRouteSource, rootNeedRoot)
 	assert.NoError(t, RefuseRedistributeRules(accepted))
+	// The interface component checks every configuration, and has no default backend on a Mac.
+	accepted.GetOrCreateContainer("interface").Set("backend", "kernel")
 	assert.Empty(t, VerifyPluginConfigMapTransition(nil, accepted.ToPluginMap()))
 
 	err := RefuseRedistributeRules(instanceRuleTree(rootNeedPlainDestination, instanceRouteSource, rootNeedRoot))
