@@ -65,7 +65,9 @@ func TestWriteUpdateBodySendsBridgeOriginatedSet(t *testing.T) {
 
 		vec := registry.counterVec(bridgeASSetWithdrawnMetric)
 		require.NotNil(t, vec)
-		assert.Nil(t, vec.get("default"), "exempted bridge route must not increment withdrawn counter")
+		withdrawn := vec.get("default")
+		require.NotNil(t, withdrawn, "the counter of an instance is published at zero")
+		assert.Zero(t, withdrawn.Value(), "exempted bridge route must not increment withdrawn counter")
 	})
 
 	t.Run("AnnounceNLRIBatch with AllowASSet preserves multi-segment AS_SET on wire", func(t *testing.T) {
