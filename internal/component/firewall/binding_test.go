@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -650,6 +651,44 @@ func TestPatternOverASelectedInterfaceIsRefused(t *testing.T) {
 	}
 }
 
+// VALIDATES: a rule on a pattern that runs already refuses no commit that leaves it as it was.
+// One that brings another such rule, or another interface that the pattern fits, is refused.
+// PREVENTS: a router that started with such a rule and then refuses every commit.
+// MUTATION: call refuseSelectedPatterns with nil in parseAndVerifyFirewallSections.
+func TestPatternThatRunsRefusesNoOtherCommit(t *testing.T) {
+	sections := func(ethernet, input, output string) []sdk.ConfigSection {
+		return []sdk.ConfigSection{
+			{Root: configRootInterface, Data: `{"interface":{"backend":"kernel","ethernet":{` + ethernet + `}}}`},
+			{Root: ConfigRoot, Data: `{"firewall":{"backend":"kernel","table":{"web":{"family":"inet","chain":{` +
+				`"fwd":{"type":"filter","hook":"forward","priority":"0","policy":"accept","term":{"t":{"when":{"input-interface":"` + input + `"},"then":{"drop":{}}}}},` +
+				`"out":{"type":"filter","hook":"output","priority":"0","policy":"accept","term":{"u":{"when":{"output-interface":"` + output + `"},"then":{"drop":{}}}}}}}}}}`},
+		}
+	}
+	const uplink = `"uplink":{"mac":{"match":"a0:36:9f:12:34:56"}}`
+	running, err := parseConfigSections(sections(uplink, "up*", "lab"), nil)
+	require.NoError(t, err)
+	for _, tc := range []struct {
+		name     string
+		sections []sdk.ConfigSection
+		refused  string
+	}{
+		{"another rule changes", sections(uplink, "up*", "office"), ""},
+		{"the pattern is corrected", sections(uplink, "uplink", "lab"), ""},
+		{"a second pattern comes", sections(uplink, "up*", "upl*"), `output-interface "upl*"`},
+		{"the pattern changes", sections(uplink, "upl*", "lab"), `input-interface "upl*"`},
+		{"it fits a second interface", sections(uplink+`,"upstairs":{"mac":{"match":"a0:36:9f:12:34:57"}}`, "up*", "lab"), `input-interface "up*"`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := parseAndVerifyFirewallSections(tc.sections, running)
+			if tc.refused == "" {
+				require.NoError(t, err)
+				return
+			}
+			require.ErrorContains(t, err, tc.refused)
+		})
+	}
+}
+
 // VALIDATES: a start with a pattern that a commit refuses loads every rule, and an operator
 // sees the rule, the interface and the fix. The finding goes with the next configuration.
 // PREVENTS: a router that starts with no firewall at all for one rule that matches nothing.
@@ -686,4 +725,33 @@ func TestStartReportsAPatternOverASelectedInterface(t *testing.T) {
 
 	start("ppp*")
 	assert.Nil(t, finding())
+
+	// The plugin starts again in the same daemon, after the firewall block went.
+	start("up*")
+	require.NotNil(t, finding())
+	var active atomic.Pointer[firewallConfig]
+	require.NoError(t, configureAtStart(nil, &active, nil, slogutil.DiscardLogger()))
+	assert.Nil(t, finding(), "no rule runs")
+}
+
+// VALIDATES: the finding is there for a pattern that fits very many interfaces.
+// PREVENTS: a report that is dropped in silence, because its text or its fix is too long.
+func TestPatternReportFitsTheBus(t *testing.T) {
+	report.ResetForTest()
+	t.Cleanup(report.ResetForTest)
+	var ethernet strings.Builder
+	for i := range 200 {
+		fmt.Fprintf(&ethernet, `,"up-%d":{"os-name":"enp%ds0"}`, i, i)
+	}
+	cfg, err := parseConfigSections([]sdk.ConfigSection{
+		{Root: configRootInterface, Data: `{"interface":{"backend":"kernel","ethernet":{` + ethernet.String()[1:] + `}}}`},
+		{Root: ConfigRoot, Data: `{"firewall":{"backend":"kernel","table":{"web":{"family":"inet","chain":{"fwd":{"type":"filter","hook":"forward","priority":"0","policy":"accept","term":{"t":{"when":{"input-interface":"up*"},"then":{"drop":{}}}}}}}}}}`},
+	}, nil)
+	require.NoError(t, err)
+	require.Error(t, refuseSelectedPatterns(cfg, nil))
+	reportSelectedPatterns(cfg, slogutil.DiscardLogger())
+	found := report.Warnings()
+	require.Len(t, found, 1)
+	assert.Equal(t, codeDoctorFirewallInterfacePattern, found[0].Code)
+	assert.Equal(t, "ze config validate", found[0].Fix)
 }

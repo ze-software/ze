@@ -453,6 +453,41 @@ func TestVPPDriverGivesEveryAcceptedGroupToARestartedVPP(t *testing.T) {
 	wantVRIDs(t, vpp, 20, 40)
 }
 
+// TestVPPDriverDropsTheStateOfAnEndedVPP proves that the metric of each group goes with the VPP
+// process that ran it.
+//
+// PREVENTS: ze_vrrp_state that says Active for a group that the new VPP refuses, or that a
+// commit removed while VPP was away.
+// MUTATION: remove the clearMetrics of checkIncarnationLocked.
+func TestVPPDriverDropsTheStateOfAnEndedVPP(t *testing.T) {
+	vpp := newScriptedVPP()
+	var cleared []string
+	drv, err := newDriverWith(vrrp.BackendDeps{
+		ClearMetrics: func(spec vrrp.GroupSpec) { cleared = append(cleared, spec.Name) },
+	}, vpp, vpp.resolve, nil)
+	if err != nil {
+		t.Fatalf("make the driver: %v", err)
+	}
+	t.Cleanup(drv.Stop)
+	vpp.incarnation = fakeIncarnationSource{gen: 1}
+	guests, printers := group("lan", "guests", 20), group("lan", "printers", 30)
+	mustApply(t, drv, guests, printers)
+	cleared = nil
+
+	// Another VPP answers. It refuses printers, and the config no longer has guests.
+	vpp.mu.Lock()
+	clear(vpp.vrs)
+	clear(vpp.started)
+	vpp.answers["add:3/30/v4"] = api.UNSPECIFIED
+	vpp.incarnation = fakeIncarnationSource{gen: 2}
+	vpp.mu.Unlock()
+	wantFailed(t, failures(t, drv, printers).NotApplied, "printers", api.UNSPECIFIED)
+	slices.Sort(cleared)
+	if got := slices.Compact(cleared); !slices.Equal(got, []string{"guests", "printers"}) {
+		t.Fatalf("cleared the state of %v, want guests and printers", got)
+	}
+}
+
 // connectionSource is a connection to VPP that the test can cut.
 type connectionSource struct {
 	fakeIncarnationSource

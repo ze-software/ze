@@ -567,8 +567,9 @@ func parseAndVerifyFirewallSections(sections []sdk.ConfigSection, base *firewall
 	if err := validateConfiguredFirewallTables(cfg); err != nil {
 		return nil, err
 	}
-	// A commit alone is refused for it. A start loads the other rules and reports it.
-	if err := refuseSelectedPatterns(cfg); err != nil {
+	// Only a commit that brings such a rule is refused. A start loads the other rules and
+	// reports it, and a commit that leaves it as it was goes through.
+	if err := refuseSelectedPatterns(cfg, base); err != nil {
 		return nil, err
 	}
 	if err := RunVerifier(cfg.Backend, cfg.desiredTables()); err != nil {
@@ -770,6 +771,7 @@ func configureAtStart(sections []sdk.ConfigSection, activeCfg *atomic.Pointer[fi
 	if !cfg.Configured && len(cfg.HelperTables) == 0 && len(cfg.VRFConntrackTables) == 0 {
 		log.Debug("firewall: no configuration, plugin idle")
 		activeCfg.Store(cfg)
+		reportSelectedPatterns(cfg, log) // The plugin can start again after its rules went.
 		// No one-time legacy sweep here. This branch is reached only when
 		// the plugin was started with nothing to install: an explicit
 		// `bus { endpoint firewall { internal firewall; } }` block, or a `system conntrack`

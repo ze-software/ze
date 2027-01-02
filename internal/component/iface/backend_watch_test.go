@@ -173,3 +173,22 @@ func TestTheMonitorEndsBeforeItsBackendCloses(t *testing.T) {
 		})
 	}
 }
+
+// TestAStartOfTheEngineEndsTheMonitorFinding proves that an interface engine that starts again
+// in the same daemon, and watches the links, ends the finding of the one before it.
+//
+// PREVENTS: ze doctor asking for a restart of Ze after `request plugin restart interface` cured it.
+// MUTATION: remove the clearMonitorFailure of OnConfigure.
+func TestAStartOfTheEngineEndsTheMonitorFinding(t *testing.T) {
+	report.ResetForTest()
+	t.Cleanup(report.ResetForTest)
+	report.RaiseWarningFix(reportSourceIface, codeDoctorIfaceMonitor, monitorSubject, "an earlier commit could not start it", "restart ze")
+	backend := t.Name()
+	require.NoError(t, RegisterBackend(backend, func() (Backend, error) {
+		return &fakeBackend{ifaces: map[string]fakeIface{}}, nil
+	}))
+
+	startEngineWith(t, &engineBus{recordingEventBus: newRecordingEventBus()}, `{"interface":{"backend":"`+backend+`"}}`)
+
+	assert.False(t, slices.ContainsFunc(report.Warnings(), func(w report.Issue) bool { return w.Code == codeDoctorIfaceMonitor }))
+}

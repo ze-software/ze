@@ -26,24 +26,55 @@ const patternSubject = "configuration"
 // interface with a mac match or an os-name. The kernel compares a pattern with its own names,
 // so the rule would match nothing of that interface. A pattern for the sessions that Ze names,
 // such as "ppp*", fits no such interface and passes. VPP takes no pattern at all.
-func refuseSelectedPatterns(cfg *firewallConfig) error {
-	if cfg.Backend != backendKernel {
-		return nil
-	}
-	if cfg.RawData == "" {
-		return nil
-	}
-	selected, err := selectedInterfaces(cfg.InterfaceSection)
+//
+// running is the config that runs, or nil. A rule that it has already, over the same
+// interfaces, passes: a start loaded it and reports it (reportSelectedPatterns), and every
+// commit would be refused for it otherwise, also one that has nothing to do with it.
+func refuseSelectedPatterns(cfg, running *firewallConfig) error {
+	refusals, err := selectedPatternRefusals(cfg)
 	if err != nil {
 		return err
 	}
-	if len(selected) == 0 {
+	if len(refusals) == 0 {
 		return nil
+	}
+	var known []*opererr.Error
+	if running != nil {
+		if known, err = selectedPatternRefusals(running); err != nil {
+			return err
+		}
+	}
+	for _, refusal := range refusals {
+		if !slices.ContainsFunc(known, func(k *opererr.Error) bool {
+			return k.Problem() == refusal.Problem() && k.Fix() == refusal.Fix()
+		}) {
+			return refusal
+		}
+	}
+	return nil
+}
+
+// selectedPatternRefusals answers one refusal for each rule of cfg on a pattern that fits an
+// interface with a selector, in the order of the configuration.
+func selectedPatternRefusals(cfg *firewallConfig) ([]*opererr.Error, error) {
+	if cfg.Backend != backendKernel {
+		return nil, nil
+	}
+	if cfg.RawData == "" {
+		return nil, nil
+	}
+	selected, err := selectedInterfaces(cfg.InterfaceSection)
+	if err != nil {
+		return nil, err
+	}
+	if len(selected) == 0 {
+		return nil, nil
 	}
 	var root map[string]any
 	if err := json.Unmarshal([]byte(cfg.RawData), &root); err != nil {
-		return fmt.Errorf("firewall config: %w", err)
+		return nil, fmt.Errorf("firewall config: %w", err)
 	}
+	var refusals []*opererr.Error
 	for _, term := range configuredTerms(root) {
 		when, _ := term.fields["when"].(map[string]any) // a term with no when block names no interface
 		for _, leaf := range []string{"input-interface", "output-interface"} {
@@ -57,11 +88,11 @@ func refuseSelectedPatterns(cfg *firewallConfig) error {
 			}
 			fits := slices.DeleteFunc(slices.Clone(selected), func(name string) bool { return !strings.HasPrefix(name, prefix) })
 			if len(fits) > 0 {
-				return refuseSelectedPattern(term.path+" when "+leaf, pattern, prefix, fits)
+				refusals = append(refusals, refuseSelectedPattern(term.path+" when "+leaf, pattern, prefix, fits))
 			}
 		}
 	}
-	return nil
+	return refusals, nil
 }
 
 // selectedInterfaces answers, in order, each interface whose device can have another name,
@@ -81,7 +112,7 @@ func selectedInterfaces(ifaceSec map[string]any) ([]string, error) {
 	return slices.Sorted(maps.Keys(devices)), nil
 }
 
-func refuseSelectedPattern(leafPath, pattern, prefix string, fits []string) error {
+func refuseSelectedPattern(leafPath, pattern, prefix string, fits []string) *opererr.Error {
 	group := strings.TrimRight(prefix, ".-_") + "-interfaces"
 	names := textbuf.Join(fits, " ")
 	var tb textbuf.Buffer
@@ -98,17 +129,17 @@ func refuseSelectedPattern(leafPath, pattern, prefix string, fits []string) erro
 // for a commit. A start MUST NOT refuse it: the router would be without every other rule. The
 // finding goes when a configuration without such a rule runs.
 func reportSelectedPatterns(cfg *firewallConfig, log *slog.Logger) {
-	err := refuseSelectedPatterns(cfg)
+	err := refuseSelectedPatterns(cfg, nil)
 	if err == nil {
 		report.ClearWarning(reportSourceFirewall, codeDoctorFirewallInterfacePattern, patternSubject)
 		return
 	}
 	fix := "ze config validate"
-	if refusal, ok := errors.AsType[*opererr.Error](err); ok {
-		fix = refusal.Fix()
+	if refusal, ok := errors.AsType[*opererr.Error](err); ok && len(refusal.Fix()) <= report.FixMax {
+		fix = refusal.Fix() // One that names very many interfaces is too long for the report.
 	}
 	log.Warn("firewall: a rule names interfaces by a pattern that matches none of their packets. The other rules are loaded",
 		"code", codeDoctorFirewallInterfacePattern, "error", err)
 	report.RaiseWarningFix(reportSourceFirewall, codeDoctorFirewallInterfacePattern, patternSubject,
-		err.Error(), fix)
+		report.FitMessage(err.Error()), fix)
 }

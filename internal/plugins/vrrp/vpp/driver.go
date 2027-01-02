@@ -345,10 +345,16 @@ func (d *Driver) checkIncarnationLocked() error {
 		return nil
 	}
 
+	// The state of each group ended with the other process. One that VPP does not take
+	// again, or that the config no longer has, must not stay in the metrics as Active.
+	gone := d.snapshotApplied()
 	d.mu.Lock()
 	clear(d.applied)
 	clear(d.byVRKey)
 	d.mu.Unlock()
+	for i := range gone {
+		d.clearMetrics(gone[i].spec)
+	}
 	d.swept = false
 	if err := d.process.Record(incSrc); err != nil {
 		d.log().Warn("vrrp-vpp: Ze could not identify the VPP process, so it makes every VRRP group again after the next reconnect",
