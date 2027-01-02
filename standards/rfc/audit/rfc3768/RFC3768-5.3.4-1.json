@@ -2,8 +2,8 @@
   "note": "Re-judged 2026-11-25 (independent auditor, after 1f82b2727d): RFC 3768 Section 5.3.4 states \"The priority value for the VRRP router that owns the IP address(es) associated with the virtual router MUST be 255 (decimal).\" TestV2OwnerRunsAtPriority255 changed only by dropping the removed backendNetlink argument from validateGroups([]GroupSpec{owner}) after backend compatibility moved to the config component's engine-owned walk; TestOwnerAutoDetection is unchanged. TestV2OwnerRunsAtPriority255 still asserts Version == 2, IsOwner == true, EffectivePriority == 255 across decrements 0/1/119/4064, startup advert Priority 255, and the v2 non-owner negative keeping priority 120. Verdict enforced.",
   "requirement_sha": "10a546502ef3e667",
   "tests": {
-    "internal/plugins/vrrp/groups_test.go::TestOwnerAutoDetection": "5a525667dfaed6b3",
-    "internal/plugins/vrrp/groups_test.go::TestOwnerAutoDetection#2": "5a525667dfaed6b3",
+    "internal/plugins/vrrp/groups_test.go::TestOwnerAutoDetection": "b81c4bfd6dc23fc3",
+    "internal/plugins/vrrp/groups_test.go::TestOwnerAutoDetection#2": "b81c4bfd6dc23fc3",
     "internal/plugins/vrrp/rfc3768_v2_group_test.go::TestV2OwnerRunsAtPriority255": "4f33fc505f21e0c7",
     "internal/plugins/vrrp/rfc3768_v2_group_test.go::TestV2OwnerRunsAtPriority255#2": "4f33fc505f21e0c7"
   },

@@ -2,8 +2,8 @@
   "note": "The IPv6 encoder now reads the first address directly at the wire address-list offset and requires the expected link-local address before comparing the whole golden packet. The configuration and reception checks reject a first virtual address that is not link-local. This covers the ordering obligation in RFC 9568 section 5.2.9.",
   "requirement_sha": "db9157e6a345c00d",
   "tests": {
-    "internal/plugins/vrrp/groups_test.go::TestValidateIPv6LinkLocal": "5a525667dfaed6b3",
-    "internal/plugins/vrrp/groups_test.go::TestValidateIPv6LinkLocal#2": "5a525667dfaed6b3",
+    "internal/plugins/vrrp/groups_test.go::TestValidateIPv6LinkLocal": "b81c4bfd6dc23fc3",
+    "internal/plugins/vrrp/groups_test.go::TestValidateIPv6LinkLocal#2": "b81c4bfd6dc23fc3",
     "internal/plugins/vrrp/packet/packet_test.go::TestEncodeGoldenV3IPv6": "f747cf3f9a0efe3f",
     "internal/plugins/vrrp/packet/validate_test.go::TestDecodeGoldenV3IPv6": "5b2a7f4768c90f19",
     "internal/plugins/vrrp/packet/validate_test.go::TestValidationOrder": "5b2a7f4768c90f19"
