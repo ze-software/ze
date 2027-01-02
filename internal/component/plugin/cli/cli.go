@@ -184,15 +184,19 @@ func runPlugin(cfg PluginConfig, args []string, out, errW io.Writer) int {
 }
 
 // withForkedMetrics runs the plugin's ConfigureMetrics with a registry that
-// publishes to the engine, and returns conn carrying it to the SDK plugin
-// RunEngine builds. In-process, InjectPluginMetrics hands the hook the
+// publishes to the engine, makes the same publisher send the subjects that the
+// plugin declares, and returns conn carrying it to the SDK plugin RunEngine
+// builds. This program links every plugin, so only the subjects whose owner is
+// this one are sent. In-process, InjectPluginMetrics hands the hook the
 // engine's own registry instead (internal/component/plugin/inprocess.go).
 func withForkedMetrics(cfg PluginConfig, conn net.Conn) net.Conn {
-	if cfg.ConfigureMetrics == nil {
+	publisher := sdk.NewMetricsPublisher()
+	hasSubjects := publisher.PublishSubjects(cfg.Name)
+	if cfg.ConfigureMetrics != nil {
+		cfg.ConfigureMetrics(publisher)
+	} else if !hasSubjects {
 		return conn
 	}
-	publisher := sdk.NewMetricsPublisher()
-	cfg.ConfigureMetrics(publisher)
 	return sdk.ConnWithMetrics(conn, publisher)
 }
 

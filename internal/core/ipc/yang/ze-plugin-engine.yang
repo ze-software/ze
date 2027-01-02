@@ -119,6 +119,7 @@ module ze-plugin-engine {
 
     grouping metric-series {
         leaf name { type string { length "4..128"; } ze:help "Metric name"; }
+        leaf about { type string { length "1..64"; pattern '[a-z0-9-]+'; } ze:help "The subject of the metric, as declared"; }
         leaf-list values { type string { length "0..256"; } max-elements 16; ze:help "Label values in declared order"; }
     }
 
@@ -766,43 +767,53 @@ module ze-plugin-engine {
     rpc metrics-publish {
         ze:method "ze-plugin-engine:metrics-publish";
         ze:help "Publish the plugin's metric declarations and the changes since its last publish.";
-        description "The plugin chooses when to send it. The engine applies declarations, then deletions, then updates, each in its own metrics registry under the declared name and shape; it answers what it refused, or unavailable when it has no registry yet and applied nothing.";
+        description "The plugin chooses when to send it. The engine applies declarations, then deletions, then updates, each in its own metrics registry under the declared name and shape, and last what is complete; it answers what it refused, or unavailable when it has no registry yet and applied nothing. A metric with about belongs to a subject: its states come before its numbers, in declare and in update. One plugin holds at most 512 names, where a name counts again for another about, 262144 labeled series, where a set of states is one, and 16777216 octets in all their label values.";
         input {
             list declare {
                 max-elements 512;
                 ze:help "A metric to create, or to share when the name exists with the same shape";
                 leaf name { type string { length "4..128"; pattern 'ze_[a-zA-Z0-9_:]*'; } ze:help "Metric name"; }
+                leaf about { type string { length "1..64"; pattern '[a-z0-9-]+'; } ze:help "The subject the metric belongs to; one name with another about is another metric"; }
                 leaf help { type string { length "1..1024"; } ze:help "Help text"; }
                 leaf kind {
                     type enumeration {
                         enum counter; enum gauge; enum histogram;
                         enum counter-vec; enum gauge-vec; enum histogram-vec;
+                        enum state-vec;
                     }
                     ze:help "The registry method the metric stands for";
                 }
-                leaf-list labels { type string; max-elements 16; ze:help "Label names of a vector"; }
+                leaf-list labels { type string; max-elements 16; ze:help "Label names of a vector, or of the objects of a subject"; }
+                leaf-list states { type string { length "1..64"; pattern '[a-z0-9-]+'; } max-elements 64; ze:help "state-vec: the closed list of states, in order"; }
                 leaf-list buckets { type decimal64 { fraction-digits 6; } max-elements 64; ze:help "Resolved upper bounds of a histogram"; }
             }
             list delete {
-                max-elements 4096;
-                ze:help "A labeled series to remove";
+                max-elements 262144;
+                ze:help "A labeled series to remove; with about, an object of a subject by the series of its states";
                 uses metric-series;
             }
             list update {
-                max-elements 4608;
+                max-elements 262656;
                 ze:help "The change of one series since the last publish";
                 uses metric-series;
-                leaf value { type decimal64 { fraction-digits 6; } ze:help "Counter: amount added. Gauge: current value"; }
+                leaf value { type decimal64 { fraction-digits 6; } ze:help "Counter: amount added. Gauge: current value. state-vec: place in states of the state that holds, from 0"; }
                 leaf-list counts { type uint64 { range "0..1048576"; } max-elements 65; ze:help "Histogram: observations gained per bucket, +Inf last"; }
                 leaf-list sums { type decimal64 { fraction-digits 6; } max-elements 65; ze:help "Histogram: sum of those observations per bucket"; }
+            }
+            list complete {
+                max-elements 512;
+                ze:help "A subject of which this process has now sent every object that its configuration names; what only an earlier process sent goes";
+                leaf target { type string { length "1..64"; pattern '[a-z][a-z0-9_]*'; } ze:help "The kind of thing, as in ze_<target>_state"; }
+                leaf about { type string { length "1..64"; pattern '[a-z0-9-]+'; } ze:help "The subject of the target"; }
             }
         }
         output {
             leaf unavailable { type boolean; ze:help "The engine has no metrics registry yet; nothing was applied"; }
             list refused {
                 ze:help "An item the engine did not apply";
-                leaf item { type enumeration { enum declare; enum delete; enum update; } ze:help "The list the item came from"; }
+                leaf item { type enumeration { enum declare; enum delete; enum update; enum complete; } ze:help "The list the item came from"; }
                 leaf name { type string; ze:help "Metric name"; }
+                leaf about { type string; ze:help "The subject of the metric"; }
                 leaf-list values { type string; ze:help "Label values"; }
                 leaf reason { type string; ze:help "Why it was refused"; }
             }

@@ -5,6 +5,8 @@
 // Detail: subject_number.go — handles of numbers, and how a raw total is counted
 // Detail: subject_scrape.go — the one collector of all subjects
 // Detail: subject_owner.go — what happens to the objects when their owner dies or is removed
+// Detail: subject_sent.go — the objects that a plugin in its own process sends
+// Detail: subject_publish.go — what such a process reads to send its objects
 
 package metrics
 
@@ -95,6 +97,10 @@ type Subject struct {
 	freshFor time.Duration
 	numbers  []numberForm
 
+	// declaredBy is the plugin whose own process declared the subject, and empty
+	// for a subject that this program declares.
+	declaredBy string
+
 	// The places of the three states that this package sets itself.
 	notConfigured State
 	disabled      State
@@ -107,12 +113,26 @@ type Subject struct {
 	stateDetails [][]*dto.LabelPair // one for each state
 	cellForms    []cellForm         // one for each number and option
 	cellDetails  [][]*dto.LabelPair // the same places as cellForms
+	cellPlaces   map[string]int     // by sentNumberKey
+
+	// names are the names of the scrape that the subject uses. Guarded by
+	// subjectSet.mu.
+	names map[string]subjectName
+	// evicted says that Ze itself took a name of the subject, which shows
+	// nothing since then.
+	evicted atomic.Bool
 
 	mu       sync.Mutex
 	objects  map[ObjectName]*object
 	changes  uint64    // raised by each change that makes a running listing old
+	lives    uint64    // the last value of object.life and object.numbersLife
 	polledAt time.Time // when the last listing that worked ended
 	complete bool
+	replaced uint64 // see Replaced
+
+	// What plugins in their own process sent, apart from objects.
+	sent         map[ObjectName]*sentObject
+	sentComplete map[string]struct{} // the plugins that said "complete"
 }
 
 // object is one object of a subject. Its fields are guarded by Subject.mu,
@@ -126,6 +146,8 @@ type object struct {
 	cells       []cell // nil while the use is off
 	cellLabels  [][]*dto.LabelPair
 	device      Device
+	life        uint64        // tells the object from one that had the name before
+	numbersLife uint64        // tells its numbers from those that it had before
 	start       atomic.Uint64 // raised when the readings come from another device
 }
 
@@ -140,6 +162,12 @@ func (o *object) use() Use {
 type subjectSet struct {
 	clock clock.Clock
 
+	// sentMu is held for the whole of a message of a plugin in its own process,
+	// and for each step on what it sent. It is taken before mu and before the
+	// lock of a Subject. Nothing that holds it may call a registry.
+	sentMu sync.RWMutex
+	blocks map[string]*sentBlock // by the name of the plugin in the configuration
+
 	mu       sync.Mutex
 	subjects []*Subject
 	names    map[string]subjectName
@@ -151,6 +179,7 @@ func newSubjectSet(source clock.Clock) *subjectSet {
 		clock:    source,
 		names:    make(map[string]subjectName),
 		rawNames: make(map[string]struct{}),
+		blocks:   make(map[string]*sentBlock),
 	}
 }
 
@@ -162,7 +191,8 @@ var processSubjects = newSubjectSet(clock.RealClock{})
 func (set *subjectSet) list() []*Subject {
 	set.mu.Lock()
 	defer set.mu.Unlock()
-	// declare only appends, so the elements of this slice do not change.
+	// What joins is appended, and what leaves makes a new slice, so the elements
+	// of this one do not change.
 	return set.subjects
 }
 
@@ -224,12 +254,25 @@ func (s *Subject) markUnreadable() {
 
 // Complete reports whether the owner has given every object that its
 // configuration names, by a first Reconcile. Before that, a subject without an
-// object can be one whose owner has not spoken yet. It stays true when the
-// owner dies, and goes with RemoveSubjectObjects.
+// object can be one whose owner has not spoken yet. A plugin in its own process
+// says it with its message. It stays true when the owner dies, and goes with
+// RemoveSubjectObjects or RemoveSentObjects.
 func (s *Subject) Complete() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.complete
+	if s.complete {
+		return true
+	}
+	return len(s.sentComplete) > 0
+}
+
+// Replaced counts how often the process manager took the objects away or put
+// back those of before. Every handle from before another value does nothing, so
+// an owner that keeps handles for long compares it and takes them again.
+func (s *Subject) Replaced() uint64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.replaced
 }
 
 // title names the subject in the text of a panic.

@@ -855,8 +855,8 @@ plugin can still orphan-stop it later. A loaded chain that fails still aborts
 the phase, and the "ze started without" log line waits for
 `signalStartupComplete`. A reload that needs the left-out plugin starts it as
 required; if that reload is refused, `holdDownOnReject` and `restoreHeldDown`
-restore its prior held-down state, reason, respawn state, and gauge series
-(`ProcessManager.HeldDownOf`), while a newer accepted reload settles an older
+restore its prior held-down state, reason, respawn state, gauge series, and the
+objects of its metrics (`ProcessManager.HeldDownOf`), while a newer accepted reload settles an older
 scope's record as accepted (`finishWithLock`).
 <!-- source: internal/component/plugin/server/startup_optional.go -- leftOutRegistrations, optionalOnlyStartups, holdDownOnReject, restoreHeldDown -->
 <!-- source: internal/component/plugin/process/stopped.go -- ProcessManager.HeldDownOf -->

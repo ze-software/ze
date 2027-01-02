@@ -1,5 +1,6 @@
 // Design: docs/plugin-development/metrics.md -- metrics of a forked plugin
 // Related: ../rpc/metrics.go -- the metrics-publish wire types and bounds
+// Detail: metrics_subjects.go -- the subjects that the same flush carries
 // Related: sdk.go -- Run starts and stops the publish worker
 
 package sdk
@@ -31,6 +32,10 @@ const (
 	MetricsIntervalMin     = 100 * time.Millisecond
 	MetricsIntervalMax     = time.Hour
 	metricsByeFlushMax     = 2 * time.Second
+
+	// metricsItemUpdate is the field of rpc.MetricsPublishInput that carries values, and
+	// what a refusal calls an item of it.
+	metricsItemUpdate = "update"
 )
 
 // MetricsPublisher is the metrics.Registry a plugin that runs in its own
@@ -46,8 +51,9 @@ const (
 //   - a publish the engine did not take (an error, or no registry yet) keeps
 //     its changes for the next one, so no increment is lost.
 //
-// What is held is bounded: rpc.MetricsDeclaredMax names and
-// rpc.MetricsSeriesMax live labeled series, plus at most that many acknowledged
+// What is held is bounded: rpc.MetricsDeclaredMax names,
+// rpc.MetricsSeriesMax live labeled series and rpc.MetricsOctetsMax octets in
+// their label values, the subjects included, plus at most that many acknowledged
 // remote generations awaiting deletion or replacement. A counter accumulates
 // one float, a gauge holds its value, and a histogram holds one count and one
 // sum per bucket, whatever the observation rate. A refused name holds no series
@@ -67,11 +73,17 @@ type MetricsPublisher struct {
 	refused   int  // refused names held outside families, at most rpc.MetricsDeclaredMax
 	unheld    bool // the one WARN line for refused names past that bound
 	oversized bool // the one WARN line for names over rpc.MetricNameMax
-	series    int  // labeled series held across the vectors
+	series    int  // labeled series held, those of the subjects included
+	octets    int  // octets in the label values of those series
 	interval  time.Duration
 	declared  chan struct{} // a new name waits to be published
 	full      chan struct{} // a histogram bucket nears rpc.MetricBucketCountMax
 	newTicker func(time.Duration) (<-chan time.Time, func())
+
+	// The subjects of this process that are published (metrics_subjects.go).
+	subjectOwners []string
+	subjects      []*publishedSubject
+	subjectNames  int // the names that they declare
 
 	// publishMu serializes publishes, so a gauge value never overtakes a
 	// later one on its way to the engine.
@@ -248,22 +260,43 @@ func (m *MetricsPublisher) publishLogged(ctx context.Context, call engineCall, w
 
 // sentItem remembers what one publish took from a series, so a publish the
 // engine did not take can give it back.
+//
+// An item of a subject has subject, object, place and value instead of family,
+// series and key. Nothing was taken from it, so there is nothing to give back.
 type sentItem struct {
 	family *metricFamily
 	series *metricSeries
 	key    string
 	update rpc.MetricUpdate
+
+	subject *publishedSubject
+	object  *publishedObject
+	place   int     // of the number, or statePlace
+	value   float64 // of the number in this process
 }
 
+// sentDeletion has family and key for a series, or subject and object.
 type sentDeletion struct {
 	family *metricFamily
 	key    string
+
+	subject *publishedSubject
+	object  metrics.ObjectName
+}
+
+// sentDeclaration has family, or subject and name for a name of a subject.
+type sentDeclaration struct {
+	family *metricFamily
+
+	subject *publishedSubject
+	name    *publishedName
 }
 
 type sentPublish struct {
-	declared []*metricFamily
+	declared []sentDeclaration
 	deletes  []sentDeletion
 	updates  []sentItem
+	complete []*publishedSubject
 }
 
 // publish takes one bounded snapshot, then sends finite frame-sized chunks.
@@ -273,7 +306,7 @@ func (m *MetricsPublisher) publish(ctx context.Context, call engineCall, withUpd
 	defer m.publishMu.Unlock()
 
 	in, sent := m.collect(withUpdates)
-	var chunkScratch [1][3]int
+	var chunkScratch [1][4]int
 	chunks, err := metricsPublishChunks(in, chunkScratch[:0])
 	if err != nil {
 		m.restore(sent)
@@ -284,11 +317,14 @@ func (m *MetricsPublisher) publish(ctx context.Context, call engineCall, withUpd
 			Declare: in.Declare[:chunk[0]],
 			Delete:  in.Delete[:chunk[1]],
 			Update:  in.Update[:chunk[2]],
+			// After the last update, so that the engine has every object by then.
+			Complete: in.Complete[:chunk[3]],
 		}
 		taken := sentPublish{
 			declared: sent.declared[:chunk[0]],
 			deletes:  sent.deletes[:chunk[1]],
 			updates:  sent.updates[:chunk[2]],
+			complete: sent.complete[:chunk[3]],
 		}
 		raw, err := call(ctx, rpc.MethodMetricsPublish, &part)
 		if err != nil {
@@ -307,6 +343,7 @@ func (m *MetricsPublisher) publish(ctx context.Context, call engineCall, withUpd
 		m.settle(&taken, out.Refused)
 		in.Declare, in.Delete, in.Update = in.Declare[chunk[0]:], in.Delete[chunk[1]:], in.Update[chunk[2]:]
 		sent.declared, sent.deletes, sent.updates = sent.declared[chunk[0]:], sent.deletes[chunk[1]:], sent.updates[chunk[2]:]
+		in.Complete, sent.complete = in.Complete[chunk[3]:], sent.complete[chunk[3]:]
 	}
 	return nil
 }
@@ -321,10 +358,11 @@ func metricsPublishPayloadMax(id uint64) int {
 }
 
 // metricsPublishChunks partitions one snapshot, never a concurrently growing
-// queue. Counts address Declare, Delete and Update in wire application order.
-func metricsPublishChunks(in *rpc.MetricsPublishInput, chunks [][3]int) ([][3]int, error) {
-	counts := [3]int{len(in.Declare), len(in.Delete), len(in.Update)}
-	if counts == [3]int{} {
+// queue. Counts address Declare, Delete, Update and Complete in wire application
+// order.
+func metricsPublishChunks(in *rpc.MetricsPublishInput, chunks [][4]int) ([][4]int, error) {
+	counts := [4]int{len(in.Declare), len(in.Delete), len(in.Update), len(in.Complete)}
+	if counts == [4]int{} {
 		return nil, nil
 	}
 	budget := metricsPublishPayloadMax(math.MaxUint64)
@@ -334,7 +372,7 @@ func metricsPublishChunks(in *rpc.MetricsPublishInput, chunks [][3]int) ([][3]in
 
 	// Like the IPC filter batcher, measure canonical JSON only on the size-risk
 	// path. Keep lengths rather than retaining another encoded snapshot.
-	sizes := make([]int, 0, counts[0]+counts[1]+counts[2])
+	sizes := make([]int, 0, counts[0]+counts[1]+counts[2]+counts[3])
 	for i := range in.Declare {
 		encoded, err := json.Marshal(&in.Declare[i])
 		if err != nil {
@@ -356,21 +394,28 @@ func metricsPublishChunks(in *rpc.MetricsPublishInput, chunks [][3]int) ([][3]in
 		}
 		sizes = append(sizes, len(encoded))
 	}
+	for i := range in.Complete {
+		encoded, err := json.Marshal(&in.Complete[i])
+		if err != nil {
+			return nil, fmt.Errorf("encode complete metric subject: %w", err)
+		}
+		sizes = append(sizes, len(encoded))
+	}
 	// enumeration: exempt (these are the JSON field names of MetricsPublishInput, measured to split one snapshot, not CLI verbs)
-	fields := [3]string{"declare", "delete", "update"}
-	var chunk [3]int
+	fields := [4]string{"declare", "delete", metricsItemUpdate, "complete"}
+	var chunk [4]int
 	size, at := 2, 0 // The enclosing object.
 	for field, count := range counts {
 		for range count {
 			add := sizes[at] + len(fields[field]) + 5 // "field":[].
 			if chunk[field] > 0 {
 				add = sizes[at] + 1 // Another item needs only a comma.
-			} else if chunk != [3]int{} {
+			} else if chunk != [4]int{} {
 				add++ // A new field after an earlier field needs a comma.
 			}
-			if size+add > budget && chunk != [3]int{} {
+			if size+add > budget && chunk != [4]int{} {
 				chunks = append(chunks, chunk)
-				chunk = [3]int{}
+				chunk = [4]int{}
 				size = 2
 				add = sizes[at] + len(fields[field]) + 5
 			}
@@ -403,7 +448,7 @@ func metricSeriesSizeBound(name string, values []string) int {
 }
 
 func metricDeclarationSizeBound(d *rpc.MetricDeclaration) int {
-	return metricSeriesSizeBound(d.Name, d.Labels) +
+	return metricSeriesSizeBound(d.Name, d.Labels) + metricSeriesSizeBound(d.About, d.States) +
 		metricsJSONStringBound(d.Help) + metricsJSONStringBound(string(d.Kind)) +
 		26*len(d.Buckets)
 }
@@ -420,17 +465,21 @@ func metricsPublishSizeBound(in *rpc.MetricsPublishInput) int {
 		}
 	}
 	for i := range in.Delete {
-		size += metricSeriesSizeBound(in.Delete[i].Name, in.Delete[i].Values)
+		size += metricSeriesSizeBound(in.Delete[i].Name, in.Delete[i].Values) + metricsJSONStringBound(in.Delete[i].About)
 		if size > rpc.MaxMessageSize {
 			return rpc.MaxMessageSize + 1
 		}
 	}
 	for i := range in.Update {
 		size += metricSeriesSizeBound(in.Update[i].Name, in.Update[i].Values) +
-			48*len(in.Update[i].Counts)
+			metricsJSONStringBound(in.Update[i].About) + 48*len(in.Update[i].Counts)
 		if size > rpc.MaxMessageSize {
 			return rpc.MaxMessageSize + 1
 		}
+	}
+	for i := range in.Complete {
+		// Two short words for each of at most rpc.MetricsDeclaredMax subjects.
+		size += 32 + metricsJSONStringBound(in.Complete[i].Target) + metricsJSONStringBound(in.Complete[i].About)
 	}
 	return size
 }
@@ -465,7 +514,7 @@ func (m *MetricsPublisher) collect(withUpdates bool) (*rpc.MetricsPublishInput, 
 		}
 		if !f.declared {
 			in.Declare = append(in.Declare, f.decl)
-			sent.declared = append(sent.declared, f)
+			sent.declared = append(sent.declared, sentDeclaration{family: f})
 		}
 		if !withUpdates {
 			continue
@@ -486,6 +535,7 @@ func (m *MetricsPublisher) collect(withUpdates bool) (*rpc.MetricsPublishInput, 
 			sent.updates = append(sent.updates, sentItem{family: f, series: s, key: key, update: u})
 		}
 	}
+	m.collectSubjects(in, sent, withUpdates)
 	return in, sent
 }
 
@@ -497,6 +547,7 @@ func takeUpdate(f *metricFamily, s *metricSeries) rpc.MetricUpdate {
 	u := rpc.MetricUpdate{Name: f.decl.Name, Values: s.values}
 	s.dirty = false
 	switch f.decl.Kind {
+	case rpc.MetricStateVec: // It belongs to a subject, which has no family.
 	case rpc.MetricCounter, rpc.MetricCounterVec:
 		u.Value = s.value
 		s.reservedValue = u.Value
@@ -528,7 +579,11 @@ func (m *MetricsPublisher) restore(sent *sentPublish) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	for _, item := range sent.updates {
+	for i := range sent.updates {
+		item := &sent.updates[i]
+		if item.subject != nil {
+			continue
+		}
 		s := item.series
 		s.reservedValue = 0
 		s.reservedSums = nil
@@ -537,6 +592,7 @@ func (m *MetricsPublisher) restore(sent *sentPublish) {
 		}
 		s.dirty = true
 		switch item.family.decl.Kind {
+		case rpc.MetricStateVec: // It belongs to a subject, which has no family.
 		case rpc.MetricCounter, rpc.MetricCounterVec:
 			s.value += item.update.Value
 		case rpc.MetricGauge, rpc.MetricGaugeVec:
@@ -557,31 +613,52 @@ func (m *MetricsPublisher) settle(sent *sentPublish, refused []rpc.MetricRefusal
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	refusedNames := make(map[string]string, len(refused))
-	type refusalKey struct{ item, name, series string }
+	type refusalKey struct{ item, name, about, series string }
+	refusedNames := make(map[refusalKey]string, len(refused))
 	refusedSeries := make(map[refusalKey]bool, len(refused))
 	for _, r := range refused {
-		slog.Warn("plugin metrics: the engine refused a metric", "item", r.Item, "metric", r.Name, "values", r.Values, "reason", r.Reason)
-		refusedSeries[refusalKey{r.Item, r.Name, strings.Join(r.Values, "\xff")}] = true
+		slog.Warn("plugin metrics: the engine refused a metric", "item", r.Item, "metric", r.Name, "about", r.About, "values", r.Values, "reason", r.Reason)
+		refusedSeries[refusalKey{r.Item, r.Name, r.About, strings.Join(r.Values, "\xff")}] = true
 		if r.Item == "declare" {
-			refusedNames[r.Name] = r.Reason
+			refusedNames[refusalKey{name: r.Name, about: r.About}] = r.Reason
 		}
 	}
-	for _, f := range sent.declared {
-		if reason, ok := refusedNames[f.decl.Name]; ok {
+	for i := range sent.declared {
+		declared := &sent.declared[i]
+		if declared.subject != nil {
+			_, isRefused := refusedNames[refusalKey{name: declared.name.decl.Name, about: declared.name.decl.About}]
+			m.settleSubjectName(declared, isRefused)
+			continue
+		}
+		f := declared.family
+		if reason, ok := refusedNames[refusalKey{name: f.decl.Name}]; ok {
 			m.forgetRefusedFamily(f, reason)
 			continue
 		}
 		f.declared = true
 	}
-	for _, deletion := range sent.deletes {
+	for i := range sent.deletes {
+		deletion := &sent.deletes[i]
+		if deletion.subject != nil {
+			// Also when it was refused: the engine then has no such object of ours.
+			deletion.settleSubject()
+			continue
+		}
 		f := deletion.family
-		if refusedSeries[refusalKey{"delete", f.decl.Name, deletion.key}] {
+		if refusedSeries[refusalKey{item: "delete", name: f.decl.Name, series: deletion.key}] {
 			continue
 		}
 		delete(f.remote, deletion.key)
 	}
-	for _, item := range sent.updates {
+	for _, subject := range sent.complete {
+		subject.complete = true
+	}
+	for i := range sent.updates {
+		item := &sent.updates[i]
+		if item.subject != nil {
+			m.settleSubjectUpdate(item, refusedSeries[refusalKey{metricsItemUpdate, item.update.Name, item.update.About, strings.Join(item.update.Values, "\xff")}])
+			continue
+		}
 		// Every answer releases takeUpdate's reservation, even for a scalar,
 		// deleted generation or refused item.
 		item.series.reservedValue = 0
@@ -593,7 +670,7 @@ func (m *MetricsPublisher) settle(sent *sentPublish, refused []rpc.MetricRefusal
 		if f.refused != "" {
 			continue
 		}
-		if refusedSeries[refusalKey{"update", f.decl.Name, item.key}] {
+		if refusedSeries[refusalKey{item: metricsItemUpdate, name: f.decl.Name, series: item.key}] {
 			continue
 		}
 		if f.remote == nil {
@@ -645,7 +722,7 @@ func (m *MetricsPublisher) declarationRefusal(d *rpc.MetricDeclaration) string {
 	if err := metricDeclarationTransportError(d); err != nil {
 		return err.Error()
 	}
-	if len(m.families) >= rpc.MetricsDeclaredMax {
+	if len(m.families)+m.subjectNames >= rpc.MetricsDeclaredMax {
 		return "the plugin declares more than " + strconv.Itoa(rpc.MetricsDeclaredMax) + " metrics"
 	}
 	return ""
@@ -705,6 +782,7 @@ func (m *MetricsPublisher) forgetRefusedFamily(f *metricFamily, reason string) {
 		s.deleted = true
 		if len(s.values) > 0 {
 			m.series--
+			m.octets -= valueOctets(s.values)
 		}
 	}
 	f.series, f.remote = nil, nil
@@ -768,7 +846,12 @@ func (m *MetricsPublisher) seriesForLocked(f *metricFamily, values []string, pub
 		if m.series >= rpc.MetricsSeriesMax {
 			return nil, errors.New("the plugin holds " + strconv.Itoa(rpc.MetricsSeriesMax) + " labeled series, the limit")
 		}
+		octets := valueOctets(values)
+		if m.octets+octets > rpc.MetricsOctetsMax {
+			return nil, errors.New("the label values of the plugin would be longer than " + strconv.Itoa(rpc.MetricsOctetsMax) + " octets, the limit")
+		}
 		m.series++
+		m.octets += octets
 	}
 	s := &metricSeries{values: slices.Clone(values)}
 	if f.decl.Kind.IsHistogram() {
@@ -806,6 +889,7 @@ func (m *MetricsPublisher) deleteSeries(f *metricFamily, values []string) bool {
 	s.deleted = true
 	delete(f.series, key)
 	m.series--
+	m.octets -= valueOctets(s.values)
 	return true
 }
 

@@ -37,7 +37,7 @@ func publisherRegressionVector(reg metrics.Registry, kind rpc.MetricKind, name s
 	case rpc.MetricHistogramVec:
 		v := reg.HistogramVec(name, "Publisher regression events.", []float64{1, 10, 100}, []string{"peer"})
 		return publisherVector{with: func(label string) func(float64) { return v.With(label).Observe }, delete: v.Delete}
-	case rpc.MetricCounter, rpc.MetricGauge, rpc.MetricHistogram:
+	case rpc.MetricCounter, rpc.MetricGauge, rpc.MetricHistogram, rpc.MetricStateVec:
 		panic("BUG: publisher regression needs a vector kind")
 	}
 	panic("BUG: publisher regression received an unknown kind")
@@ -290,7 +290,9 @@ func TestMetricsPublisherEncodedBatchBoundary(t *testing.T) {
 	for _, failTail := range []bool{false, true} {
 		t.Run(strconv.FormatBool(failTail), func(t *testing.T) {
 			const name = "ze_publisher_encoded_events"
-			const series = rpc.MetricsSeriesMax / 4
+			// 4 MiB of label values: below rpc.MetricsOctetsMax, and above
+			// rpc.MaxMessageSize once each octet is escaped to six.
+			const series = 1024
 			daemon, want := metrics.NewPrometheusRegistry(), metrics.NewPrometheusRegistry()
 			s := metricsTestServer(t, daemon)
 			publisher := sdk.NewMetricsPublisher()

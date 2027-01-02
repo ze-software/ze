@@ -25,6 +25,7 @@ const (
 	stateDisabled      = "disabled"
 	stateUnreadable    = "unreadable"
 	totalSuffix        = "_total"
+	scrapePrefix       = "ze_"
 )
 
 // NumberKind says how a number changes. The zero value is Unspecified, and a
@@ -103,6 +104,7 @@ type DetailDeclaration struct {
 // text, and the kind, which the end of the name decides (NumberDeclaration.check).
 type subjectName struct {
 	target string
+	help   string
 	desc   *prometheus.Desc
 }
 
@@ -161,19 +163,28 @@ func (set *subjectSet) admit(d *SubjectDeclaration) (map[string]subjectName, err
 	}
 	names := scrapeNamesOf(d)
 	for name, wanted := range names {
-		if _, raw := set.rawNames[name]; raw {
-			return nil, fmt.Errorf("the name %s belongs to a metric outside the subjects", name)
+		admitted, err := set.admitName(name, wanted)
+		if err != nil {
+			return nil, err
 		}
-		held, taken := set.names[name]
-		if !taken {
-			continue
-		}
-		if held.target != wanted.target {
-			return nil, fmt.Errorf("the name %s belongs to the target %q", name, held.target)
-		}
-		names[name] = held
+		names[name] = admitted
 	}
 	return names, nil
+}
+
+// admitName MUST be called with set.mu held. It answers what stands under the
+// name in the scrape, which is wanted when no subject has it yet.
+func (set *subjectSet) admitName(name string, wanted subjectName) (subjectName, error) {
+	if _, raw := set.rawNames[name]; raw {
+		return subjectName{}, fmt.Errorf("the name %s belongs to a metric outside the subjects", name)
+	}
+	if held, taken := set.names[name]; taken {
+		if held.target != wanted.target {
+			return subjectName{}, fmt.Errorf("the name %s belongs to the target %q", name, held.target)
+		}
+		return held, nil
+	}
+	return wanted, nil
 }
 
 // scrapeNamesOf returns the names that a declaration needs. The help text comes
@@ -183,7 +194,7 @@ func scrapeNamesOf(d *SubjectDeclaration) map[string]subjectName {
 	names := make(map[string]subjectName, 1+len(d.Numbers))
 	add := func(dataType, help string) {
 		name := scrapeName(d.Target, dataType)
-		names[name] = subjectName{target: d.Target, desc: prometheus.NewDesc(name, help, nil, nil)}
+		names[name] = subjectName{target: d.Target, help: help, desc: prometheus.NewDesc(name, help, nil, nil)}
 	}
 	add(labelState, "Which state each "+target+" is in, for each subject (about): 1 for the state that holds, 0 for the others.")
 	for i := range d.Numbers {
@@ -199,15 +210,16 @@ func scrapeNamesOf(d *SubjectDeclaration) map[string]subjectName {
 }
 
 func scrapeName(target, dataType string) string {
-	return "ze_" + target + "_" + dataType
+	return scrapePrefix + target + "_" + dataType
 }
 
 // takeRawName keeps a name for a metric outside the subjects, or answers why it
-// cannot. One lock decides it, whichever of the two comes first.
+// cannot. One lock decides it, whichever of the two comes first. Subjects that
+// only other processes declared give way (evict).
 func (set *subjectSet) takeRawName(name string) error {
 	set.mu.Lock()
 	defer set.mu.Unlock()
-	if _, taken := set.names[name]; taken {
+	if !set.evict(name) {
 		return fmt.Errorf("metrics: the name %s belongs to a subject, so no metric outside the subjects can have it", name)
 	}
 	set.rawNames[name] = struct{}{}
@@ -247,7 +259,11 @@ func newSubject(d *SubjectDeclaration, names map[string]subjectName, source cloc
 		aboutLabel:    labelPair(labelAbout, d.About),
 		stateDesc:     names[scrapeName(d.Target, labelState)].desc,
 		stateDetails:  detailChoices([]DetailDeclaration{{Label: labelState, Options: d.States}}),
+		cellPlaces:    make(map[string]int),
+		names:         names,
 		objects:       make(map[ObjectName]*object),
+		sent:          make(map[ObjectName]*sentObject),
+		sentComplete:  make(map[string]struct{}),
 	}
 	for i := range d.Numbers {
 		number := d.Numbers[i]
@@ -259,7 +275,12 @@ func newSubject(d *SubjectDeclaration, names map[string]subjectName, source cloc
 		form := cellForm{desc: names[scrapeName(d.Target, number.Type)].desc, counter: number.Kind != NumberGauge}
 		choices := detailChoices(number.Details)
 		s.cellDetails = append(s.cellDetails, choices...)
-		for range choices {
+		for _, choice := range choices {
+			options := make([]string, 0, len(choice))
+			for _, label := range choice {
+				options = append(options, label.GetValue())
+			}
+			s.cellPlaces[sentNumberKey(number.Type, options)] = len(s.cellForms)
 			s.cellForms = append(s.cellForms, form)
 		}
 	}
@@ -367,6 +388,20 @@ func (d *SubjectDeclaration) checkStates() error {
 
 // check refuses a number outside the form. labels are those of the object.
 func (n *NumberDeclaration) check(labels []string) error {
+	if err := n.checkShape(labels); err != nil {
+		return err
+	}
+	for i := range n.Details {
+		if err := n.Details[i].checkOptions(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// checkShape is check without the options of the details, which the message of
+// another process does not carry.
+func (n *NumberDeclaration) checkShape(labels []string) error {
 	if !isLabelWord(n.Type) {
 		return errors.New("the type is not a name in lower case letters, digits and '_' that starts with a letter")
 	}
@@ -392,9 +427,6 @@ func (n *NumberDeclaration) check(labels []string) error {
 	for i := range n.Details {
 		detail := &n.Details[i]
 		if err := checkLabel(detail.Label, taken); err != nil {
-			return err
-		}
-		if err := detail.checkOptions(); err != nil {
 			return err
 		}
 		taken = append(taken, detail.Label)

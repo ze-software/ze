@@ -4990,7 +4990,8 @@ the plugin's. The engine applies `declare`, then `delete`, then `update`.
 The answer lists `refused` items with a reason. `unavailable` means the
 engine has no metrics registry yet and applied nothing; the plugin keeps the
 changes and sends them again. Per plugin the engine holds at most
-`rpc.MetricsDeclaredMax` names and `rpc.MetricsSeriesMax` labeled series,
+`rpc.MetricsDeclaredMax` names, `rpc.MetricsSeriesMax` labeled series and
+`rpc.MetricsOctetsMax` octets in all their label values,
 every name starts with `ze_`, and one update adds at most
 `rpc.MetricBucketCountMax` observations to a bucket. The metrics outlive the
 process that declared them, as an in-process plugin's do.
@@ -4998,6 +4999,60 @@ process that declared them, as an in-process plugin's do.
 <!-- source: pkg/plugin/rpc/metrics.go -- MetricsPublishInput, ValidateMetricsPublish -->
 <!-- source: internal/component/plugin/server/dispatch_metrics.go -- opMetricsPublish, pluginMetricSet, replayBuckets -->
 <!-- source: internal/core/metrics/shape.go -- Shape, ShapeReader -->
+
+**Subjects.** A metric in the form of `docs/plugin-development/metrics.md`
+belongs to a subject: what its metrics are about (`about`) of one target. The
+same message carries it, in optional fields. A message without them means what
+it always meant.
+
+| Where | Field | Meaning |
+|-------|-------|---------|
+| `declare` | `kind` `state-vec` | A set of states for each object, named `ze_<target>_state` |
+| `declare` | `about` | The subject. One name with another `about` is another metric, and counts again in the limit of names |
+| `declare` | `states` | The closed list of states, in order, with `unreadable` among them. Only for `state-vec` |
+| `delete`, `update` | `about` | Which subject of the name is meant |
+| `update` | `value` | For `state-vec`, the place in `states` of the state that holds, from 0. One update is the whole set, and one series in the limit |
+| input | `complete` | A list of `target` and `about`: the subjects of which this process has now sent every object that its configuration names |
+
+The states come before the numbers, in `declare` and for each object in
+`update`. The labels of the states name one object, the target first, and those
+of a number start with them. An object gets its first series with its state.
+`not-configured` takes its numbers away, and a `delete` of its states takes the
+object away. A `delete` of one number is refused.
+
+The engine keeps the objects in the same shared code as those of the plugins
+inside it. A subject that Ze compiled in must be equal in labels, states and
+numbers, and only a process of the plugin that owns it may send it. An external
+program that gave itself the name of that plugin is refused. A subject that
+nobody declared is new, and belongs to the plugin that declared it until that
+plugin leaves the configuration. Ze itself can take a name back: the subject
+then shows nothing, and the plugin is told.
+
+`complete` is applied last. It removes the objects of the subject that an
+earlier process of the plugin had sent and this one did not. Until then they
+stay. So a plugin that comes back leaves no gap, and an object that left while
+it was down goes. A subject with no object is named too: that is how the engine
+knows that the plugin has spoken. A scrape shows all that one message changes in
+the subjects, or nothing of it.
+
+A plugin cannot say that it died, so the process manager does:
+
+| What happened | What the scrape shows |
+|---------------|-----------------------|
+| The process ended, is being started again, or Ze recorded that the plugin stopped (`RecordCrash`, `restart`, `RecordStop`) | `unreadable` for each object that is on. `not-configured`, `disabled` and the numbers stay |
+| The plugin left the configuration (`Unconfigure`) | Nothing: its objects are gone |
+| A reload started a plugin that was down, and was refused (`RestoreStopped`) | The objects, states and numbers from before the reload |
+
+For a plugin inside the daemon these steps reach every object of its
+registration, and for one in its own process the objects that it sent. A process
+that is no longer the one of its plugin gets an error for its publish.
+
+<!-- source: internal/core/metrics/subject_sent.go -- SubjectSender, SubjectBatch -->
+<!-- source: internal/core/metrics/subject_sent_declare.go -- DeclareStates, DeclareNumber, evict -->
+<!-- source: internal/component/plugin/server/dispatch_metrics_subjects.go -- publishSubjects, refuseMetricsOf -->
+<!-- source: internal/component/plugin/process/metric_objects.go -- metricObjects -->
+<!-- test: internal/component/plugin/server/dispatch_metrics_subjects_test.go TestCompleteRemovesWhatWasNotSent, TestOldPublishKeepsItsMeaning -->
+<!-- test: internal/component/plugin/process/metric_objects_test.go TestPluginDeathMarksItsSubjects, TestHeldDownPluginGetsItsObjectsBack -->
 
 #### Plugin problems
 

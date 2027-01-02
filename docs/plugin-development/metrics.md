@@ -779,7 +779,8 @@ updates. A request the daemon did not take (an error, or no registry yet)
 keeps its changes and the unsent tail for the next flush; requests already
 acknowledged are not replayed. An increment made during startup is not lost.
 Per plugin the daemon holds at most `rpc.MetricsDeclaredMax` names and
-`rpc.MetricsSeriesMax` labeled series. A series past the limit, a label value
+`rpc.MetricsSeriesMax` labeled series, with `rpc.MetricsOctetsMax` octets in all
+their label values. A series past a limit, a label value
 longer than `rpc.MetricLabelValueMax` octets, a name without the `ze_` prefix,
 a name the daemon holds with another shape, a declaration too wide to fit an
 RPC frame even alone, and a value that is not finite are not forwarded, each
@@ -796,6 +797,35 @@ request writer. The label-value boundary is inclusive: 256 octets are accepted.
 A restarted plugin declares its metrics again and carries on from the daemon's
 values. A Go plugin outside this repository gets the same registry from
 `Plugin.MetricsRegistry`.
+
+**Subjects.** The code of a subject is the same in both places. The publisher
+sends the subjects whose owner is the plugin that runs in the process, in the
+flush that carries the other metrics, so no owner calls it. Each flush reads
+the subjects and sends what the daemon does not have: a new object whole, then
+what changed, and a raw total as the increase. What the daemon did not take goes
+with the next flush. After the first `Reconcile` of a subject, the flush says
+once that it is complete, also when it has no object. The daemon then removes
+what an earlier process had sent and this one did not.
+
+When the process ends, the daemon shows `unreadable` for each object that is on,
+until a new process sets its states. The numbers stay and go on. The message and
+each case are in `docs/architecture/api/process-protocol.md`, "Plugin metrics".
+
+A Go plugin outside this repository declares a subject with
+`Plugin.DeclareSubject` before `Run`, and gets the same `Subject`. Its owner is
+the plugin itself:
+
+```go
+reach, err := plugin.DeclareSubject(sdk.SubjectDeclaration{
+	Target: "probe", About: "reach", Labels: []string{"probe"},
+	States:  []string{"up", "down", "unreadable"},
+	Numbers: []sdk.NumberDeclaration{{Type: "runs_total", Kind: sdk.NumberCounter}},
+})
+```
+
+The daemon refuses a subject that Ze or another plugin has, with one WARN line.
+A set of states counts as one series in the limits, and a name counts again for
+each `about`.
 
 Label values MUST be valid UTF-8: the publisher refuses malformed bytes before
 JSON can replace them and change a series' identity. A valid empty-string
@@ -817,6 +847,9 @@ boundary, not parity with native Prometheus's support for infinite aggregates:
 <!-- source: internal/component/plugin/cli/cli.go -- withForkedMetrics -->
 <!-- source: pkg/plugin/sdk/metrics.go -- MetricsPublisher, SetMetricsInterval, FlushMetrics, flushMetricsAtBye -->
 <!-- source: internal/component/plugin/server/dispatch_metrics.go -- pluginMetricSet -->
+<!-- source: pkg/plugin/sdk/metrics_subjects.go -- PublishSubjects, collectSubjects -->
+<!-- source: pkg/plugin/sdk/metrics_subject_types.go -- DeclareSubject -->
+<!-- source: internal/component/plugin/process/metric_objects.go -- metricObjects -->
 
 ## System RIB routing-view metrics
 

@@ -86,7 +86,10 @@ func (set *subjectSet) Describe(chan<- *prometheus.Desc) {}
 // in one step, and no lock is held while the client takes the lines.
 func (set *subjectSet) Collect(ch chan<- prometheus.Metric) {
 	for _, subject := range set.list() {
+		// No message of another process is shown half applied.
+		set.sentMu.RLock()
 		lines := subject.scrape()
+		set.sentMu.RUnlock()
 		for i := range lines {
 			ch <- &lines[i]
 		}
@@ -121,7 +124,7 @@ func (s *Subject) scrape() []scrapedLine {
 			})
 		}
 	}
-	return lines
+	return s.scrapeSent(lines)
 }
 
 // objectLabels returns what every line of an object has: the about, and each

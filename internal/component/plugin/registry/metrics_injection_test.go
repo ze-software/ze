@@ -1,6 +1,7 @@
 package registry
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/ze-software/ze/internal/core/metrics"
@@ -146,4 +147,31 @@ func TestResetClearsMetricsInjectionState(t *testing.T) {
 	if calls != 1 {
 		t.Errorf("hook ran %d times after Reset, want 1", calls)
 	}
+}
+
+// VALIDATES: the registry that the daemon makes shows the subjects of the process, and a
+// registry that cannot show them is taken as before.
+// PREVENTS: every interface metric missing from the scrape while its owner writes it, which
+// no error and no log line says.
+//
+// MUTATION: drop the call of RegisterSubjects from SetMetricsRegistry.
+func TestSetMetricsRegistryShowsTheSubjects(t *testing.T) {
+	Reset()
+	t.Cleanup(Reset)
+	subject := metrics.MustDeclareSubject(metrics.SubjectDeclaration{
+		Target: "daemon", About: "registry-test", States: []string{"present", "unreadable"}, Owner: "registry-test",
+	})
+	subject.Reconcile([]metrics.ObjectUse{{Use: metrics.UseOn}})
+
+	reg := metrics.NewPrometheusRegistry()
+	SetMetricsRegistry(reg)
+
+	names, err := reg.Names()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(names, "ze_daemon_state") {
+		t.Errorf("the registry shows %v, want ze_daemon_state among them", names)
+	}
+	SetMetricsRegistry(&fakeMetricsRegistry{}) // It has no RegisterSubjects.
 }

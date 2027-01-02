@@ -97,16 +97,22 @@ func waitForkedMetric(ctx context.Context, p *sdk.Plugin, value int) error {
 // forkedMetricSeries answers the exposition lines the daemon holds for the
 // forked counter.
 func forkedMetricSeries(ctx context.Context, p *sdk.Plugin) ([]string, error) {
-	status, data, err := dispatchMap11(ctx, p, "show metrics | limit name "+forkedMetricName)
+	return exposedSeries(ctx, p, forkedMetricName)
+}
+
+// exposedSeries answers the exposition lines that the daemon holds for one
+// metric, none when it has no such metric.
+func exposedSeries(ctx context.Context, p *sdk.Plugin, name string) ([]string, error) {
+	status, data, err := dispatchMap11(ctx, p, "show metrics | limit name "+name)
 	if err != nil {
 		return nil, err
 	}
 	if status != statusDone {
-		return nil, fmt.Errorf("show metrics | limit name %s: status=%s", forkedMetricName, status)
+		return nil, fmt.Errorf("show metrics | limit name %s: status=%s", name, status)
 	}
 	raw, ok := data["series"].([]any)
 	if !ok {
-		return nil, fmt.Errorf("show metrics | limit name %s: series is %T, want a list", forkedMetricName, data["series"])
+		return nil, fmt.Errorf("show metrics | limit name %s: series is %T, want a list", name, data["series"])
 	}
 	series := make([]string, 0, len(raw))
 	// Each item is one exposition line, {"line": "<name>{labels} <value>"}
@@ -114,11 +120,11 @@ func forkedMetricSeries(ctx context.Context, p *sdk.Plugin) ([]string, error) {
 	for _, item := range raw {
 		entry, isObject := item.(map[string]any)
 		if !isObject {
-			return nil, fmt.Errorf("show metrics | limit name %s: series item is %T, want an object", forkedMetricName, item)
+			return nil, fmt.Errorf("show metrics | limit name %s: series item is %T, want an object", name, item)
 		}
 		line, isText := entry["line"].(string)
 		if !isText {
-			return nil, fmt.Errorf("show metrics | limit name %s: series item %v has no line", forkedMetricName, entry)
+			return nil, fmt.Errorf("show metrics | limit name %s: series item %v has no line", name, entry)
 		}
 		series = append(series, line)
 	}

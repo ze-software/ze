@@ -883,6 +883,12 @@ func SetMetricsRegistry(reg metrics.Registry) {
 	}
 	mu.Unlock()
 
+	// The subjects of this process belong to no single plugin: each owner
+	// declares its own when the program starts. They come first, so that a
+	// metric that takes one of their names meets it here.
+	if subjects, can := reg.(interface{ RegisterSubjects() }); can {
+		subjects.RegisterSubjects()
+	}
 	if server != nil {
 		server.SetMetricsRegistry(reg)
 	}

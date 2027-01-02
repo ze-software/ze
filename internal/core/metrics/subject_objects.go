@@ -142,6 +142,8 @@ func (s *Subject) obtain(name ObjectName) *object {
 	// A cell that was never read has the start 0, so its first reading adds
 	// nothing.
 	o.start.Store(1)
+	s.lives++
+	o.life = s.lives
 	s.objects[name] = o
 	return o
 }
@@ -176,6 +178,8 @@ func (s *Subject) startNumbers(o *object) {
 	if o.cells != nil {
 		return
 	}
+	s.lives++
+	o.numbersLife = s.lives
 	o.cells = make([]cell, len(s.cellForms))
 	o.cellLabels = lineLabels(s.objectLabels(o.name), s.cellDetails)
 }

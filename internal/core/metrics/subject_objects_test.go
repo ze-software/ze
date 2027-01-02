@@ -94,6 +94,7 @@ func TestExtendTakesNothingAway(t *testing.T) {
 	assert.Equal(t, "3", lines[eventsStarted("wan0")])
 	assert.Equal(t, "missing", stateOf(t, lines, featureAbout, "lan0"))
 	assert.Equal(t, "4", lines[eventsStarted("lan0")])
+	assert.Equal(t, "0", lines[bytesIn("lan0")], "a number that was never read is there")
 	assert.Equal(t, "unreadable", stateOf(t, lines, featureAbout, "lan1"))
 
 	// The commit was refused: what it had added goes, and the rest never left.

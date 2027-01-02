@@ -1,4 +1,5 @@
 // Design: docs/architecture/api/process-protocol.md -- metrics a plugin publishes
+// Detail: dispatch_metrics_subjects.go -- the items that belong to a subject
 // Related: dispatch_registry.go -- the engineOps entry for metrics-publish
 // Related: ../../../../pkg/plugin/sdk/metrics.go -- the plugin side that accumulates and publishes
 
@@ -24,9 +25,10 @@ const metricsPublishEncodedMax = 16 << 20
 // Refusal items, as rpc.MetricRefusal.Item names them.
 // enumeration: exempt (the metrics RPC permits these refusal item kinds; they do not enumerate CLI verbs)
 const (
-	metricItemDeclare = "declare"
-	metricItemDelete  = "delete"
-	metricItemUpdate  = "update"
+	metricItemDeclare  = "declare"
+	metricItemDelete   = "delete"
+	metricItemUpdate   = "update"
+	metricItemComplete = "complete"
 )
 
 // pluginMetricSet holds the metrics plugins publish over the protocol, each
@@ -40,14 +42,21 @@ const (
 // different shape is refused, because Prometheus panics on one. The metrics
 // outlive the process that declared them, as an in-process plugin's do.
 //
-// Bounded per plugin: rpc.MetricsDeclaredMax names and rpc.MetricsSeriesMax
-// labeled series. Safe for concurrent use; the zero value is ready.
+// What belongs to a subject (an item with an about) goes into the shared code of
+// internal/core/metrics, which keeps the subjects of the daemon too.
+//
+// Bounded per plugin: rpc.MetricsDeclaredMax names, rpc.MetricsSeriesMax
+// labeled series and rpc.MetricsOctetsMax octets in their label values, the
+// subjects included. Safe for concurrent use; the zero value is ready.
 type pluginMetricSet struct {
 	mu     sync.Mutex
 	reg    metrics.Registry
 	byName map[string]*forwardedMetric
 	names  map[string]map[string]bool // plugin -> names it declared
 	series map[string]map[string]bool // plugin -> labeled series it holds
+	octets map[string]int             // plugin -> octets in the label values of series
+
+	senders map[string]processSender // plugin -> the process that may send subjects
 }
 
 // forwardedMetric is one published metric and its handle in the current
@@ -100,7 +109,21 @@ func (s *Server) opMetricsPublish(_ context.Context, proc *process.Process, para
 	if proc == nil {
 		return nil, errors.New("metrics publish has no plugin owner")
 	}
-	out, apply := s.pluginMetrics.publish(proc.Name(), &in)
+	var sender *metrics.SubjectSender
+	if carriesSubjects(&in) {
+		if s.holdsSubjectsOf(proc) {
+			sender = s.pluginMetrics.senderOf(proc)
+		}
+	}
+	// After the sender exists: whoever takes the process out of its place now
+	// ends that sender too (metrics.MarkSentObjectsUnreadable).
+	if err := s.refuseMetricsOf(proc); err != nil {
+		return nil, err
+	}
+	out, apply, err := s.pluginMetrics.publish(proc.Name(), sender, &in)
+	if err != nil {
+		return nil, err
+	}
 	// Applied outside the lock: a histogram update replays its observations.
 	for _, fn := range apply {
 		fn()
@@ -109,31 +132,47 @@ func (s *Server) opMetricsPublish(_ context.Context, proc *process.Process, para
 }
 
 // publish judges every item of in for owner and returns the answer and the
-// updates to apply, in order: declarations, then deletions, then updates.
-func (set *pluginMetricSet) publish(owner string, in *rpc.MetricsPublishInput) (rpc.MetricsPublishOutput, []func()) {
+// updates to apply, in order: declarations, then deletions, then updates. What
+// belongs to a subject is applied here. An error says that nothing was.
+func (set *pluginMetricSet) publish(
+	owner string, sender *metrics.SubjectSender, in *rpc.MetricsPublishInput,
+) (rpc.MetricsPublishOutput, []func(), error) {
 	set.mu.Lock()
 	defer set.mu.Unlock()
 
 	var out rpc.MetricsPublishOutput
 	if set.reg == nil {
 		out.Unavailable = true
-		return out, nil
+		return out, nil, nil
 	}
 	if set.byName == nil {
 		set.byName = make(map[string]*forwardedMetric)
 		set.names = make(map[string]map[string]bool)
 		set.series = make(map[string]map[string]bool)
+		set.octets = make(map[string]int)
+	}
+	// First, because it can refuse the whole message.
+	if err := set.publishSubjects(owner, sender, in, func(refusal rpc.MetricRefusal) {
+		out.Refused = append(out.Refused, refusal)
+	}); err != nil {
+		return rpc.MetricsPublishOutput{}, nil, err
 	}
 	refuse := func(item, name string, values []string, reason string) {
 		out.Refused = append(out.Refused, rpc.MetricRefusal{Item: item, Name: name, Values: values, Reason: reason})
 	}
 	for i := range in.Declare {
+		if in.Declare[i].About != "" {
+			continue
+		}
 		if reason := set.declare(owner, &in.Declare[i]); reason != "" {
 			refuse(metricItemDeclare, in.Declare[i].Name, nil, reason)
 		}
 	}
 	var apply []func()
 	for _, d := range in.Delete {
+		if d.About != "" {
+			continue
+		}
 		fn, reason := set.deletion(owner, d)
 		if reason != "" {
 			refuse(metricItemDelete, d.Name, d.Values, reason)
@@ -142,6 +181,9 @@ func (set *pluginMetricSet) publish(owner string, in *rpc.MetricsPublishInput) (
 		apply = append(apply, fn)
 	}
 	for i := range in.Update {
+		if in.Update[i].About != "" {
+			continue
+		}
 		fn, reason := set.update(owner, &in.Update[i])
 		if reason != "" {
 			refuse(metricItemUpdate, in.Update[i].Name, in.Update[i].Values, reason)
@@ -149,7 +191,7 @@ func (set *pluginMetricSet) publish(owner string, in *rpc.MetricsPublishInput) (
 		}
 		apply = append(apply, fn)
 	}
-	return out, apply
+	return out, apply, nil
 }
 
 // declare MUST be called with set.mu held. It answers the refusal reason, or
@@ -160,7 +202,7 @@ func (set *pluginMetricSet) declare(owner string, d *rpc.MetricDeclaration) stri
 		owned = make(map[string]bool)
 		set.names[owner] = owned
 	}
-	if !owned[d.Name] && len(owned) >= rpc.MetricsDeclaredMax {
+	if !owned[d.Name] && len(owned)+set.subjectUse(owner).Names >= rpc.MetricsDeclaredMax {
 		return "plugin " + owner + " already declares " + fmt.Sprint(rpc.MetricsDeclaredMax) + " metrics, the limit"
 	}
 	m := set.byName[d.Name]
@@ -206,6 +248,8 @@ func (set *pluginMetricSet) create(m *forwardedMetric) string {
 		m.gaugeVec = set.reg.GaugeVec(d.Name, d.Help, d.Labels)
 	case rpc.MetricHistogramVec:
 		m.histogramVec = set.reg.HistogramVec(d.Name, d.Help, d.Buckets, d.Labels)
+	case rpc.MetricStateVec:
+		return "the states belong to a subject, and are no metric of their own"
 	default: // open set: the kind arrived over the wire
 		return "unknown kind " + string(d.Kind)
 	}
@@ -232,6 +276,14 @@ func seriesKey(name string, values []string) string {
 	return name + "\xff" + strings.Join(values, "\xff")
 }
 
+func valueOctets(values []string) int {
+	octets := 0
+	for _, value := range values {
+		octets += len(value)
+	}
+	return octets
+}
+
 // deletion MUST be called with set.mu held.
 func (set *pluginMetricSet) deletion(owner string, d rpc.MetricSeries) (func(), string) {
 	m, reason := set.owned(owner, d.Name, d.Values)
@@ -241,7 +293,10 @@ func (set *pluginMetricSet) deletion(owner string, d rpc.MetricSeries) (func(), 
 	if !m.decl.Kind.IsVector() {
 		return nil, "a " + string(m.decl.Kind) + " has no series to delete"
 	}
-	delete(set.series[owner], seriesKey(d.Name, d.Values))
+	if key := seriesKey(d.Name, d.Values); set.series[owner][key] {
+		delete(set.series[owner], key)
+		set.octets[owner] -= valueOctets(d.Values)
+	}
 	values := d.Values
 	switch m.decl.Kind {
 	case rpc.MetricCounterVec:
@@ -250,7 +305,7 @@ func (set *pluginMetricSet) deletion(owner string, d rpc.MetricSeries) (func(), 
 		return func() { m.gaugeVec.Delete(values...) }, ""
 	case rpc.MetricHistogramVec:
 		return func() { m.histogramVec.Delete(values...) }, ""
-	case rpc.MetricCounter, rpc.MetricGauge, rpc.MetricHistogram:
+	case rpc.MetricCounter, rpc.MetricGauge, rpc.MetricHistogram, rpc.MetricStateVec:
 	}
 	return nil, "a " + string(m.decl.Kind) + " has no series to delete"
 }
@@ -267,11 +322,18 @@ func (set *pluginMetricSet) update(owner string, u *rpc.MetricUpdate) (func(), s
 			held = make(map[string]bool)
 			set.series[owner] = held
 		}
-		key := seriesKey(u.Name, u.Values)
-		if !held[key] && len(held) >= rpc.MetricsSeriesMax {
-			return nil, "plugin " + owner + " already holds " + fmt.Sprint(rpc.MetricsSeriesMax) + " labeled series, the limit"
+		if key := seriesKey(u.Name, u.Values); !held[key] {
+			use := set.subjectUse(owner)
+			if len(held)+use.Series >= rpc.MetricsSeriesMax {
+				return nil, "plugin " + owner + " already holds " + fmt.Sprint(rpc.MetricsSeriesMax) + " labeled series, the limit"
+			}
+			octets := valueOctets(u.Values)
+			if set.octets[owner]+use.Octets+octets > rpc.MetricsOctetsMax {
+				return nil, "the label values of plugin " + owner + " would be longer than " + fmt.Sprint(rpc.MetricsOctetsMax) + " octets, the limit"
+			}
+			held[key] = true
+			set.octets[owner] += octets
 		}
-		held[key] = true
 	}
 	if m.decl.Kind.IsHistogram() {
 		if len(u.Counts) != len(m.decl.Buckets)+1 {
@@ -297,6 +359,7 @@ func (set *pluginMetricSet) update(owner string, u *rpc.MetricUpdate) (func(), s
 		return func() { replayBuckets(m.histogram, buckets, counts, sums) }, ""
 	case rpc.MetricHistogramVec:
 		return func() { replayBuckets(m.histogramVec.With(values...), buckets, counts, sums) }, ""
+	case rpc.MetricStateVec: // It has an about, so publishSubjects took it.
 	}
 	return nil, "unknown kind " + string(m.decl.Kind)
 }
@@ -338,6 +401,8 @@ func shapeOf(d *rpc.MetricDeclaration) metrics.Shape {
 		shape.Kind = metrics.KindGaugeVec
 	case rpc.MetricHistogramVec:
 		shape.Kind = metrics.KindHistogramVec
+	case rpc.MetricStateVec: // No method of Registry makes one.
+		shape.Kind = metrics.KindUnspecified
 	default: // open set: KindUnspecified equals no created shape
 		shape.Kind = metrics.KindUnspecified
 	}

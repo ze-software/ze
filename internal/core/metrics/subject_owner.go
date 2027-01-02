@@ -1,5 +1,6 @@
 // Design: docs/plugin-development/metrics.md — the objects of an owner that died or was removed
 // Overview: subject.go — the subject and its objects
+// Related: subject_sent_owner.go — the same steps for a plugin in its own process
 
 package metrics
 
@@ -24,7 +25,10 @@ func HoldSubjectObjects(owner string) HeldObjects {
 
 // HeldObjects are the objects of an owner as they were at one moment, and
 // whether each of its subjects was complete. The zero value holds nothing.
-type HeldObjects struct{ subjects []heldSubject }
+type HeldObjects struct {
+	subjects []heldSubject
+	sent     *heldBlock // only from HoldSentObjects
+}
 
 type heldSubject struct {
 	subject  *Subject
@@ -43,6 +47,9 @@ type heldObject struct {
 // objects with their uses, states and numbers, and no other. A handle from
 // before does nothing, and a raw total counts from its next reading.
 func (h HeldObjects) PutBack() {
+	if h.sent != nil {
+		h.sent.putBack()
+	}
 	for i := range h.subjects {
 		held := &h.subjects[i]
 		held.subject.replaceObjects(held.objects, held.complete)
@@ -101,6 +108,7 @@ func (s *Subject) replaceObjects(objects []heldObject, complete bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.changes++
+	s.replaced++
 	s.complete = complete
 	clear(s.objects)
 	for i := range objects {

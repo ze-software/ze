@@ -21,6 +21,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/internal/core/metrics"
 	"github.com/ze-software/ze/internal/core/privilege"
 	"github.com/ze-software/ze/internal/core/report"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -154,8 +155,8 @@ func (pm *ProcessManager) RecordStop(name string, stop PluginStop) error {
 // HeldDown is what the manager holds for a plugin configured and down, as a
 // reload found it before starting it again: the held config, the stop record,
 // the respawn supervision (the respawn-limit disable, the restarts in the
-// window, the restarts over the daemon's life) and the plugin's status and
-// queue-depth gauge series. A refused reload's rollback of that start drops
+// window, the restarts over the daemon's life), the plugin's status and
+// queue-depth gauge series, and the objects of its metrics. A refused reload's rollback of that start drops
 // all of it (Unconfigure), and the start itself replaced the held config with
 // the candidate's (StartMore); RestoreStopped puts it back. Only
 // ProcessManager.HeldDownOf builds one.
@@ -166,6 +167,7 @@ type HeldDown struct {
 	respawnTimes  []time.Time
 	totalRespawns int
 	series        gaugeSeries
+	objects       metrics.HeldObjects
 }
 
 // HeldDownOf answers the state of plugin name when the manager holds it
@@ -195,6 +197,7 @@ func (pm *ProcessManager) HeldDownOf(name string) (HeldDown, bool) {
 		disabled:      pm.disabled[name],
 		respawnTimes:  slices.Clone(pm.respawnTimes[name]),
 		totalRespawns: pm.totalRespawns[name],
+		objects:       pm.metricObjectsLocked(name).hold(),
 	}
 	if pm.pmetrics != nil {
 		pm.statusMu.Lock()
@@ -214,8 +217,10 @@ func (pm *ProcessManager) configIndexLocked(name string) int {
 
 // RestoreStopped holds a plugin configured and down again as held recorded
 // it, before a start that a refused reload rolled back: the held config, the
-// stop record, the respawn-limit disable, the respawn history and budget, and
-// the gauge series that existed. The restored record raises
+// stop record, the respawn-limit disable, the respawn history and budget, the
+// gauge series that existed, and the objects of its metrics with their states
+// and numbers. Those of a registration that another block of the daemon runs
+// stay as that block writes them. The restored record raises
 // doctor-plugin-stopped again, and the held config is what `ze request plugin
 // restart` starts. It is a no-op when a live process holds the slot of that
 // plugin. held MUST be non-nil and MUST come from ProcessManager.HeldDownOf,
@@ -256,6 +261,10 @@ func (pm *ProcessManager) RestoreStopped(held *HeldDown) {
 		pm.statusMu.Unlock()
 	}
 	pm.recordStoppedLocked(name, held.stop)
+	// Last, because the record marks what it finds.
+	if objects := metricObjectsOf(&held.config); !pm.runsElsewhereLocked(objects) {
+		held.objects.PutBack()
+	}
 }
 
 // recordStoppedLocked is RecordStop for a caller that holds pm.mu.
@@ -267,6 +276,8 @@ func (pm *ProcessManager) recordStoppedLocked(name string, stop PluginStop) {
 		stop.Time = time.Now()
 	}
 	pm.stopped[name] = stop
+	// A process that failed while it started can have set its states before that.
+	pm.metricObjectsLocked(name).markUnreadable()
 	msg, fix := pm.raiseStoppedWarningLocked(name, &stop)
 	logger().Warn("configured plugin is not running; start it again with the fix command",
 		"plugin", name, "cause", stop.Cause.String(), "detail", stop.Detail,

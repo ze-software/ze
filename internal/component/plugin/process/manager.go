@@ -798,7 +798,8 @@ func (pm *ProcessManager) Remove(name string) error {
 
 // Unconfigure drops plugin name from the manager's configured set once a
 // reload removal is final or a rolled-back reload start ends, along with its
-// respawn history, disable state, stop record, and status gauge label. It is a
+// respawn history, disable state, stop record, status gauge label, and the
+// objects of its metrics. It is a
 // no-op when a live process is currently registered under name (for example, a
 // replacement started under the same name). It refuses an empty name with
 // ErrEmptyPluginName. Safe for concurrent use.
@@ -810,6 +811,10 @@ func (pm *ProcessManager) Unconfigure(name string) error {
 	defer pm.mu.Unlock()
 	if pm.processes[name] != nil {
 		return nil
+	}
+	// Before its configuration goes, which says whose objects they are.
+	if objects := pm.metricObjectsLocked(name); !pm.configuredElsewhereLocked(objects) {
+		objects.remove()
 	}
 	pm.configs = slices.DeleteFunc(pm.configs, func(cfg plugin.PluginConfig) bool {
 		return cfg.Name == name
@@ -950,7 +955,8 @@ const reportSourcePlugin = "plugin"
 // The warnings the plugin raised itself through report-issue are cleared
 // here: their owner is gone and nothing else can clear them, so they would
 // outlive it as stale faults. doctor-plugin-crashed and doctor-plugin-stopped
-// then report the down.
+// then report the down. The states of its metrics become unreadable for the same
+// reason.
 //
 // A process with no exit recorded within the wait is not said to have ended:
 // the event says its connection closed and its process had not ended, and
@@ -963,6 +969,10 @@ func (pm *ProcessManager) RecordCrash(name string, exit ProcessExit, policy stri
 		return ErrEmptyPluginName
 	}
 	report.ClearSource(name)
+	pm.mu.RLock()
+	objects := pm.metricObjectsLocked(name)
+	pm.mu.RUnlock()
+	objects.markUnreadable()
 	var message textbuf.Buffer
 	detail := map[string]any{"policy": policy}
 	closedByZe := false
@@ -1170,6 +1180,7 @@ func (pm *ProcessManager) restart(name string, reenable bool) (*Process, error) 
 	// fence and wake connect-back without waiting for this caller's process join.
 	newProc := pm.admitSpawnLocked(pm.configs[index])
 	ctx := pm.ctx
+	objects := pm.metricObjectsLocked(name)
 	old := pm.processes[name]
 	if old != nil {
 		// Intentional retirement MUST withdraw the exact outgoing generation
@@ -1198,6 +1209,9 @@ func (pm *ProcessManager) restart(name string, reenable bool) (*Process, error) 
 			pm.mu.Unlock()
 		}
 	}
+	// Nobody records a crash for a healthy plugin that is started again, and the
+	// new process has said nothing yet.
+	objects.markUnreadable()
 	if pm.shutdown.Load() != nil {
 		pm.retireRejectedStart(newProc)
 		return nil, ErrDaemonStopping
