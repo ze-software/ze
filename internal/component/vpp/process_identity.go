@@ -38,14 +38,15 @@ type peerIdentityClassification struct {
 }
 
 var (
-	classifyPeerIdentityFn = classifyPeerIdentity
-	peerInUnitFn           = defaultPeerInSystemdUnit
-	peerOtherReleaseUnitFn = defaultPeerInOtherReleaseUnit
-	peerCgroupFn           = bestEffortPeerCgroup
-	terminateWitnessFn     = terminateWitnessByPidfd
-	startVPPUnitFn         = defaultStartVPPUnit
-	stopVPPUnitFn          = defaultStopVPPUnit
-	connectVPPOnceFn       = connectVPPOnce
+	errManifestDigestMismatch = errors.New("start record bundle manifest digest does not match this Ze build")
+	classifyPeerIdentityFn    = classifyPeerIdentity
+	peerInUnitFn              = defaultPeerInSystemdUnit
+	peerOtherReleaseUnitFn    = defaultPeerInOtherReleaseUnit
+	peerCgroupFn              = bestEffortPeerCgroup
+	terminateWitnessFn        = terminateWitnessByPidfd
+	startVPPUnitFn            = defaultStartVPPUnit
+	stopVPPUnitFn             = defaultStopVPPUnit
+	connectVPPOnceFn          = connectVPPOnce
 )
 
 // bindUnitProcess matches the current connected Unix socket peer against
@@ -76,6 +77,20 @@ func (c *Connector) currentPeerWitness() (*processWitness, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.processForGenerationLocked(c.generation)
+}
+
+func (c *Connector) retainCurrentPeer() (*ProcessLease, *processWitness, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	peer, err := c.processForGenerationLocked(c.generation)
+	if err != nil {
+		return nil, nil, err
+	}
+	lease, err := peer.retain()
+	if err != nil {
+		return nil, nil, err
+	}
+	return lease, peer, nil
 }
 
 func classifyPeerIdentity(peer *processWitness, startRecordPath, expectedManifestSHA256, expectedUnit string) (peerIdentityClassification, error) {
@@ -120,7 +135,7 @@ func classifyPeerIdentity(peer *processWitness, startRecordPath, expectedManifes
 			record:  rec,
 			pid:     peerPID,
 			cgroup:  peerCG,
-		}, errors.New("start record bundle manifest digest does not match this Ze build")
+		}, errManifestDigestMismatch
 	}
 	if rec.ManifestSHA256 != expectedManifestSHA256 {
 		if expectedUnit == "" {
@@ -147,7 +162,7 @@ func classifyPeerIdentity(peer *processWitness, startRecordPath, expectedManifes
 			record:  rec,
 			pid:     peerPID,
 			cgroup:  peerCG,
-		}, errors.New("start record bundle manifest digest does not match this Ze build")
+		}, errManifestDigestMismatch
 	}
 	if expectedUnit == "" {
 		return peerIdentityClassification{

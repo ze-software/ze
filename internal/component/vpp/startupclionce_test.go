@@ -14,6 +14,9 @@ import (
 	"testing"
 
 	"go.fd.io/govpp/api"
+
+	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/internal/core/report"
 )
 
 // newStartupCLIRig is a checked VPP that runs, and a startup command file for it.
@@ -179,5 +182,84 @@ func TestFailedStartupCLIIsNotStored(t *testing.T) {
 	}
 	if check.StartupCLI != "" {
 		t.Errorf("start-check says that the file %s completed", check.StartupCLI)
+	}
+}
+
+// VALIDATES: 6f: warnStartupCLI raises a report warning under startupCLISubject
+// (visible to show warnings and ze doctor), and clears when a fresh VPP finishes
+// running the file or when StartupCLIFile is unconfigured.
+// PREVENTS: startup CLI mismatch/incomplete warnings invisible to show warnings and ze doctor.
+func TestStartupCLIWarningReachesReportAndClears(t *testing.T) {
+	t.Cleanup(func() {
+		report.ClearWarning(processReportSource, codeDoctorVPPProcess, startupCLISubject)
+	})
+	report.ClearWarning(processReportSource, codeDoctorVPPProcess, startupCLISubject)
+
+	rig, path := newStartupCLIRig(t)
+	if err := rig.manager.runManagedStartupSteps(t.Context(), rig.owned); err != nil {
+		t.Fatal(err)
+	}
+
+	// Changing the file after the running VPP ran it raises the warning in report & doctor.
+	writeStartupCLI(t, path, "create loopback interface\nshow version\n")
+	if err := rig.manager.runManagedStartupSteps(t.Context(), rig.owned); err != nil {
+		t.Fatal(err)
+	}
+	var matched []report.Issue
+	for _, w := range report.Warnings() {
+		if w.Code == codeDoctorVPPProcess && w.Subject == startupCLISubject {
+			matched = append(matched, w)
+		}
+	}
+	if len(matched) != 1 {
+		t.Fatalf("startup-cli warnings = %+v, want 1", matched)
+	}
+	if !strings.Contains(matched[0].Message, "changed after the running VPP ran it") {
+		t.Errorf("warning message = %q", matched[0].Message)
+	}
+	foundDoctor := false
+	for _, f := range checkProcessPeer(diagnostic.DoctorCheckContext{}) {
+		if f.Code == codeDoctorVPPProcess && strings.Contains(f.Message, "changed after the running VPP ran it") {
+			foundDoctor = true
+			break
+		}
+	}
+	if !foundDoctor {
+		t.Error("startup-cli warning missing from ze doctor findings")
+	}
+
+	// A fresh VPP process running the file clears the warning.
+	rig.owned.physical.inode++
+	if err := rig.files.writeCheck(startCheck{PidfdInode: rig.owned.physical.inode, Verdict: startVerdictUsable}); err != nil {
+		t.Fatal(err)
+	}
+	if err := rig.manager.runManagedStartupSteps(t.Context(), rig.owned); err != nil {
+		t.Fatal(err)
+	}
+	if _, present, _ := report.SourceWarnings(processReportSource, codeDoctorVPPProcess, startupCLISubject); present {
+		t.Error("startup-cli warning remained after fresh VPP completed the file")
+	}
+
+	// Incomplete startup CLI in an adopted VPP raises the warning, and clearing
+	// StartupCLIFile clears the warning on the next runManagedStartupSteps.
+	if err := rig.files.writeCheck(startCheck{
+		PidfdInode:        rig.owned.physical.inode,
+		Verdict:           startVerdictUsable,
+		StartupCLIStarted: true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := rig.manager.runManagedStartupSteps(t.Context(), rig.owned); err != nil {
+		t.Fatal(err)
+	}
+	if _, present, _ := report.SourceWarnings(processReportSource, codeDoctorVPPProcess, startupCLISubject); !present {
+		t.Fatal("incomplete startup-cli warning missing from report")
+	}
+	rig.manager.settings.StartupCLIFile = ""
+	if err := rig.manager.runManagedStartupSteps(t.Context(), rig.owned); err != nil {
+		t.Fatal(err)
+	}
+	if _, present, _ := report.SourceWarnings(processReportSource, codeDoctorVPPProcess, startupCLISubject); present {
+		t.Error("startup-cli warning remained after StartupCLIFile was cleared")
 	}
 }

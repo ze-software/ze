@@ -13,6 +13,7 @@ import (
 	"strconv"
 
 	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/report"
 )
 
 // ExecuteStartupCLI executes the original command file once on the supplied
@@ -123,6 +124,7 @@ func (m *VPPManager) runManagedStartupSteps(ctx context.Context, owned managedCo
 	m.publishLCP()
 	lcp := m.settings.LCP.Enabled && !m.lcpOff
 	if m.settings.StartupCLIFile == "" {
+		report.ClearWarning(processReportSource, codeDoctorVPPProcess, startupCLISubject)
 		if !lcp {
 			return nil
 		}
@@ -154,10 +156,17 @@ func (m *VPPManager) runManagedStartupSteps(ctx context.Context, owned managedCo
 func (m *VPPManager) activateManagedRuntime(ctx context.Context, owned managedConnection,
 	connect func(string) (runtimeStatsClient, error)) (*runtimeStats, error) {
 	if m.startFiles == nil && m.settings.StartupCLIFile == "" && !m.settings.LCP.Enabled {
+		clearStartRefusalReports()
+		report.ClearWarning(processReportSource, codeDoctorVPPProcess, startupCLISubject)
+		m.loggedRefusal = ""
 		return m.activateRuntimeStats(ctx, connect)
 	}
 	if err := m.runManagedStartupSteps(ctx, owned); err != nil {
 		return nil, err
+	}
+	if m.startFiles == nil {
+		clearStartRefusalReports()
+		m.loggedRefusal = ""
 	}
 	return m.activateRuntimeStatsGeneration(ctx, owned.generation, connect)
 }

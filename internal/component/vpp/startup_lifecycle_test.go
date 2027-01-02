@@ -355,3 +355,71 @@ func TestVPPReplaceRetryStartDistinguishesFatalExitFromRetryLoop(t *testing.T) {
 		<-exited
 	})
 }
+
+// VALIDATES: 6b: vppLifecycle.Stop() calls endLeftVPP when shutdown arrives
+// mid-commit while settings.Enabled is still false (or rolling back) and
+// startedFor.Enabled is true, while keeping disabled lifecycles silent.
+// PREVENTS: leaving an orphan VPP or systemd unit running when ze stops mid-commit.
+func TestStopDuringMidCommitEnableOrRollbackCallsEndLeftVPP(t *testing.T) {
+	t.Run("mid-commit enable while settings.Enabled is false", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+
+		runStarted := make(chan struct{})
+		lc := newVPPLifecycle(ctx, func(runCtx context.Context, _ *VPPSettings, _ *startupRequirements, _ bool, _ chan<- startupSignal) error {
+			close(runStarted)
+			<-runCtx.Done()
+			return runCtx.Err()
+		})
+		var endCalls atomic.Int32
+		lc.endLeftVPP = func(context.Context) error {
+			endCalls.Add(1)
+			return nil
+		}
+		if err := lc.Install(&VPPSettings{Enabled: false}); err != nil {
+			t.Fatal(err)
+		}
+		if err := lc.Start(); err != nil {
+			t.Fatal(err)
+		}
+
+		installDone := startupLifecycleCall(func() error {
+			return lc.Install(&VPPSettings{Enabled: true, APISocket: "/run/mid-commit/api.sock"})
+		})
+		<-runStarted
+		cancel()
+		if err := <-installDone; !errors.Is(err, context.Canceled) {
+			t.Fatalf("Install during cancel: %v, want context.Canceled", err)
+		}
+
+		if err := lc.Stop(); err != nil {
+			t.Fatalf("Stop: %v", err)
+		}
+		if got := endCalls.Load(); got != 1 {
+			t.Fatalf("endLeftVPP calls = %d, want 1", got)
+		}
+	})
+
+	t.Run("disabled VPP does not call endLeftVPP", func(t *testing.T) {
+		lc := newVPPLifecycle(t.Context(), func(context.Context, *VPPSettings, *startupRequirements, bool, chan<- startupSignal) error {
+			return nil
+		})
+		var endCalls atomic.Int32
+		lc.endLeftVPP = func(context.Context) error {
+			endCalls.Add(1)
+			return nil
+		}
+		if err := lc.Install(&VPPSettings{Enabled: false}); err != nil {
+			t.Fatal(err)
+		}
+		if err := lc.Start(); err != nil {
+			t.Fatal(err)
+		}
+		if err := lc.Stop(); err != nil {
+			t.Fatalf("Stop: %v", err)
+		}
+		if got := endCalls.Load(); got != 0 {
+			t.Fatalf("endLeftVPP calls = %d, want 0", got)
+		}
+	})
+}

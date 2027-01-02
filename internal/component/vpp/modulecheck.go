@@ -203,6 +203,7 @@ func forgetVPPStart(files vppStartFiles) {
 	}
 	report.ClearWarning(processReportSource, doctorVPPNotCheckedCode, componentVPP)
 	report.ClearWarning(processReportSource, doctorVPPModuleMissingCode, adoptedVPPSubject)
+	report.ClearWarning(processReportSource, codeDoctorVPPProcess, startupCLISubject)
 	clearStartRefusalReports()
 }
 

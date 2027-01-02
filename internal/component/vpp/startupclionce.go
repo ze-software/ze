@@ -9,7 +9,11 @@ import (
 	"encoding/hex"
 	"errors"
 	"io"
+
+	"github.com/ze-software/ze/internal/core/report"
 )
+
+const startupCLISubject = "startup-cli"
 
 // runStartupCLIOnce runs the startup command file in a VPP that did not run one yet, and
 // stores that it started and that it completed. Its commands are for the start of VPP, and
@@ -19,7 +23,11 @@ import (
 func (m *VPPManager) runStartupCLIOnce(ctx context.Context, owned managedConnection) error {
 	path := m.settings.StartupCLIFile
 	if m.startFiles == nil {
-		return ExecuteStartupCLI(ctx, m.connector, owned.generation, path)
+		if err := ExecuteStartupCLI(ctx, m.connector, owned.generation, path); err != nil {
+			return err
+		}
+		report.ClearWarning(processReportSource, codeDoctorVPPProcess, startupCLISubject)
+		return nil
 	}
 	digest, err := startupCLIDigest(path)
 	if err != nil {
@@ -31,6 +39,7 @@ func (m *VPPManager) runStartupCLIOnce(ctx context.Context, owned managedConnect
 	if !owned.spawned {
 		switch {
 		case err == nil && check.StartupCLI == digest:
+			report.ClearWarning(processReportSource, codeDoctorVPPProcess, startupCLISubject)
 			return nil
 		case check.StartupCLI != "":
 			m.warnStartupCLI(path + " changed after the running VPP ran it, so the change is not in VPP")
@@ -62,6 +71,7 @@ func (m *VPPManager) runStartupCLIOnce(ctx context.Context, owned managedConnect
 	if err := ExecuteStartupCLI(ctx, m.connector, owned.generation, path); err != nil {
 		return err
 	}
+	report.ClearWarning(processReportSource, codeDoctorVPPProcess, startupCLISubject)
 	check.StartupCLI = digest
 	if err := m.startFiles.writeCheck(check); err != nil {
 		logger().Warn("vpp: Ze cannot store that VPP ran its startup command file to its end, so the next ze says that it did not",
@@ -71,9 +81,12 @@ func (m *VPPManager) runStartupCLIOnce(ctx context.Context, owned managedConnect
 }
 
 func (m *VPPManager) warnStartupCLI(problem string) {
+	fix := vppRestartCommand(m.unitName)
+	report.RaiseWarningFix(processReportSource, codeDoctorVPPProcess, startupCLISubject,
+		report.FitMessage(problem), fix, map[string]any{"file": m.settings.StartupCLIFile})
 	logger().Warn("vpp: "+problem, "code", codeDoctorVPPProcess,
 		"why", "VPP runs this file once, when it starts. A restart of VPP runs it, and stops its traffic until VPP is back",
-		"fix", vppRestartCommand(m.unitName))
+		"fix", fix)
 }
 
 func startupCLIDigest(path string) (digest string, failure error) {

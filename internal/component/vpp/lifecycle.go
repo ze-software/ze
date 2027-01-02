@@ -28,6 +28,7 @@ import (
 const (
 	vppProcessExitedMsg   = "vpp: process exited unexpectedly"
 	vppAPILossDeclaredMsg = "vpp: API loss declared"
+	startFailedRetryLog   = "vpp: start failed, retrying"
 
 	// ownProgramPath is the program of this process, also after an update deleted
 	// its file.
@@ -599,10 +600,29 @@ func (m *VPPManager) refusalBehind(err error, before os.FileInfo) error {
 // which raises a refusal itself. Every later one is raised here, and logged when it
 // differs from the last.
 func (m *VPPManager) reportStartFailure(err error) {
+	if err == nil {
+		return
+	}
 	refusal, refused := errors.AsType[*bundleRefusalError](err)
 	first := m.startup != nil
 	m.notifyStartupRetry(err)
 	if !refused {
+		msg := "VPP failed to start: " + singleLineError(err)
+		fix := vppRestartCommand(m.unitName)
+		if opErr, isOper := errors.AsType[*opererr.Error](err); isOper {
+			msg = opErr.Problem() + ": " + opErr.Why()
+			if opErr.Fix() != "" && len(opErr.Fix()) <= report.FixMax {
+				fix = opErr.Fix()
+			}
+		}
+		key := codeDoctorVPPProcess + "|" + msg + "|" + err.Error()
+		report.RaiseWarningFix(processReportSource, codeDoctorVPPProcess, startCheckSubject,
+			report.FitMessage(msg), fix, map[string]any{reportDetailErrorKey: err.Error()})
+		if key != m.loggedRefusal {
+			logger().Warn(startFailedRetryLog, "code", codeDoctorVPPProcess,
+				"problem", msg, "fix", fix, "error", err)
+			m.loggedRefusal = key
+		}
 		return
 	}
 	key := refusal.Code + refusal.Message
@@ -954,6 +974,10 @@ func (m *VPPManager) activateManagedWithMode(ctx context.Context, owned managedC
 	connect func(string) (runtimeStatsClient, error), readyEvent string) (*runtimeStats, error) {
 	if err := m.runManagedStartupSteps(ctx, owned); err != nil {
 		return nil, err
+	}
+	if m.startFiles == nil {
+		clearStartRefusalReports()
+		m.loggedRefusal = ""
 	}
 	return m.activateRuntimeStatsWithMode(ctx, owned.generation, connect, readyEvent)
 }

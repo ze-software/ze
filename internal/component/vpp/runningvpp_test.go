@@ -17,6 +17,7 @@ import (
 	"go.fd.io/govpp/api"
 	"go.fd.io/govpp/binapi/memclnt"
 
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/report"
 	vppevents "github.com/ze-software/ze/internal/core/vpp/events"
 )
@@ -716,4 +717,60 @@ func TestOutsideUnitFixEndsThatVPP(t *testing.T) {
 			t.Errorf("for %s the fix is\n%s\nwant\n%s", cgroup, fix, want)
 		}
 	}
+}
+
+// VALIDATES: 6d: oldVPP.cannotEnd handles nil and empty errors without panicking,
+// renders *opererr.Error causes as a single line without embedded fix lines, and
+// uses systemctl status <unit> when o.unit is non-empty vs sudo kill -KILL <pid>.
+// PREVENTS: panic on empty reason, multiline opererr in Why, and wrong kill fix for systemd units.
+func TestOldVPPCannotEndFormattingAndFix(t *testing.T) {
+	const wantKillFix = "sudo kill -KILL 4711"
+	t.Run("empty error without unit", func(t *testing.T) {
+		old := oldVPP{record: StartRecord{PID: oldVPPPID}}
+		err := old.cannotEnd(t.Context(), errors.New(""))
+		refusal := refusalOf(t, err)
+		if refusal.Why != "Ze starts no second VPP beside it, and goes on trying" {
+			t.Errorf("Why = %q", refusal.Why)
+		}
+		if refusal.Fix != wantKillFix {
+			t.Errorf("Fix = %q, want %s", refusal.Fix, wantKillFix)
+		}
+	})
+
+	t.Run("nil cause without unit", func(t *testing.T) {
+		old := oldVPP{record: StartRecord{PID: oldVPPPID}}
+		err := old.cannotEnd(t.Context(), nil)
+		refusal := refusalOf(t, err)
+		if refusal.Fix != wantKillFix {
+			t.Errorf("Fix = %q, want %s", refusal.Fix, wantKillFix)
+		}
+	})
+
+	t.Run("opererr cause with systemd unit", func(t *testing.T) {
+		old := oldVPP{
+			record: StartRecord{PID: oldVPPPID},
+			unit:   commitTestOldUnit,
+		}
+		cause := opererr.Wrap(
+			errors.New("polkit denied\nunit still active"),
+			"Ze cannot stop the VPP in "+commitTestOldUnit,
+			vppReadsAtStart,
+			"systemctl status "+commitTestOldUnit,
+		)
+		err := old.cannotEnd(t.Context(), cause)
+		refusal := refusalOf(t, err)
+		if strings.Contains(refusal.Why, "\n") {
+			t.Errorf("Why contains newline: %q", refusal.Why)
+		}
+		if strings.Contains(refusal.Why, "fix:") {
+			t.Errorf("Why embeds opererr fix line: %q", refusal.Why)
+		}
+		wantPrefix := "Ze cannot stop the VPP in " + commitTestOldUnit + ": polkit denied unit still active."
+		if !strings.HasPrefix(refusal.Why, wantPrefix) {
+			t.Errorf("Why = %q, want prefix %q", refusal.Why, wantPrefix)
+		}
+		if refusal.Fix != "systemctl status "+commitTestOldUnit {
+			t.Errorf("Fix = %q, want systemctl status %s", refusal.Fix, commitTestOldUnit)
+		}
+	})
 }

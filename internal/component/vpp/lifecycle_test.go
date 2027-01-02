@@ -19,6 +19,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/report"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	vppevents "github.com/ze-software/ze/internal/core/vpp/events"
 )
@@ -1758,4 +1761,88 @@ func TestPostWithdrawalReconfigureWaitsForPresence(t *testing.T) {
 			t.Fatalf("loss.cause = %q, want %q", loss.cause, vppevents.LossCauseAliveTest)
 		}
 	})
+}
+
+// VALIDATES: 6a: non-*bundleRefusalError boot and retry failures raise a warning on
+// the report bus under doctor-vpp-process / start-check (visible to show warnings
+// and ze doctor), deduplicate identical log lines across retries, and clear on recovery.
+// PREVENTS: silent boot/retry crashes invisible to show warnings and ze doctor.
+func TestNonRefusalBootFailureReportsAndDeduplicates(t *testing.T) {
+	t.Cleanup(clearStartRefusalReports)
+	clearStartRefusalReports()
+
+	before := logger()
+	t.Cleanup(func() { setVPPLogger(before) })
+	var logBuf bytes.Buffer
+	setVPPLogger(slog.New(slog.NewTextHandler(&logBuf, &slog.HandlerOptions{Level: slog.LevelWarn})))
+
+	rig := newCheckRig(t, realAnswers(t))
+	startupCh := make(chan startupSignal, 1)
+	rig.manager.startup = startupCh
+
+	firstErr := errors.New("exec failed: permission denied")
+	rig.manager.reportStartFailure(firstErr)
+
+	// Drain initial startup signal so subsequent calls mimic retry iterations.
+	select {
+	case sig := <-startupCh:
+		if _, ok := sig.(startupRetrying); !ok {
+			t.Fatalf("startup signal = %#v, want startupRetrying", sig)
+		}
+	default:
+		t.Fatal("expected startupRetrying signal on first boot failure")
+	}
+
+	if _, present, _ := report.SourceWarnings(processReportSource, codeDoctorVPPProcess, startCheckSubject); !present {
+		t.Fatal("first non-refusal boot failure missing from report.Warnings()")
+	}
+	foundInDoctor := false
+	for _, f := range checkProcessPeer(diagnostic.DoctorCheckContext{}) {
+		if f.Code == codeDoctorVPPProcess && strings.Contains(f.Message, "permission denied") {
+			foundInDoctor = true
+			break
+		}
+	}
+	if !foundInDoctor {
+		t.Fatal("non-refusal boot failure missing from ze doctor findings")
+	}
+
+	// Same error on retry MUST NOT spam logs.
+	rig.manager.reportStartFailure(firstErr)
+	if got := strings.Count(logBuf.String(), startFailedRetryLog); got != 1 {
+		t.Fatalf("warn log lines for repeated failure = %d, want 1\n%s", got, logBuf.String())
+	}
+
+	// Different *opererr.Error updates warning and logs once more.
+	secondErr := opererr.Wrap(errors.New("socket refused"), "vpp: connect", "Could not connect to VPP API socket.", "ze doctor")
+	rig.manager.reportStartFailure(secondErr)
+	if got := strings.Count(logBuf.String(), startFailedRetryLog); got != 2 {
+		t.Fatalf("warn log lines after new failure = %d, want 2\n%s", got, logBuf.String())
+	}
+	got, present := startFailureReport()
+	if !present || got.Fix != "ze doctor" {
+		t.Fatalf("updated warning = %+v (present=%v), want Fix=ze doctor", got, present)
+	}
+
+	// Recovery clears startCheckSubject.
+	rig.manager.endStartRefusal(rig.files)
+	if _, present, _ := report.SourceWarnings(processReportSource, codeDoctorVPPProcess, startCheckSubject); present {
+		t.Fatal("startCheckSubject warning remained after recovery")
+	}
+
+	// Recovery also clears startCheckSubject when startFiles is nil.
+	rig.manager.startFiles = nil
+	rig.manager.reportStartFailure(firstErr)
+	if _, present, _ := report.SourceWarnings(processReportSource, codeDoctorVPPProcess, startCheckSubject); !present {
+		t.Fatal("warning missing before nil-startFiles recovery")
+	}
+	// stats unavailable returns err after runManagedStartupSteps; startCheckSubject still clears beforehand.
+	if _, err := rig.manager.activateManagedWithMode(t.Context(), rig.owned, func(string) (runtimeStatsClient, error) {
+		return nil, errors.New("stats unavailable")
+	}, vppevents.EventConnected); err == nil {
+		t.Fatal("expected error when stats connection is unavailable")
+	}
+	if _, present, _ := report.SourceWarnings(processReportSource, codeDoctorVPPProcess, startCheckSubject); present {
+		t.Fatal("startCheckSubject warning remained after nil-startFiles recovery")
+	}
 }

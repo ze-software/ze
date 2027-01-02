@@ -200,6 +200,9 @@ func (r *vppLifecycle) Install(settings *VPPSettings) error {
 			return sdk.RunningConfigLost(err,
 				"VPP could not restore its original native resources", "ze doctor")
 		}
+		if r.ctx.Err() != nil {
+			return err
+		}
 		stopCandidate, restoreErr := r.vppStopFor(previous)
 		if restoreErr == nil {
 			restoreErr = r.replace(previous, stopCandidate, retryPrevious)
@@ -401,7 +404,13 @@ func (r *vppLifecycle) Stop() error {
 		return err // The manager could not end its VPP, or that VPP still has the cards.
 	}
 	// A ze that never started VPP, or that runs none, ends none.
-	if r.endLeftVPP != nil && r.started && r.settings.Enabled {
+	// Check both settings and startedFor so shutdown mid-commit or mid-rollback
+	// still cleans up any VPP started for an enabled candidate/previous config.
+	needsStop := r.settings.Enabled
+	if r.startedFor != nil && r.startedFor.Enabled {
+		needsStop = true
+	}
+	if r.endLeftVPP != nil && r.started && needsStop {
 		err = errors.Join(err, r.endLeftVPP(r.ctx))
 	}
 	return err

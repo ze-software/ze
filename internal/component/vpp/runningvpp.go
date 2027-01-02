@@ -17,8 +17,11 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/report"
 	"github.com/ze-software/ze/internal/core/systemdunit"
 )
 
@@ -377,9 +380,8 @@ func (m *VPPManager) replaceOtherRelease(ctx context.Context, old oldVPP) error 
 	if m.unitName != "" && old.unit == "" {
 		cgroup, _ := peerCgroupFn(old.process) //nolint:errcheck // It only completes the message.
 		found := peerIdentityClassification{verdict: peerIdentityNotOurs, record: old.record, pid: old.record.PID, cgroup: cgroup}
-		cause := errors.New("start record bundle manifest digest does not match this Ze build")
-		msg, fix, _ := formatNotOursDiagnostic(found, m.settings.APISocket, m.effectiveStartRecordPath(), m.unitName, cause)
-		return &bundleRefusalError{Code: doctorVPPNotOursCode, Message: msg, Fix: fix, Cause: cause}
+		msg, fix, _ := formatNotOursDiagnostic(found, m.settings.APISocket, m.effectiveStartRecordPath(), m.unitName, errManifestDigestMismatch)
+		return &bundleRefusalError{Code: doctorVPPNotOursCode, Message: msg, Fix: fix, Cause: errManifestDigestMismatch}
 	}
 	logger().Info("vpp: stopping the VPP of another Ze release", "pid", old.record.PID)
 	return m.stopOldVPP(ctx, old)
@@ -418,14 +420,49 @@ func (o oldVPP) cannotEnd(ctx context.Context, cause error) error {
 		return ctx.Err()
 	}
 	pid := strconv.Itoa(o.record.PID)
-	reason := cause.Error()
+	reason := singleLineReason(cause)
+	why := "Ze starts no second VPP beside it, and goes on trying"
+	if reason != "" {
+		r, size := utf8.DecodeRuneInString(reason)
+		why = string(unicode.ToUpper(r)) + reason[size:] + ". " + why
+	}
+	fix := "sudo kill -KILL " + pid
+	if o.unit != "" {
+		fix = "systemctl status " + o.unit
+	}
 	return &bundleRefusalError{
 		Code:    codeDoctorVPPProcess,
 		Message: "VPP cannot start: Ze cannot end the VPP that an earlier ze left running (process " + pid + ")",
-		Why:     strings.ToUpper(reason[:1]) + reason[1:] + ". Ze starts no second VPP beside it, and goes on trying",
-		Fix:     "sudo kill -KILL " + pid,
+		Why:     why,
+		Fix:     fix,
 		Cause:   cause,
 	}
+}
+
+func singleLineReason(err error) string {
+	if err == nil {
+		return ""
+	}
+	if opErr, isOper := errors.AsType[*opererr.Error](err); isOper {
+		reason := strings.TrimSpace(opErr.Problem())
+		if inner := opErr.Unwrap(); inner != nil {
+			if detail := singleLineError(inner); detail != "" {
+				if reason != "" {
+					return reason + ": " + detail
+				}
+				return detail
+			}
+		}
+		return reason
+	}
+	return singleLineError(err)
+}
+
+func singleLineError(err error) string {
+	if err == nil {
+		return ""
+	}
+	return strings.Join(strings.Fields(err.Error()), " ")
 }
 
 // endVPPProcess ends a VPP through its pidfd and waits until the kernel proves its end. A
@@ -499,9 +536,34 @@ func endVPPLeftByManager(restarts func() bool) vppStop {
 	}
 }
 
+var expectedManifestSHA256Fn = defaultExpectedManifestSHA256
+
+func defaultExpectedManifestSHA256() (string, error) {
+	bundle, err := resolveVPPSource()
+	if err != nil {
+		return "", err
+	}
+	return bundle.manifestDigest()
+}
+
+func isOtherReleaseOutsideUnit(record StartRecord) (bool, error) {
+	if record.ManifestSHA256 == "" {
+		return false, nil
+	}
+	expected, err := expectedManifestSHA256Fn()
+	if err != nil {
+		return false, err
+	}
+	if expected == "" {
+		return false, errors.New("expected VPP bundle manifest digest is empty")
+	}
+	return record.ManifestSHA256 != expected, nil
+}
+
 // endVPPOfUnit ends Ze's VPP on a host with systemd: through the unit that holds it, which
 // after an upgrade can be the one of the release before, and through its process when no
-// unit holds it. A VPP that is not Ze's own is left alone.
+// unit holds it. A VPP that is not Ze's own, or belongs to another Ze release outside a
+// unit, is left alone.
 func endVPPOfUnit(ctx context.Context) error {
 	process, _, release, err := runningVPP()
 	if err != nil {
@@ -514,6 +576,41 @@ func endVPPOfUnit(ctx context.Context) error {
 			return stopVPPUnit(ctx, unit, vppStopsWithZe)
 		}
 		if !processGone(process) {
+			startRecordPath := vppStartFiles{dir: vppRunDir()}.path(vppStartRecordFile)
+			if record, recErr := readStartRecord(startRecordPath); recErr == nil &&
+				record.PidfdInode == process.identity.inode {
+				otherRelease, checkErr := isOtherReleaseOutsideUnit(record)
+				if checkErr != nil {
+					own, nameErr := resolveVPPUnitName()
+					checkErr = opererr.Wrap(checkErr, "Ze cannot tell whether the outside-unit VPP belongs to this release", vppStopsWithZe, processReportFix)
+					if nameErr != nil {
+						return errors.Join(err, checkErr)
+					}
+					return errors.Join(err, checkErr, stopVPPUnit(ctx, own, vppStopsWithZe))
+				}
+				if otherRelease {
+					own, nameErr := resolveVPPUnitName()
+					cgroup, _ := peerCgroupFn(process) //nolint:errcheck // Best-effort diagnostic detail.
+					pid := record.PID
+					if p, pErr := process.pid(); pErr == nil && p > 0 {
+						pid = p
+					}
+					found := peerIdentityClassification{
+						verdict: peerIdentityNotOurs,
+						record:  record,
+						pid:     pid,
+						cgroup:  cgroup,
+					}
+					msg, fix, detail := formatNotOursDiagnostic(found, "", startRecordPath, own, errManifestDigestMismatch)
+					report.RaiseWarningFix(processReportSource, doctorVPPNotOursCode, componentVPP, msg, fix, detail)
+					logger().Warn("vpp: leaving outside-unit VPP of another Ze release running on stop",
+						"code", doctorVPPNotOursCode, "fix", fix, "pid", pid, "manifest", record.ManifestSHA256)
+					if nameErr != nil {
+						return err
+					}
+					return errors.Join(err, stopVPPUnit(ctx, own, vppStopsWithZe))
+				}
+			}
 			if cgroupErr != nil {
 				logger().Warn("vpp: Ze cannot read which unit holds its VPP, and ends the process",
 					"code", codeDoctorVPPProcess, "fix", processReportFix, "error", cgroupErr)

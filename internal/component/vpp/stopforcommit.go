@@ -82,13 +82,13 @@ func stopUnit(unit string) vppStop {
 // caller MUST call release.
 func runningVPP() (process *processWitness, pid int, release func(), failure error) {
 	if connector := GetActiveConnector(); connector != nil {
-		if peer, err := connector.currentPeerWitness(); err == nil {
+		if lease, peer, err := connector.retainCurrentPeer(); err == nil {
 			pid, err := peer.pid()
 			if err != nil {
 				record, _ := readStartRecord(vppStartFiles{dir: vppRunDir()}.path(vppStartRecordFile)) //nolint:errcheck // Without a PID the message names 0.
 				pid = record.PID
 			}
-			return peer, pid, func() {}, nil
+			return peer, pid, func() { _ = lease.Close() }, nil
 		}
 	}
 	process, record, err := runningOwnVPP(vppStartFiles{dir: vppRunDir()}.path(vppStartRecordFile))

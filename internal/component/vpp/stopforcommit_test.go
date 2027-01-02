@@ -4,7 +4,9 @@ package vpp
 import (
 	"context"
 	"errors"
+	"io"
 	"os"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -303,6 +305,9 @@ func TestCommitStopsTheVPPOfTheReleaseBefore(t *testing.T) {
 	host.running[commitTestOldUnit] = "1G"
 	peer, _ := newPeerTestWitness(t, checkTestInode)
 	connector := NewConnector("unused")
+	if err := peer.bind(connector.Identity(), 1, processObservers.peerSlots); err != nil {
+		t.Fatal(err)
+	}
 	connector.conn = &identityWitnessedConnection{connectorConnection: &recordingConnection{}, peer: peer}
 	connector.connected, connector.generation = true, 1
 	setActiveConnector(connector)
@@ -410,6 +415,9 @@ func TestCommitStopsTheVPPThatFollowsACrash(t *testing.T) {
 	peer, descriptor := newPeerTestWitness(t, checkTestInode)
 	descriptor.dead = true
 	connector := NewConnector("unused")
+	if err := peer.bind(connector.Identity(), 1, processObservers.peerSlots); err != nil {
+		t.Fatal(err)
+	}
 	connector.conn = &identityWitnessedConnection{connectorConnection: &recordingConnection{}, peer: peer}
 	connector.connected, connector.generation = true, 1
 	setActiveConnector(connector)
@@ -429,5 +437,105 @@ func TestCommitStopsTheVPPThatFollowsACrash(t *testing.T) {
 	}
 	if got := host.heap(commitTestUnit); got != "" {
 		t.Errorf("the VPP with the heap %s still runs", got)
+	}
+}
+
+type releasingWitnessedConnection struct {
+	*recordingConnection
+	peer *processWitness
+}
+
+func (c *releasingWitnessedConnection) processPeer() *processWitness { return c.peer }
+
+func (c *releasingWitnessedConnection) Disconnect() {
+	c.recordingConnection.Disconnect()
+	_ = c.peer.release()
+}
+
+// VALIDATES: 6c: runningVPP retains a ProcessLease under connector.mu so the
+// returned peer witness stays valid across concurrent connector.Close() until
+// the caller invokes release().
+// PREVENTS: closing the witness pidfd under prepareVPPStopForCommit or endVPPOfUnit.
+func TestRunningVPPPeerRemainsValidAcrossConnectorClose(t *testing.T) {
+	descriptor := &peerTestDescriptor{identity: processIdentity{device: 1, inode: checkTestInode}}
+	peer, err := newProcessWitness(descriptor)
+	if err != nil {
+		t.Fatal(err)
+	}
+	connector := NewConnector("unused")
+	if err := peer.bind(connector.Identity(), 1, processObservers.peerSlots); err != nil {
+		t.Fatal(err)
+	}
+	connector.conn = &releasingWitnessedConnection{recordingConnection: &recordingConnection{}, peer: peer}
+	connector.connected, connector.generation = true, 1
+	setActiveConnector(connector)
+	t.Cleanup(func() { setActiveConnector(nil) })
+
+	process, _, release, err := runningVPP()
+	if err != nil || process == nil {
+		t.Fatalf("runningVPP() = (%v, %v), want live peer witness", process, err)
+	}
+
+	connector.Close()
+
+	descriptor.mu.Lock()
+	closesBefore := descriptor.closes
+	descriptor.mu.Unlock()
+	if closesBefore != 0 {
+		t.Fatalf("descriptor closed %d times while runningVPP lease still held", closesBefore)
+	}
+	if err := process.alive(); err != nil {
+		t.Fatalf("process.alive() after connector.Close() = %v, want nil", err)
+	}
+
+	release()
+
+	descriptor.mu.Lock()
+	closesAfter := descriptor.closes
+	descriptor.mu.Unlock()
+	if closesAfter != 1 {
+		t.Fatalf("descriptor closes after release() = %d, want 1", closesAfter)
+	}
+	if _, err := process.exit(); !errors.Is(err, io.ErrClosedPipe) {
+		t.Fatalf("process.exit() after release() = %v, want io.ErrClosedPipe", err)
+	}
+}
+
+// VALIDATES: 6e: on a systemd host, endVPPOfUnit does not SIGKILL an outside-unit
+// VPP whose start-record ManifestSHA256 belongs to another Ze release; it leaves
+// it alone with a doctor-vpp-not-ours warning and still stops own unit.
+// PREVENTS: killing another Ze release's outside-unit VPP on stop.
+func TestStopOfZeLeavesOutsideUnitOtherReleaseVPPAlone(t *testing.T) {
+	host := newUnitHost(t)
+	setupTestRunDir(t, t.TempDir())
+	t.Cleanup(clearUnitIdentityReports)
+	clearUnitIdentityReports()
+
+	old := outsideUnitVPP(t)
+	record := StartRecord{
+		PID:            oldVPPPID,
+		PidfdInode:     checkTestInode,
+		ManifestSHA256: strings.Repeat("b", 64),
+	}
+	if err := writeStartRecordAtomic(vppStartFiles{dir: vppRunDir()}.path(vppStartRecordFile), record); err != nil {
+		t.Fatal(err)
+	}
+	prevExpected := expectedManifestSHA256Fn
+	expectedManifestSHA256Fn = func() (string, error) { return strings.Repeat("a", 64), nil }
+	t.Cleanup(func() { expectedManifestSHA256Fn = prevExpected })
+
+	host.running[commitTestUnit] = "1G"
+
+	if err := endVPPLeftByManager(func() bool { return false })(t.Context()); err != nil {
+		t.Fatalf("endVPPLeftByManager: %v", err)
+	}
+	if got := old.kills.Load(); got != 0 {
+		t.Errorf("outside-unit other-release VPP received %d signals, want 0", got)
+	}
+	if !hasWarningWithCode(doctorVPPNotOursCode) {
+		t.Errorf("missing %s warning for outside-unit other-release VPP", doctorVPPNotOursCode)
+	}
+	if got := host.heap(commitTestUnit); got != "" {
+		t.Errorf("own unit %s still runs with heap %q", commitTestUnit, got)
 	}
 }
