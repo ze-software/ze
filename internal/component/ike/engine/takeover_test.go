@@ -8,6 +8,7 @@
 package engine
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
@@ -15,7 +16,9 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/ze-software/ze/internal/component/ike/dataplane"
 	"github.com/ze-software/ze/internal/component/ike/ipsec"
@@ -74,13 +77,19 @@ type tunnelReport struct {
 
 var _ dataplane.TunnelTakeover = (*takeoverDP)(nil)
 
-func (d *takeoverDP) note(call string) {
+func (d *takeoverDP) noteLocked(call string) {
 	if d.watched != "" && !slices.Contains(d.judged, d.watched) {
 		d.unjudged = append(d.unjudged, call)
 	}
 	if len(d.calls) == 0 || d.calls[len(d.calls)-1] != call {
 		d.calls = append(d.calls, call)
 	}
+}
+
+func (d *takeoverDP) note(call string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.noteLocked(call)
 }
 
 func (d *takeoverDP) BindPolicyInterface(name string, finals []dataplane.SPParams, bestEffort bool) (bindErr, finalsErr error) {
@@ -96,8 +105,8 @@ func (d *takeoverDP) BindPolicyInterface(name string, finals []dataplane.SPParam
 
 func (d *takeoverDP) SetPolicyInterface(name string) error {
 	if name == "" {
-		d.note("clear")
 		d.mu.Lock()
+		d.noteLocked("clear")
 		d.judged = nil
 		d.mu.Unlock()
 	}
@@ -105,15 +114,15 @@ func (d *takeoverDP) SetPolicyInterface(name string) error {
 }
 
 func (d *takeoverDP) ReleaseOldInterfaces() error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
 	if len(d.judged) < 2 {
 		return nil
 	}
-	d.note("release")
+	d.noteLocked("release")
 	if d.releaseErr != nil {
 		return d.releaseErr
 	}
-	d.mu.Lock()
-	defer d.mu.Unlock()
 	d.judged = []string{d.bound}
 	return nil
 }
@@ -779,4 +788,126 @@ func TestStartupDefersReleaseOldInterfacesUntilPluginsReady(t *testing.T) {
 	if !slices.Equal(dp.judgedNow(), []string{"wan2"}) {
 		t.Fatalf("after reload endTransaction: judged = %q, want [wan2]", dp.judgedNow())
 	}
+}
+
+// VALIDATES: a failed non-deletion OnConfigRollback still calls endTransaction so
+// s.txOpen is cleared and ReleaseOldInterfaces is not blocked forever; emptying
+// `vpn ipsec` while takeover waits retries cleanup via endApply/clearPolicyInterface
+// until VPP is clean.
+// PREVENTS: a failed rollback permanently wedging releaseOldInterfaces, and an
+// empty-config cleanup while takeover waits leaving old rules behind.
+func TestFailedRollbackAndEmptyWhileTakeoverWaits(t *testing.T) {
+	t.Run("failed non-deletion rollback still ends transaction", func(t *testing.T) {
+		previousOverride, previousResolve := ikeDataplaneFn, resolveInterfaceAddrFn
+		ikeDataplaneFn = func() string { return "" }
+		resolveInterfaceAddrFn = func(string) (string, error) { return "127.0.0.1", nil }
+		t.Cleanup(func() { ikeDataplaneFn, resolveInterfaceAddrFn = previousOverride, previousResolve })
+
+		var refuseWan0 atomic.Bool
+		dp := &takeoverDP{}
+		dp.requireIface = true
+		dp.setErr = func(name string) error {
+			if refuseWan0.Load() && name == "wan0" {
+				return errSPDRefusedByTest
+			}
+			return nil
+		}
+		backend := "test-ike-failed-rb-" + strconv.FormatUint(selectorBackendSeq.Add(1), 10)
+		if err := dataplane.Register(backend, func() (dataplane.Dataplane, error) { return dp, nil }); err != nil {
+			t.Fatal(err)
+		}
+		on := func(iface string) []rpc.ConfigSection {
+			return []rpc.ConfigSection{{
+				Root: configRootVPN,
+				Data: `{"vpn":{"ipsec":{"backend":"` + backend + `","interface":"` + iface + `","unmatched":"bypass","application-override":"allow"}}}`,
+			}}
+		}
+		h := startIKEEngineHarness(t, on("wan0"))
+		if out := h.verify(t, on("wan1")); out.Status != rpc.StatusOK {
+			t.Fatalf("config-verify: %+v", out)
+		}
+		if out := h.apply(t); out.Status != rpc.StatusOK {
+			t.Fatalf("config-apply: %+v", out)
+		}
+		if got := dp.judgedNow(); !slices.Equal(got, []string{"wan0", "wan1"}) {
+			t.Fatalf("after move apply: judged = %q, want [wan0 wan1]", got)
+		}
+
+		// Force rollback to wan0 to fail; wan1 remains applied, so txOpen must clear
+		// and release wan0.
+		refuseWan0.Store(true)
+
+		raw, err := json.Marshal(struct {
+			TransactionID string `json:"transaction-id"`
+		}{TransactionID: "tx-rb-fail"})
+		if err != nil {
+			t.Fatalf("marshal config-rollback: %v", err)
+		}
+		if _, err := h.bridge.SendCallback(h.ctx, selectorCallbackRollback, raw); err == nil {
+			t.Fatal("config-rollback succeeded, want error")
+		}
+		if got := dp.judgedNow(); !slices.Equal(got, []string{"wan1"}) {
+			t.Errorf("after failed rollback: judged = %q, want [wan1] (txOpen must not stay stuck true)", got)
+		}
+		h.shutdown(t)
+	})
+
+	t.Run("emptying vpn ipsec while takeover waits retries until clean", func(t *testing.T) {
+		dp := &takeoverDP{waits: fmt.Errorf("%w: the hold is refused", dataplane.ErrTakeoverWaits)}
+		dp.requireIface = true
+		w := startFinalEntryWorker(t, dp)
+		w.start(t, takeoverConfig(t, 2000, "let-in"))
+		w.waitArmed(t)
+		w.settle(t)
+		w.locked(func() {
+			if w.state.takeoverRefused == nil {
+				t.Fatal("setup: takeoverRefused = nil, want waiting takeover")
+			}
+		})
+
+		if err := w.state.applyConfig(ipsec.EmptyConfig(), applyReload); err != nil {
+			t.Fatalf("applyConfig(empty): %v", err)
+		}
+		w.state.endTransaction()
+		w.locked(func() {
+			if w.state.releaseRefused == nil {
+				t.Error("releaseRefused = nil while holdOldTunnels fails on empty config")
+			}
+			if !w.state.finalEntryRetryDue() {
+				t.Error("finalEntryRetryDue = false while empty-config cleanup still waits on takeover")
+			}
+			dp.waits = nil
+		})
+
+		w.fireTimer(t)
+		deadline := time.Now().Add(finalEntryWait)
+		ticker := time.NewTicker(5 * time.Millisecond)
+		defer ticker.Stop()
+		for {
+			done := false
+			w.locked(func() {
+				done = w.state.releaseRefused == nil && !w.state.finalEntryRetryDue()
+			})
+			if done {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatal("timed out waiting for empty-config cleanup retry")
+			}
+			<-ticker.C
+		}
+		w.locked(func() {
+			if w.state.releaseRefused != nil || w.state.takeoverRefused != nil {
+				t.Errorf("after retry: releaseRefused=%v takeoverRefused=%v, want both nil",
+					w.state.releaseRefused, w.state.takeoverRefused)
+			}
+			if w.state.finalEntryRetryDue() {
+				t.Error("finalEntryRetryDue = true after VPP cleaned up")
+			}
+			if judged := dp.judgedNow(); len(judged) != 0 || len(dp.live) != 0 || w.state.spdApplied {
+				t.Errorf("after cleanup: judged=%q live=%d spdApplied=%v, want clean",
+					judged, len(dp.live), w.state.spdApplied)
+			}
+		})
+	})
 }

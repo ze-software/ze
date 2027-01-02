@@ -146,6 +146,14 @@ func (s *ikeEngineState) retryRefusedFinalEntries() {
 		return
 	}
 	dp := dataplane.Get()
+	if dp.RequiresPolicyInterface() {
+		if isEmptyIPsecConfig(s.applied) {
+			if !s.txOpen {
+				s.endApply()
+			}
+			return
+		}
+	}
 	if s.releaseRefused != nil && !s.txOpen {
 		s.endApply()
 	}

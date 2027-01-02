@@ -22,6 +22,7 @@ import (
 	"github.com/ze-software/ze/internal/component/ike/dataplane"
 	"github.com/ze-software/ze/internal/component/ike/ipsec"
 	"github.com/ze-software/ze/internal/component/ike/transport"
+	"github.com/ze-software/ze/internal/component/ike/wire"
 	"github.com/ze-software/ze/internal/component/plugin/issuequeue"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/component/policy"
@@ -832,11 +833,15 @@ func runEngine(conn net.Conn) int {
 	})
 
 	p.OnConfigRollback(func(_ string) error {
-		if err := staging.rollback(); err != nil {
-			return err
+		err := staging.rollback()
+		if err == nil {
+			state.endTransaction()
+			return nil
 		}
-		state.endTransaction()
-		return nil
+		if !state.isDeletionOpen() {
+			state.endTransaction()
+		}
+		return err
 	})
 
 	// Every plugin has applied the commit. Before that, another one could refuse it, and the
@@ -1099,7 +1104,7 @@ func dispatchNATTInbound(tr *transport.UDPTransport, table *SATable, log *slog.L
 		if iSPI == [8]byte{} {
 			continue
 		}
-		if !admission.admits(table, iSPI, rSPI) {
+		if !admission.admits(table, iSPI, rSPI, ikeData[19]&wire.FlagResponse != 0) {
 			continue
 		}
 
@@ -1357,7 +1362,7 @@ func dispatchInbound(tr *transport.UDPTransport, table *SATable, log *slog.Logge
 		if iSPI == [8]byte{} {
 			continue
 		}
-		if !admission.admits(table, iSPI, rSPI) {
+		if !admission.admits(table, iSPI, rSPI, pkt.Data[19]&wire.FlagResponse != 0) {
 			continue
 		}
 

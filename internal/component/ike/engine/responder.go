@@ -374,6 +374,12 @@ func resendResponderSAInit(sa *SA, request []byte, tr *transport.UDPTransport, r
 		countErrorNotifySuppressed("sa-init-not-a-repeat")
 		return
 	}
+	if !sa.cachedReplayAllowed() {
+		log.Debug("ike: cached IKE_SA_INIT replay rate limited",
+			"peer", sa.PeerName, "src", remote, "ispi", SPIHex(sa.InitiatorSPI))
+		countErrorNotifySuppressed("replay-rate-limited")
+		return
+	}
 	// refuse-by-default: guards handleResponderInbound -- unauthenticated IKE_SA_INIT reply resend failure is best-effort because the initiator retransmits
 	if err := sendReplyFrom(tr, sa.ResponderSAInitMsg, sa.replyLocal, remote); err != nil {
 		log.Debug("ike: resend IKE_SA_INIT response failed", "peer", sa.PeerName, "error", err)

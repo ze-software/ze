@@ -248,6 +248,11 @@ func (b *vppBackend) reconcileDesiredStateLocked(phase string) (bool, error) {
 				"phase", phase, "interface", b.desiredPolicyIface, "error", err)
 		}
 		catchAllErr, _ := b.replayStateLocked(phase, false)
+		if catchAllErr == nil {
+			if hasAllFourCatchAllParams(b.desiredFinals) && !b.hasAllFourFinalsInSPDLocked() {
+				return false, nil
+			}
+		}
 		return true, catchAllErr
 	}
 
@@ -365,20 +370,22 @@ func (b *vppBackend) replayDesiredPoliciesLocked(phase string, unbound bool) (ca
 				"phase", phase, "dir", b.desiredPolicies[i].params.Dir, "error", err)
 		}
 	}
-	for i := range b.desiredFinals {
-		f := b.desiredFinals[i]
-		if hasCatchAllSlot(f) {
-			continue
-		}
-		entry, installed, err := installReplay(&f)
-		if installed {
-			b.recordDesiredPolicyLocked(entry, &f)
-		}
-		if err != nil {
-			catchAllErrs = append(catchAllErrs, err)
-			b.logger().Warn("vpp: failed to reapply desired IPsec catch-all SPD policy",
-				"code", CodeDoctorIPsecVPPRecovery, "fix", vppRecoveryFix,
-				"phase", phase, "dir", f.Dir, "error", err)
+	if unbound {
+		for i := range b.desiredFinals {
+			f := b.desiredFinals[i]
+			if hasCatchAllSlot(f) {
+				continue
+			}
+			entry, installed, err := installReplay(&f)
+			if installed {
+				b.recordDesiredPolicyLocked(entry, &f)
+			}
+			if err != nil {
+				catchAllErrs = append(catchAllErrs, err)
+				b.logger().Warn("vpp: failed to reapply desired IPsec catch-all SPD policy",
+					"code", CodeDoctorIPsecVPPRecovery, "fix", vppRecoveryFix,
+					"phase", phase, "dir", f.Dir, "error", err)
+			}
 		}
 	}
 

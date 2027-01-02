@@ -34,20 +34,21 @@ func newInboundAdmission() *inboundAdmission {
 }
 
 // admits reports whether the datagram with these SPIs is worked on.
-func (a *inboundAdmission) admits(table *SATable, iSPI, rSPI [8]byte) bool {
-	if namesHeldSA(table, iSPI, rSPI) {
+func (a *inboundAdmission) admits(table *SATable, iSPI, rSPI [8]byte, isResponse bool) bool {
+	if namesHeldSA(table, iSPI, rSPI, isResponse) {
 		return a.known.allow()
 	}
 	return a.stranger.allow()
 }
 
 // namesHeldSA reports whether the SPIs name an IKE SA of table: both of them, or
-// the initiator's of an SA whose IKE_SA_INIT response this is. A datagram with no
-// responder SPI opens a handshake, so it names none. Finding the SA of a repeated
-// one reads the whole table, which is why it is limited first.
-func namesHeldSA(table *SATable, iSPI, rSPI [8]byte) bool {
+// the initiator's of an SA whose IKE_SA_INIT response this is (including a zero-rSPI
+// COOKIE or INVALID_KE_PAYLOAD response). A request with no responder SPI opens a
+// handshake (or repeats one), so it stays on the stranger budget. Finding the SA of
+// a repeated one reads the whole table, which is why it is limited first.
+func namesHeldSA(table *SATable, iSPI, rSPI [8]byte, isResponse bool) bool {
 	if rSPI == [8]byte{} {
-		return false
+		return isResponse && table.Lookup(iSPI, [8]byte{}) != nil
 	}
 	if table.Lookup(iSPI, rSPI) != nil {
 		return true

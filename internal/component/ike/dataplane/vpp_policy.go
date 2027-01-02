@@ -377,9 +377,39 @@ func (b *vppBackend) ReleaseOldInterfaces() error {
 	return b.releaseOldInterfacesLocked()
 }
 
+func (b *vppBackend) emptySPDToDeleteLocked() bool {
+	if b.policyIface != "" {
+		return false
+	}
+	if b.desiredPolicyIface != "" {
+		return false
+	}
+	if b.spdID == 0 {
+		return false
+	}
+	if b.old != nil {
+		return false
+	}
+	if len(b.spdBound) > 0 {
+		return false
+	}
+	if len(b.spdEntries) > 0 {
+		return false
+	}
+	if len(b.ikeBypass) > 0 {
+		return false
+	}
+	return len(b.encapBypass) == 0
+}
+
 func (b *vppBackend) releaseOldInterfacesLocked() error {
 	// 0 says that no bind named an interface, so nothing tells which one to keep.
 	if b.policySwIfIndex == 0 {
+		if b.emptySPDToDeleteLocked() {
+			if err := b.deleteSPD(); err != nil {
+				return vppReleaseError(err)
+			}
+		}
 		return nil
 	}
 	if err := b.releaseOtherBindingsLocked(b.policySwIfIndex); err != nil {
@@ -682,6 +712,10 @@ func (b *vppBackend) rollbackPreBindFinalsLocked(entries []ipsec_types.IpsecSpdE
 
 func (b *vppBackend) clearPolicyInterfaceLocked() error {
 	b.policyIface = ""
+	if err := b.findOldAtCloseLocked(); err != nil {
+		return vppReleaseError(err)
+	}
+	b.oldErr = nil
 	// 0 is local0, which holds no SPD, so none is kept.
 	if err := b.releaseOtherBindingsLocked(0); err != nil {
 		return vppReleaseError(err)

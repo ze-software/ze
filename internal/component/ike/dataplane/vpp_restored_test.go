@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"go.fd.io/govpp/api"
+	"go.fd.io/govpp/binapi/ip_types"
 	"go.fd.io/govpp/binapi/ipsec"
 	"go.fd.io/govpp/binapi/ipsec_types"
 
@@ -122,6 +123,7 @@ type restoredTestVPPState struct {
 	spdEntries []ipsec_types.IpsecSpdEntryV2
 	boundIfs   map[uint32]uint32 // swIfIndex -> spdID
 	bindings   bindingAnswers
+	refuseIf   func(api.Message) bool
 }
 
 func newRestoredTestVPPState() *restoredTestVPPState {
@@ -150,8 +152,12 @@ func (c *restoredTestChannel) SendRequest(msg api.Message) api.RequestCtx {
 		return errRequestCtx{err: errors.New("channel closed")}
 	}
 	c.state.mu.Lock()
+	refused := c.state.refuseIf != nil && c.state.refuseIf(msg)
 	answer, asked := c.state.bindings.feature(msg)
 	c.state.mu.Unlock()
+	if refused {
+		return errRequestCtx{err: errors.New("refused by test")}
+	}
 	if asked {
 		return answer
 	}
@@ -782,5 +788,92 @@ func TestVPPBackendDesiredStateSurvivesFailedReapply(t *testing.T) {
 	vpp2.mu.Unlock()
 	if bound != VPPSPDID || len(sads) != 1 {
 		t.Errorf("vpp2 state after delayed recovery: bound=%d sads=%v, want bound=%d and 1 SA", bound, sads, VPPSPDID)
+	}
+}
+
+// VALIDATES: same-process adoption (vppBindingJudging) while one or more final
+// catch-all entries are held back does not replay desiredFinals prematurely and
+// does not emit a false recovery event claiming all four finals are in force.
+// PREVENTS: vpp/adopted bypassing an active discard hold on an already-bound VPP.
+func TestVPPBackendAdoptionDoesNotInstallHeldDesiredFinals(t *testing.T) {
+	vppSame := newRestoredTestVPPState()
+	vppSame.refuseIf = func(msg api.Message) bool {
+		m, ok := msg.(*ipsec.IpsecSpdEntryAddDelV2)
+		return ok && m.IsAdd && isTestFinal(&m.Entry) && !m.Entry.IsOutbound && m.Entry.LocalAddressStart.Af == ip_types.ADDRESS_IP4
+	}
+	ch1 := newRestoredTestChannel(vppSame)
+	ch2 := newRestoredTestChannel(vppSame)
+	b := &vppBackend{
+		ch:          ch1,
+		log:         slogutil.DiscardLogger(),
+		sameProcess: func() bool { return true },
+		resolveVPPIndex: func(name string) (uint32, error) {
+			if name == restoredTestWANIface {
+				return 3, nil
+			}
+			return 0, fmt.Errorf("unknown interface %q", name)
+		},
+		resolveInterfaceAddrs: func(string) ([]netip.Addr, error) {
+			return []netip.Addr{netip.MustParseAddr(restoredTestLocalIP)}, nil
+		},
+		openChannel: func() (api.Channel, error) { return ch2, nil },
+	}
+	bus := newRestoredTestBus()
+	b.AttachEventBus(bus)
+	t.Cleanup(func() {
+		if err := b.Close(); err != nil {
+			t.Errorf("Close: %v", err)
+		}
+	})
+
+	finals := testFinals(t, SPActionDiscard)
+	bindErr, finalsErr := b.BindPolicyInterface(restoredTestWANIface, finals, true)
+	if bindErr != nil || finalsErr == nil {
+		t.Fatalf("BindPolicyInterface(bestEffort): bindErr=%v finalsErr=%v", bindErr, finalsErr)
+	}
+	vppSame.mu.Lock()
+	vppSame.refuseIf = nil
+	vppSame.mu.Unlock()
+
+	var (
+		eventsMu sync.Mutex
+		events   []VPPRecoveryCatchAllEvent
+	)
+	RegisterVPPRecoveryCatchAllSink(func(ev VPPRecoveryCatchAllEvent) {
+		eventsMu.Lock()
+		events = append(events, ev)
+		eventsMu.Unlock()
+	})
+	t.Cleanup(func() { RegisterVPPRecoveryCatchAllSink(nil) })
+
+	delivered, err := bus.Emit(vppevents.Namespace, vppevents.EventAdopted, "{}")
+	if err != nil {
+		t.Fatalf("Emit(adopted): %v", err)
+	}
+	if delivered != 1 {
+		t.Fatalf("adopted delivered = %d, want 1", delivered)
+	}
+	waitUntil(t, "adopted reconciliation on ch2", func() bool {
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		return b.ch == ch2
+	})
+
+	eventsMu.Lock()
+	gotEvents := len(events)
+	eventsMu.Unlock()
+	if gotEvents != 0 {
+		t.Errorf("emitted %d recovery events during incomplete-finals adoption, want 0", gotEvents)
+	}
+	vppSame.mu.Lock()
+	held := 0
+	for i := range vppSame.spdEntries {
+		if isTestFinal(&vppSame.spdEntries[i]) {
+			held++
+		}
+	}
+	vppSame.mu.Unlock()
+	if held != 3 {
+		t.Errorf("VPP holds %d final entries after adoption, want 3 (held 4th must not install)", held)
 	}
 }

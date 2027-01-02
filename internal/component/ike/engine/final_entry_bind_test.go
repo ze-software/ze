@@ -355,3 +355,108 @@ func TestHoldEndsWhenTheSPDIsNotBound(t *testing.T) {
 		t.Errorf("bound to %q with the discard %v, want wan0 and true", dp.bound, w.state.discardInForce.Load())
 	}
 }
+
+// VALIDATES: VPP recovery during a discard hold keeps discardInForce and
+// unmatchedRefused accurate: when VPP restarted and bound wan0 with all four
+// DISCARD catch-alls (Err == nil), discardInForce turns true and the stale
+// doctor-ipsec-spd-catch-all-missing finding clears; when VPP recovery failed a
+// catch-all while bound (Err != nil), the discard hold stays intact and DISCARD
+// is not installed prematurely while the running operator entry is missing.
+// PREVENTS: stale doctor-ipsec-spd-catch-all-missing after VPP restart with
+// DISCARD active, or premature DISCARD installation when recovery left it failed.
+func TestVPPRestartDuringDiscardHold(t *testing.T) {
+	t.Run("VPP restarted and bound with DISCARD syncs state and clears finding", func(t *testing.T) {
+		var refusal finalEntryRefusal
+		refusal.refuse(errSPDRefusedByTest)
+		dp := &bindFinalsDP{requireIface: true, installErr: refusal.answer}
+		w := startFinalEntryWorker(t, dp)
+		keep := failClosedBypassEntry(t, "a-keep", "192.0.2.0/24")
+		w.start(t, finalEntryConfig(t, dataplane.SPActionDiscard, keep))
+		w.waitArmed(t)
+		w.settle(t)
+		if err := w.state.applyConfig(finalEntryConfig(t, dataplane.SPActionDiscard), applyReload); !errors.Is(err, errSPDRefusedByTest) {
+			t.Fatalf("the commit answers %v, want the refusal", err)
+		}
+		refusal.accept()
+		w.locked(func() {
+			// Verify the discard hold is active before VPP restarts.
+			if !w.state.holdsDiscard() {
+				t.Fatal("setup: holdsDiscard = false, want active discard hold")
+			}
+			if w.state.discardInForce.Load() {
+				t.Fatal("setup: discardInForce = true during hold, want false")
+			}
+			// Simulate VPP restart replaying desiredFinals (all 4 DISCARDs) and binding wan0.
+			finals, err := preBindFinalEntries(dp, dataplane.SPActionDiscard)
+			if err != nil {
+				t.Fatalf("preBindFinalEntries: %v", err)
+			}
+			for _, f := range finals {
+				if err := dp.InstallPolicy(f); err != nil {
+					t.Fatalf("InstallPolicy(final): %v", err)
+				}
+			}
+			dp.bound = "wan0"
+		})
+		w.state.vppRecovered(dataplane.VPPRecoveryCatchAllEvent{Err: nil})
+		w.settle(t)
+
+		if !w.state.discardInForce.Load() {
+			t.Error("discardInForce = false after VPP recovery bound wan0 with DISCARD, want true")
+		}
+		if w.state.unmatchedRefused != nil {
+			t.Errorf("unmatchedRefused = %v after VPP recovery installed DISCARD, want nil", w.state.unmatchedRefused)
+		}
+		if findings := answerSPDInstall(w.state); len(findings) != 0 {
+			t.Errorf("answerSPDInstall returned %+v after VPP recovery installed DISCARD, want none", findings)
+		}
+	})
+
+	t.Run("VPP recovery failed catch-all while bound keeps discard hold", func(t *testing.T) {
+		var refusal finalEntryRefusal
+		refusal.refuse(errSPDRefusedByTest)
+		dp := &bindFinalsDP{requireIface: true, installErr: refusal.answer}
+		w := startFinalEntryWorker(t, dp)
+		keep := failClosedBypassEntry(t, "a-keep", "192.0.2.0/24")
+		w.start(t, finalEntryConfig(t, dataplane.SPActionDiscard, keep))
+		w.waitArmed(t)
+		w.settle(t)
+		if err := w.state.applyConfig(finalEntryConfig(t, dataplane.SPActionDiscard), applyReload); !errors.Is(err, errSPDRefusedByTest) {
+			t.Fatalf("the commit answers %v, want the refusal", err)
+		}
+		refusal.accept()
+		var beforeLive int
+		w.locked(func() {
+			if !w.state.holdsDiscard() {
+				t.Fatal("setup: holdsDiscard = false, want active discard hold")
+			}
+			beforeLive = len(dp.live)
+		})
+
+		// VPP bound wan0 under C-1 Option A, but one catch-all failed during recovery.
+		// Even though dp no longer refuses, retryPolicyInterface must preserve the hold
+		// and must NOT install DISCARD prematurely while a-keep is missing.
+		w.state.vppRecovered(dataplane.VPPRecoveryCatchAllEvent{Err: errSPDRefusedByTest})
+		w.settle(t)
+		w.locked(func() {
+			if !w.state.finalEntryRetryDue() {
+				t.Error("finalEntryRetryDue = false while recovery catch-all failed during hold")
+			}
+			if len(dp.live) != beforeLive {
+				t.Errorf("dp.live grew from %d to %d during held recovery", beforeLive, len(dp.live))
+			}
+			for _, entry := range dp.live {
+				if entry.Role == dataplane.PolicyRoleCatchAll && entry.Action == dataplane.SPActionDiscard && entry.Dir == dataplane.SADirIn {
+					t.Errorf("held inbound DISCARD catch-all was installed prematurely")
+				}
+			}
+		})
+
+		if w.state.discardInForce.Load() {
+			t.Error("discardInForce = true when recovery catch-all failed during hold, want false")
+		}
+		if message := oneFinding(t, w.state); !strings.Contains(message, "`vpn ipsec policy a-keep`") {
+			t.Errorf("finding = %q, want missing a-keep hold message", message)
+		}
+	})
+}

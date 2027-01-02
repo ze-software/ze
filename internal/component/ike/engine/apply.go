@@ -297,12 +297,22 @@ type ikeEngineState struct {
 	// fast path, nil when that apply made none (recordESPFormFastPath). The same doctor
 	// check reads it from the doctor callback's goroutine, so it is atomic.
 	espFormFastPath atomic.Pointer[espFormFastPathRecord]
+
+	// vppRecovery carries the latest catch-all recovery outcome from vppRecovered until
+	// retryPolicyInterface consumes it under applyMu.
+	vppRecovery atomic.Pointer[dataplane.VPPRecoveryCatchAllEvent]
 }
 
 // vppRecovered follows a VPP that came back. The backend replayed its entries, and the
-// address worker asks it again (retryPolicyInterface), so a final entry that VPP refused is
-// recorded there as at any other time. It takes no lock. Safe for concurrent use.
-func (s *ikeEngineState) vppRecovered(dataplane.VPPRecoveryCatchAllEvent) { s.kickAddressWorker() }
+// address worker reconciles engine state with the recovery outcome (retryPolicyInterface).
+// It takes no lock. Safe for concurrent use.
+func (s *ikeEngineState) vppRecovered(ev dataplane.VPPRecoveryCatchAllEvent) {
+	if ev.Err != nil {
+		s.discardInForce.Store(false)
+	}
+	s.vppRecovery.Store(&ev)
+	s.kickAddressWorker()
+}
 
 // openPair binds whichever socket of l is absent and starts its receive loop. The IKE
 // listener follows host. The NAT-T listener follows host too, unless it is mobile, when
@@ -1162,6 +1172,13 @@ func (s *ikeEngineState) endTransaction() {
 	s.kickAddressWorker() // The timer stood still while a deletion was open.
 }
 
+// isDeletionOpen reports whether a commit deleting `vpn ipsec` is currently open.
+func (s *ikeEngineState) isDeletionOpen() bool {
+	s.applyMu.Lock()
+	defer s.applyMu.Unlock()
+	return s.deletionOpen()
+}
+
 // deletionOpen reports whether a commit that deletes `vpn ipsec` was applied here and can still
 // be rolled back. A dataplane with a policy interface then has every rule of before, apart from
 // the tunnels. The caller holds applyMu.
@@ -1211,6 +1228,7 @@ func (s *ikeEngineState) clearPolicyInterface(dp dataplane.Dataplane) {
 		return
 	}
 	s.takeoverRefused = nil
+	s.entriesWait = false
 	s.settleOldRules(dp)
 	// The entries leave under the answer they were installed with (spdForward).
 	outcome, err := reconcileSPDPolicies(s.spdForward.pin(dp), s.installedSPD, s.applied.Policies, s.log)
@@ -1222,6 +1240,12 @@ func (s *ikeEngineState) clearPolicyInterface(dp dataplane.Dataplane) {
 	s.installedSPD = s.applied.Policies
 	s.spdRefused = nil
 	s.teardownEmptyPolicyInterfaceCatchAll(dp)
+	if preBinder, ok := dp.(dataplane.PreBindPolicyInterfaceSetter); ok {
+		if err := preBinder.ReleaseOldInterfaces(); err != nil {
+			s.recordReleaseRefusal(err)
+			return
+		}
+	}
 	s.recordReleaseRefusal(nil)
 }
 
@@ -1306,9 +1330,13 @@ func (s *ikeEngineState) retryPolicyInterface(dp dataplane.Dataplane, ifaceName 
 	if ifaceName == "" {
 		return
 	}
-	if s.policyInterfaceBound(dp, ifaceName) && s.holdsDiscard() {
+	recovered := s.vppRecovery.Swap(nil)
+	keepHold := recovered == nil || recovered.Err != nil
+	if keepHold && s.policyInterfaceBound(dp, ifaceName) && s.holdsDiscard() {
 		// Only the addresses of the interface are followed. An SPD that is not bound is no
-		// case for the hold: it has to be bound, and never without its final entry.
+		// case for the hold: it has to be bound, and never without its final entry. When VPP
+		// just restarted and bound with all final entries (recovered.Err == nil), fall
+		// through to synchronize discardInForce and unmatchedRefused with VPP.
 		if err := dp.SetPolicyInterface(ifaceName); err != nil {
 			s.recordPolicyInterfaceRefusal(ifaceName, err)
 			return
@@ -1342,7 +1370,7 @@ func (s *ikeEngineState) retryPolicyInterface(dp dataplane.Dataplane, ifaceName 
 			"error", err, "code", codeDoctorIPsecSPDInstallRefused, "fix", spdInstallFixRestart())
 	}
 	s.takeoverRefused = nil
-	if waited || !wasBound || s.unmatchedRefused != nil || finalsErr != nil {
+	if waited || !wasBound || s.unmatchedRefused != nil || finalsErr != nil || recovered != nil {
 		s.installAfterBind(dp, ifaceName)
 	}
 	s.settleOldRules(dp)

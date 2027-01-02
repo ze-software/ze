@@ -796,6 +796,47 @@ func TestCloseRemovesTheOldRules(t *testing.T) {
 	}
 }
 
+// VALIDATES: emptying vpn ipsec via SetPolicyInterface(""), HoldTunnels(nil, nil),
+// SettleOldRules(), and ReleaseOldInterfaces() while takeover was blocked on a
+// foreign SPD removes VPPSPDID and its old SAs without touching the foreign SPD.
+// PREVENTS: VPPSPDID staying orphaned in VPP when vpn ipsec is deleted while waiting
+// on a takeover conflict.
+func TestClearPolicyInterfaceRemovesOrphanedVPPSPDWhenTakeoverWaits(t *testing.T) {
+	v := newStandInVPP(t)
+	leaveBehind(t, v, SPActionDiscard, 2000)
+	v.spds = append(v.spds, 7)
+	v.bound[9] = 7
+
+	b := standInBackend(v)
+	bindErr, _ := b.BindPolicyInterface("wan0", testFinals(t, SPActionDiscard), true)
+	if bindErr == nil {
+		t.Fatal("bind succeeded despite conflict with foreign SPD 7")
+	}
+	if b.spdID != 0 {
+		t.Fatalf("b.spdID = %d, want 0 while blocked by foreign SPD", b.spdID)
+	}
+
+	if err := b.SetPolicyInterface(""); err != nil {
+		t.Fatalf("SetPolicyInterface(\"\"): %v", err)
+	}
+	if _, err := b.HoldTunnels(nil, nil); err != nil {
+		t.Fatalf("HoldTunnels(nil, nil): %v", err)
+	}
+	if outcome := b.SettleOldRules(); outcome.TryAgain() {
+		t.Fatalf("SettleOldRules incomplete: %+v", outcome)
+	}
+	if err := b.ReleaseOldInterfaces(); err != nil {
+		t.Fatalf("ReleaseOldInterfaces: %v", err)
+	}
+
+	if slices.Contains(v.spds, VPPSPDID) || len(v.sas) != 0 {
+		t.Errorf("VPP still holds SPDs %v and %d SAs after empty-config cleanup", v.spds, len(v.sas))
+	}
+	if !slices.Contains(v.spds, 7) || v.bound[9] != 7 {
+		t.Errorf("foreign SPD 7 was altered: spds=%v bound=%v", v.spds, v.bound)
+	}
+}
+
 // METHOD: ze loses VPP and finds the same one again without a proof of it. Its tunnel and a
 // hold go back in, and the earlier copies go.
 func TestReplayTakesItsOwnRulesOver(t *testing.T) {
