@@ -329,7 +329,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-a
 
 Implementation of the ping command is mandatory. (§3.1.1)
 
-Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-audited against RFC 8522 Section 3.1.1 ('Implementation of the ping command is mandatory.') and handler_rfc8522.go (handleRFC8522Ping) after commits 63f3a8c948 (rfc8522Data checked helper) and 7823db2e84 (mock update for unrelated BGP neighbor command). TestRFC8522MandatoryCommands proves both polarities: positive pingCases executes IPv4, IPv6 (protocol=2,1), and DNS hostname targets asserting HTTP 200, jsendSuccess, exact min/avg/max, rate 100, and non-empty output; negative badPing rejects protocol mismatch and invalid host with HTTP 400 JSend error.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-judged 2027-01-01; the function body is unchanged. RFC 8522 Section 3.1.1: 'Implementation of the ping command is mandatory.' The handler is driven through the server for an IPv4, an IPv6 (protocol=2,1) and a host name target: 200, JSend success, exact min, avg and max, rate 100 and output. A removed route or a handler that dispatches another command goes red. Negative: a protocol that does not match the address and an invalid host answer 400. Limit: the engine's answer to show ping is scripted in the test with the keys ping/cmd/ping.go writes, so a renamed engine command would not show here.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
@@ -340,7 +340,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-a
 
 Implementation of the "show route" command is mandatory. (§3.2.1)
 
-Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-audited against RFC 8522 Section 3.2.1 ('Implementation of the "show route" command is mandatory.') and handler_rfc8522.go (handleRFC8522ShowRoute dispatching show route | limit prefix / show route lookup) after commits 1f9d2214f7 (pipe command spelling), 63f3a8c948 (rfc8522Data checked helper), and 7823db2e84. TestRFC8522MandatoryCommands proves both polarities: positive IPv4/IPv6 CIDR and bare IP lookups assert HTTP 200, jsendSuccess, and expected prefix/gateway in data.output while missing routes return jsendFail; negative malformed address and protocol mismatch return HTTP 400 JSend error.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-judged 2027-01-01; the function body is unchanged. RFC 8522 Section 3.2.1: 'Implementation of the "show route" command is mandatory.' An IPv4 and an IPv6 prefix and a bare address answer 200 with JSend success and the expected prefix in data.output, and an absent route answers JSend fail. Negative: a malformed address and a protocol mismatch answer 400. A removed or misrouted handler goes red. Limit: the engine's answers to show route and show route lookup are scripted in the test, so a renamed engine command would not show here.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
@@ -351,7 +351,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-a
 
 The following organizational commands must be included in the implementation. (§3.3)
 
-Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-audited against RFC 8522 Section 3.3 ('The following organizational commands must be included in the implementation.') and handler_rfc8522.go (handleRFC8522Routers, handleRFC8522RouterDetails, handleRFC8522Commands) after commits 63f3a8c948 (rfc8522Data checked helper) and 7823db2e84 (updated mock for optional show bgp neighbors command in the same test). TestRFC8522MandatoryCommands proves both polarities: positive routers, routers/0, and cmd (verifying command, href, description, arguments on every entry plus mandatory ping and show route) return HTTP 200 JSend success; negative /v1/routers/1, /v1/routers/abc, /v1/routers/0/extra, and /v1/cmd/extra return HTTP 400 JSend error.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-judged 2027-01-01; only the negative claim changed. RFC 8522 Section 3.3: 'The following organizational commands must be included in the implementation.' TestRFC8522MandatoryCommands drives the full server handler: routers, routers/0 and cmd each answer 200 with JSend success and their own content (the host name in the list, name and index, and command, href, description and arguments on every entry), so removing any one goes red. Negative: /v1/routers/1, /v1/routers/abc, /v1/routers/0/extra and /v1/cmd/extra answer 400 with JSend error. The claim now names exactly those four; the path it named before, /v1/routers/9, was never requested.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
@@ -362,7 +362,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-a
 
 The response must contain the router's hostname and router index. (§3.3.2)
 
-Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-audited against RFC 8522 Section 3.3.2 ('The response must contain the router's hostname and router index.') and handler_rfc8522.go (handleRFC8522RouterDetails) after commits 63f3a8c948 (rfc8522Data checked helper) and 7823db2e84. TestRFC8522MandatoryCommands proves both polarities: positive GET /.well-known/looking-glass/v1/routers/0 asserts HTTP 200, jsendSuccess, data.name == testRFC8522Hostname, and data.id == 0; negative /v1/routers/1, /v1/routers/abc, and /v1/routers/0/extra return HTTP 400 JSend error.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-judged 2027-01-01; the function body is unchanged. RFC 8522 Section 3.3.2: 'The response must contain the router's hostname and router index.' GET routers/0 must answer name equal to the configured host name and id equal to 0, so dropping either field goes red. Negative: an index out of range, one that is not a number and an extra segment answer 400 and no router details.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|

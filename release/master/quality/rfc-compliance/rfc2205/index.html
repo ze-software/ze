@@ -132,13 +132,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <article class="rfc-card rfc-ok"><span>One polarity plus reason</span><strong>6</strong><b>of 75 mandatory requirements</b><p>the requirement admits no counter-case, so one polarity plus a recorded reason supplies the complete test coverage required</p></article>
 <article class="rfc-card rfc-ok"><span>One polarity, unexcused</span><strong>0</strong><b>of 75 mandatory requirements</b><p>one direction is tested, the other is neither tested nor excused, and nothing states which</p></article>
 <article class="rfc-card rfc-ok"><span>Partial test coverage</span><strong>0</strong><b>of 75 mandatory requirements</b><p>scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit</p></article>
-<article class="rfc-card rfc-ok"><span>Tests shown to detect a fault</span><strong>84</strong><b>84 of 85 tests linked to requirements, 1 with no fault record, 0 with a recorded reason for having no fault test and 0 with outdated fault tests</b><p>each test was observed to fail when the code it checks was deliberately broken. The test and its stated claim are checked against the saved record for changes (changing the implementation code alone does not invalidate the record); the deliberate fault is not run again. A requirement Ze&#39;s own code performs counts as Ze verified once at least one linked test covering it has a current fault-detection record (while the compliance gate still requires both positive and negative tests unless annotated), unless the Linux kernel or a library Ze uses performs the behavior</p></article>
+<article class="rfc-card rfc-ok"><span>Tests shown to detect a fault</span><strong>85</strong><b>85 of 86 tests linked to requirements, 1 with no fault record, 0 with a recorded reason for having no fault test and 0 with outdated fault tests</b><p>each test was observed to fail when the code it checks was deliberately broken. The test and its stated claim are checked against the saved record for changes (changing the implementation code alone does not invalidate the record); the deliberate fault is not run again. A requirement Ze&#39;s own code performs counts as Ze verified once at least one linked test covering it has a current fault-detection record (while the compliance gate still requires both positive and negative tests unless annotated), unless the Linux kernel or a library Ze uses performs the behavior</p></article>
 </div>
 <h3>Negative</h3>
 <p>what Ze owes</p>
 <div class="rfc-card-grid reveal">
 <article class="rfc-card rfc-bad"><span>Declared gap or no test</span><strong>44</strong><b>of 75 mandatory requirements</b><p>the requirements the summary declares a gap for, which say what Ze does not do yet, plus the ones no test carries and no annotation excuses. The at-a-glance table lists them apart: declared gaps (at every level), and mandatory requirements with no test and no annotation</p></article>
-<article class="rfc-card rfc-bad"><span>Audit verdicts</span><strong>19</strong><b>of 75 mandatory requirements reviewed</b><p>1 weak, wrong or unimplemented, 0 no longer current. Each is named below under its own requirement id</p></article>
 </div>
 <h3>Neutral</h3>
 <p>measures that are neither good news nor bad</p>
@@ -206,7 +205,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>green at every value: these tests have been shown to detect a deliberate fault. This card counts individual tests separately, so its total cannot be added to the requirement counts above</td>
 </tr>
 <tr><td>Audit verdicts</td>
-<td><span class="rfc-swatch rfc-bad"></span> bad</td>
+<td><span class="rfc-swatch rfc-warn"></span> warn</td>
 <td>RED on the first weak, wrong or unimplemented verdict, amber while a verdict is no longer current or a mandatory requirement is unreviewed, green when every one is judged sound and current</td>
 </tr>
 <tr><td>Mandatory requirements (MUST level)</td>
@@ -251,16 +250,16 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>0</td>
 </tr>
 <tr><td>Test tags</td>
-<td>89</td>
+<td>90</td>
 </tr>
 <tr><td>Tests linked to requirements</td>
-<td>85</td>
+<td>86</td>
 </tr>
 <tr><td>Recorded audit verdicts</td>
 <td>19</td>
 </tr>
 <tr><td>Fault test records</td>
-<td>84</td>
+<td>85</td>
 </tr>
 <tr><td>Summary</td>
 <td><code>standards/rfc/short/rfc2205.md</code></td>
@@ -1099,6 +1098,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>3</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC2205-3-40">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc2205_transport_integration_linux_test.go#L387" title="internal/plugins/rsvpte/rfc2205_transport_integration_linux_test.go" target="_blank" rel="noopener"><code>TestIntegrationRSVPPathCarriage</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc2205_router_alert_ttl_integration_linux_test.go#L33" title="internal/plugins/rsvpte/rfc2205_router_alert_ttl_integration_linux_test.go" target="_blank" rel="noopener"><code>TestIntegrationRSVPRouterAlertExpiredTTL</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
 </div><p class="rfc-mark"><strong>{single-polarity}:</strong> a capability obligation (&#34;must be able to&#34;): the RFC names no behavior the node must avoid, so a negative case has nothing to show absent. The integration test shows the receiver observing the arrival interface, IP source and IP TTL of a diverted message</p></td>
 </tr>
@@ -2177,11 +2177,16 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc2205-3-40"><code>RFC2205-3-40</code></a></h3>
 <p>On a router or multi-homed host, the identity of the interface (real or virtual) on which a diverted message is received, as well as the IP source address and IP TTL with which it arrived, must also be available to the RSVP process. (§3)</p>
-<p><strong>Audit verdict:</strong> weak (the tests pass over code that does not enforce the requirement), fresh. Re-judged 2026-10-30 by an independent auditor after the userns conversion. The unit&#39;s only change since the last verdict is userns.Enter(t) as its first statement (the child re-runs the whole body in its own user, network and mount namespace; a child failure or skip propagates to the parent, and a child that ran nothing fails it) plus removal of EPERM/EACCES skips, so a refused privilege now fails instead of skipping. Assertions are byte-identical. Section 3.11.5: &#39;On a router or multi-homed host, the identity of the interface (real or virtual) on which a diverted message is received, as well as the IP source address and IP TTL with which it arrived, must also be available to the RSVP process.&#39; Interface and source are enforced: TestIntegrationRSVPPathCarriage fails unless packet.IfIndex is peer0 and packet.Src the sender for a destination routed via link 1. The TTL clause cannot fail on a plausible non-compliance: the frame&#39;s IP TTL is set from Send_TTL (transport_linux.go header[8] = msg[4]) and is diverted before any decrement, so the asserted packet.TTL == payload[4] holds equally if receivedIPv4Packet reported the RSVP common header&#39;s Send_TTL (data[ihl+4]) instead of the IP TTL (data[8]). That is exactly the confusion that matters for non-RSVP hop detection, which compares the two. The recorded mutant (data[8] -&gt; 0) does not discriminate this. The producer is correct (TTL: data[8]); the proof is not isolated. To make it enforced: deliver a diverted message whose IP TTL differs from its Send_TTL (raw-inject one, or put a non-RSVP forwarding hop in the lab) and assert packet.TTL equals the IP TTL.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Independent rejudgment 2027-01-02 by reading the tree, no test and no break run by the auditor. RFC 2205 Section 3.11.5: &#39;On a router or multi-homed host, the identity of the interface (real or virtual) on which a diverted message is received, as well as the IP source address and IP TTL with which it arrived, must also be available to the RSVP process.&#39; The gap of the last verdict was that the IP TTL always equalled the Send_TTL. TestIntegrationRSVPRouterAlertExpiredTTL puts a PATH with IP TTL 1, and then 2, on a real link while its Send_TTL is 64, and the receiver gets 1 and 2; the engine relays the second alone. Its record reports the Send_TTL in place of the IP TTL. TestIntegrationRSVPPathCarriage reads the arrival interface and the source address. One function, receivedIPv4Packet, reads the three for every message type. KNOWN REST: PathTear and ResvConf with a differing TTL pass the same line; and on the VPP dataplane the same reader runs behind a TAP, where no test shows that the TTL is the one of arrival.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc2205_router_alert_ttl_integration_linux_test.go#L33" title="internal/plugins/rsvpte/rfc2205_router_alert_ttl_integration_linux_test.go" target="_blank" rel="noopener"><code>TestIntegrationRSVPRouterAlertExpiredTTL</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/rsvpte/rfc2205_transport_integration_linux_test.go#L387" title="internal/plugins/rsvpte/rfc2205_transport_integration_linux_test.go" target="_blank" rel="noopener"><code>TestIntegrationRSVPPathCarriage</code></a></td>
 <td>unit/verify</td>
@@ -2686,10 +2691,10 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
         <footer>
             <div class="footer-inner">
                 <div class="footer-bottom">
-                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <span class="footer-copyright">© 2025-2027 Thomas Mangin.</span>
                     <a href="../../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 2 December 2026 15:19 UTC · Updated 31 December 2026 09:53 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 15:19 UTC · Updated 2 January 2027 09:00 UTC</span>
                 </div>
             </div>
         </footer>

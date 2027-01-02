@@ -47,7 +47,7 @@ ze daemon (registry-driven YANG runtime)
 | Wire-first | BGP messages are byte buffers, not parsed structs. Parsing is lazy via offset iterators. |
 | Buffer-first encoding | All wire writes go into pooled, bounded buffers via `WriteTo(buf, off) int`. No `append()` in encoding. |
 | Zero-copy forwarding | When source and destination peers share the same `ContextID` (negotiated capabilities hash), UPDATE bytes are forwarded unchanged. |
-| Pool-based dedup | Per-attribute-type memory pools with refcounted handles. ORIGIN has 3 values; dedup saves memory at scale. |
+| Attributes stored once | Routes share attribute values, AS paths and attribute lists, which tables hold once with the number of their references. An integer is kept in the list itself. |
 | Registration pattern | Components and plugins register at startup via `init()`. Core discovers through registries, never imports directly. |
 | YANG-modeled everything | Config schemas, CLI dispatch, plugin registration, and RPC discovery all flow from YANG modules. |
 
@@ -58,7 +58,7 @@ ze daemon (registry-driven YANG runtime)
 | `WireUpdate` | Lazy-parsed BGP UPDATE: iterators over wire bytes, no intermediate structs | `internal/component/bgp/wireu/` |
 | `EncodingContext` | Negotiated capabilities that determine encoding (ASN4, ADD-PATH, extended next hop) | `internal/core/bgp/context/` |
 | `ContextID` | uint16 hash of capabilities. Same ID = forward wire bytes unchanged. | `internal/core/bgp/context/` |
-| `Pool` / `Handle` | Per-attribute-type pools with refcounted handles and incremental compaction | `internal/component/bgp/attrpool/` |
+| `Values` / `Paths` / `Lists` | Tables that store attribute values, AS paths and attribute lists once each, with reference counts and a delayed free | `internal/component/bgp/attrtable/` |
 | `DirectBridge` | Bypasses IPC serialization for internal plugins (direct function calls) | `pkg/plugin/rpc/` |
 
 ## Plugin Server / EventBus

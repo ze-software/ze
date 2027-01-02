@@ -99,6 +99,7 @@ and <strong>runtime commands</strong> sent to the running daemon via SSH.</p>
 <li><a href="#request-fleet-command">request fleet command</a></li>
 <li><a href="#show-fleet-task">show fleet task</a></li>
 <li><a href="#request-fleet-task">request fleet task</a></li>
+<li><a href="#request-fleet-tool">request fleet tool</a></li>
 <li><a href="#monitor-fleet-command">monitor fleet command</a></li>
 <li><a href="#show-host">show host</a></li>
 <li><a href="#show-system-kernel">show system kernel</a></li>
@@ -187,6 +188,7 @@ and <strong>runtime commands</strong> sent to the running daemon via SSH.</p>
 <li><a href="#ze-install-remote">ze install remote</a></li>
 </ol></li>
 <li><a href="#ze-uninstall">ze uninstall</a></li>
+<li><a href="#ze-ipsec">ze ipsec</a></li>
 <li><a href="#ze-kernel">ze kernel</a></li>
 <li><a href="#ze-passwd">ze passwd</a></li>
 <li><a href="#user-u-flag-all-client-clis">--user / -u flag (all client CLIs)</a></li>
@@ -560,7 +562,7 @@ or a format, a list key included) is refused with the line, the setting's full
 path, the value, the accepted values with their help or the bounds or the
 format in words, a closest match when one is close, and a last line that is
 the file line to write:</p>
-<pre><code class="language-text">line 11: ospf interfaces interface eth0 cost: "0" is outside the accepted range
+<pre><code class="language-text">line 11: ospf interfaces interface uplink cost: "0" is outside the accepted range
 cost accepts a value in 1..65535
 fix: cost &lt;1..65535&gt;;
 </code></pre>
@@ -2987,7 +2989,7 @@ ze cli -c 'request fleet command label rack=r1 run "show fleet"'
 </tr>
 <tr>
 <td><code>label &lt;key=value&gt; run "&lt;cmd&gt;"</code></td>
-<td>Fan out a read-only command across every connected, authorized device carrying <code>&lt;key=value&gt;</code> (returning per-device results bounded at 4 MiB total).</td>
+<td>Fan out a read-only command across every connected, authorized device carrying <code>&lt;key=value&gt;</code> (returning per-device results bounded at 4 MiB total). It runs as a fleet task that <code>show fleet task</code> lists and <code>request fleet task</code> cancels while it runs, and is refused when 24 operator tasks are active or the hub cannot record the task in its store.</td>
 </tr>
 </tbody>
 </table>
@@ -3004,7 +3006,7 @@ or <code>help</code> cannot be addressed by relay commands until renamed.</p>
 <!-- test: test/managed/fleet-command-relay.ci -->
 <h3 id="show-fleet-task">show fleet task</h3>
 <p>On a hub: list the tasks it keeps, or open one. A task is a configuration push, a
-divergence decision, or a command run on a label.</p>
+divergence decision, a diagnostic tool run, or a command run on a label.</p>
 <pre><code>ze show fleet task
 ze show fleet task task-12
 ze show fleet task '|' limit state failed
@@ -3023,8 +3025,21 @@ ze cli -c 'request fleet task id task-12 cancel'
 </code></pre>
 <p>A retry needs the right to do the same work on each device. It answers the new task's
 <code>id</code>, <code>retry-of</code>, the <code>devices</code> it covers, and <code>left-out</code> with a reason for each device
-it did not take. Do not retry a <code>relayed-command</code> task: the new task sends no command
-and stays <code>pending</code>. Both commands write a fleet audit entry for each device.</p>
+it did not take. Retrying <code>diagnostic-run</code> runs the tool's registered command, and
+retrying <code>relayed-command</code> runs its kept command when it was neither masked nor
+truncated at 1,024 bytes (at most 200 devices). Both commands write a fleet audit entry
+for each device.</p>
+<h3 id="request-fleet-tool">request fleet tool</h3>
+<p>On a hub: run a declared read-only diagnostic tool (<code>inspect</code> or <code>diagnose</code>,
+no <code>${...}</code> placeholders) over 1 to 200 named devices, starting a cancellable
+<code>diagnostic-run</code> task.</p>
+<pre><code>ze cli -c 'request fleet tool id system-version run "edge-01 edge-02"'
+</code></pre>
+<p>Checks in order before sending to any device: tool exists, 1..200 unique
+devices, every device is declared and visible to the caller, caller holds relay
+<code>read</code> class on each device, the request authorizer permits running the tool's
+command on each device, and active-task bounds hold.</p>
+<!-- test: test/web/fleet-run-diagnostic.wb -->
 <h3 id="monitor-fleet-command">monitor fleet command</h3>
 <p>On a hub: stream a continuous monitoring command from one connected managed
 device over SSH, the web terminal stream (<code>/cli/stream</code>), REST stream, or gRPC
@@ -3560,8 +3575,8 @@ backend nor a platform reader is registered (e.g. on macOS).</p>
 <pre><code>ze show traffic control            # Summary of all interfaces with qdiscs
 ze show traffic control '|' limit name &lt;ifname&gt;  # Detail for one interface (with stats and classes)
 </code></pre>
-<p>One word after the command is the interface: <code>ze show traffic control eth0</code>
-runs as <code>ze show traffic control '|' limit name eth0</code>. A name the backend cannot
+<p>One word after the command is the interface: <code>ze show traffic control uplink</code>
+runs as <code>ze show traffic control '|' limit name uplink</code>. A name the backend cannot
 read is refused, listing the interfaces traffic control holds. Under
 <code>backend vpp</code>, the same refusal answers a name no applied traffic control config covers.</p>
 <p>Each summary row reports <code>interface</code>, <code>qdisc</code> (the real kernel qdisc kind such as
@@ -3656,7 +3671,7 @@ per-port/protocol, and per-IP when <code>track-ip</code> is enabled). Returns
 <pre><code>ze show traffic usage                 # All monitored interfaces
 ze show traffic usage '|' limit name &lt;interface&gt;  # One interface by name
 </code></pre>
-<p>One word after the command is the interface (<code>ze show traffic usage eth0</code>). An
+<p>One word after the command is the interface (<code>ze show traffic usage lan</code>). An
 interface traffic usage does not monitor is refused, listing the
 monitored ones.</p>
 <p>Each entry reports <code>ingress-ports</code>, <code>egress-ports</code>, <code>map-entries</code>, and (only
@@ -3690,12 +3705,16 @@ its prefix <code>prefix</code>, its gateway <code>next-hop</code> and its egress
 <code>interface</code>, the field names <code>show route lookup</code> uses, beside
 <code>protocol</code>, <code>metric</code> and <code>family</code> (<code>ipv4</code> or <code>ipv6</code>). It renders the
 <code>protocol</code> field by name for well-known values (kernel, static, bgp, ra,
-dhcp, zebra, ze for RTPROT_ZE=250, plus ospf/isis/rip/eigrp/babel) and as a
-decimal string otherwise. A connected route carries no <code>next-hop</code>; the
-<code>source</code> field carries the preferred-source IP when the kernel reports one.
+dhcp, zebra, <code>ze-fib</code> for RTPROT_ZE=250, plus ospf/isis/rip/eigrp/babel) and as a
+decimal string otherwise. <code>ze-fib</code> marks a route that Ze selected, whatever protocol
+it came from: <code>show rib &lt;cidr&gt;</code> names that protocol. A connected route carries no
+<code>next-hop</code>; the <code>source</code> field carries the preferred-source IP when the kernel reports one.
 <code>show route lookup &lt;ip&gt;</code> answers the route a lookup of that address selects,
 with the same <code>prefix</code>, <code>next-hop</code> and <code>interface</code>, and <code>destination</code> for the
-address it was asked about.</p>
+address it was asked about. <code>prefix</code>, <code>protocol</code> and <code>metric</code> are those of the route
+that matches, such as <code>0.0.0.0/0</code> for the default route. On the <code>vpp</code> backend a route
+that Ze selected has the protocol <code>ze-fib</code> too.</p>
+<!-- test: internal/plugins/iface/netlink/route_match_linux_test.go TestLookupAnswersMatchedRouteNetNS -->
 <p>Without an instance both commands answer for the default one. In a
 <a href="../network-instances/">network instance</a> they read the table of that instance alone,
 and the pipes work as before. On the <code>kernel</code> backend, the list includes the unreachable
@@ -3961,8 +3980,8 @@ floods the LSA to its neighbors, so use these commands in a lab.</p>
 <p><code>hex</code> and <code>tlv</code> can repeat, and the body grows in the order typed. Without
 <code>type</code>, Ze uses a Private-Use type. <code>scope area</code> uses the backbone area.
 <code>scope link</code>, and a link-scope LS Type on OSPFv3, use the first OSPF interface in
-name order that is up and neither passive nor a loopback: with <code>eth0</code> down, that
-is <code>eth1</code>. With no such interface, Ze refuses the injection.</p>
+name order that is up and neither passive nor a loopback: with <code>core-a</code> down, that
+is <code>core-b</code>. With no such interface, Ze refuses the injection.</p>
 <p>To withdraw an LSA, repeat its <code>scope</code>, <code>id</code> and <code>type</code>, then add <code>withdraw</code>. Ze
 finds a link-scope LSA on whichever link it was injected, also when that link is
 down or another one came up since. Ze refuses to withdraw an LSA that you did not
@@ -4380,13 +4399,13 @@ Loss%, Last, Min, Avg, Max, StDev. Esc/q/Ctrl-C to stop.</p>
 <p>Runs with CAP_NET_RAW, or without it when the daemon's group is inside
 <code>net.ipv4.ping_group_range</code> (see "ping / traceroute").</p>
 <h3 id="show-capture-interface">show capture interface</h3>
-<pre><code>ze show capture interface eth0                                    # Capture 100 packets, pcap output
-ze show capture interface eth0 '|' first 10                       # Capture 10 packets
-ze show capture interface eth0 duration 5s                        # Capture for 5 seconds
-ze show capture interface eth0 tcp port 179 '|' first 10          # BPF filter: TCP port 179
-ze show capture interface eth0 format text                        # Human-readable one-line-per-packet
-ze show capture interface eth0 snap-len 128 format text           # Truncate packets to 128 bytes
-ze show capture interface eth0 format text udp port 53 '|' first 5  # DNS traffic, text output
+<pre><code>ze show capture interface uplink                                  # Capture 100 packets, pcap output
+ze show capture interface uplink '|' first 10                     # Capture 10 packets
+ze show capture interface uplink duration 5s                      # Capture for 5 seconds
+ze show capture interface uplink tcp port 179 '|' first 10        # BPF filter: TCP port 179
+ze show capture interface uplink format text                      # Human-readable one-line-per-packet
+ze show capture interface uplink snap-len 128 format text         # Truncate packets to 128 bytes
+ze show capture interface uplink format text udp port 53 '|' first 5  # DNS traffic, text output
 </code></pre>
 <p>Live packet capture using AF_PACKET raw sockets with BPF filters. Replaces
 <code>tcpdump</code> on gokrazy appliances. Default output is base64-encoded pcap (pipe to
@@ -5472,6 +5491,7 @@ ze install local --dry-run           # preview what would be done
 sudo ze install systemd              # write and enable ze.service
 sudo ze install systemd --start      # install, enable, and start
 ze install systemd --dry-run         # print the unit file, no writes
+# eth0 is the Linux name of the card on the provisioning host
 sudo ./bin/ze-host install remote --interface eth0 --network 10.0.0.0/24 \
   --image /path/to/gokrazy.img \
   --ipxe-dir ./ipxe-boot \
@@ -5603,6 +5623,39 @@ sudo ze uninstall systemd --purge    # also remove the ze user and group
 ze uninstall local                   # remove nothing; name the commands that do
 ze uninstall local --purge           # remove the config directory and database
 </code></pre>
+<h3 id="ze-ipsec">ze ipsec</h3>
+<p><code>sudo ze ipsec hold remove</code> takes the IPsec rules of an earlier Ze out of the Linux kernel, one that
+was killed or that restarted and did not come back. It
+changes nothing while an IPsec engine uses them, and names that process. When there are rules and
+no engine is seen, it watches for 5 seconds whether one appears before it removes them. <code>'|' json</code>, <code>yaml</code>
+and <code>table</code> show the list of what went.</p>
+<table>
+<thead>
+<tr>
+<th>Exit code</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>0</td>
+<td>The rules are gone, or there were none</td>
+</tr>
+<tr>
+<td>1</td>
+<td>It refused, or it failed</td>
+</tr>
+<tr>
+<td>2</td>
+<td>The pipe failed after the removal</td>
+</tr>
+<tr>
+<td>3</td>
+<td>The save failed after the removal</td>
+</tr>
+</tbody>
+</table>
+<p>See <a href="../ipsec/#rules-that-a-killed-ze-leaves-in-the-linux-kernel">Rules that a killed Ze leaves in the Linux kernel</a>.</p>
 <h3 id="ze-kernel">ze kernel</h3>
 <p>Load the Linux kernel modules declared by in-use features in the configuration
 when running on a vendor distribution kernel (a release not ending in <code>-ze</code>).
@@ -8474,7 +8527,7 @@ monitor event &lt;types&gt;
 <tr>
 <td><code>show metrics pool</code></td>
 <td>read-only</td>
-<td>Per-attribute-pool occupancy, dedup rates, and aggregate totals (13 BGP pools)</td>
+<td>Memory use and dedup rate of the 11 tables of BGP route attributes, with totals. <code>live</code> is in use. <code>waiting</code> is released and not freed yet: some always wait, and a number that grows and does not come down means that one read lasts too long (<code>ze show doctor</code> names it). <code>free</code> is room for the next values, and needs no action. <a href="../../architecture/api/commands/#metrics-commands-ze">What each key means</a></td>
 </tr>
 </tbody>
 </table>
@@ -8663,7 +8716,7 @@ active after enabling debug or applying a profile.</p>
 <tr>
 <td><code>show fleet sample storage</code></td>
 <td>read-only</td>
-<td>Hub-wide metric history budgets, effective retention, checkpoint health, and caller-scoped per-device byte usage</td>
+<td>Metric history size, budgets, effective retention, checkpoint health, and per-device byte usage. <code>whole-hub</code> says whether the totals are of the whole hub or of the devices you may read</td>
 </tr>
 <tr>
 <td><code>show fleet alarm</code></td>
@@ -8891,10 +8944,10 @@ active after enabling debug or applying a profile.</p>
         <footer>
             <div class="footer-inner">
                 <div class="footer-bottom">
-                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <span class="footer-copyright">© 2025-2027 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 31 December 2026 22:15 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 2 January 2027 09:00 UTC</span>
                 </div>
             </div>
         </footer>

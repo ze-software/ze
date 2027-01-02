@@ -168,8 +168,8 @@ the class of the rewrite.
 | `protocol tcp_udp` (in firewall or NAT rules) | two terms, one with `protocol tcp` and one with `protocol udp` | applies to both filter chains and NAT chains (`snat`, `dnat`, `masquerade`, `redirect`) | equivalent |
 | `source address <host-ip>` or `destination address <host-ip>` (bare host IP without prefix length) | `source-address <host-ip>/32` (IPv4) or `<host-ip>/128` (IPv6) | Ze accepts a bare host address on input and stores and presents it back as `/32` or `/128`; host bits on an explicit CIDR prefix such as `10.10.10.1/30` are still refused | equivalent |
 | `state established`, `state related` | `connection-state established,related` | one comma list | equivalent |
-| `inbound-interface name <i>`, `outbound-interface name <i>` | `input-interface <i>`, `output-interface <i>` | a PPPoE client is matched by its configured name, as VyOS does. An ethernet is matched only while its kernel name is the configured name | conditional |
-| `firewall group interface-group <g> interface <i>` | `policy interface-group <g> interface [ <i> ... ]`; the term writes `input-interface @<g>` or `output-interface @<g>` | defined once under `policy` and shared across tables; matches the same kernel-name condition as a literal interface match: an ethernet matches only while its kernel name is `<i>` | conditional |
+| `inbound-interface name <i>`, `outbound-interface name <i>` | `input-interface <i>`, `output-interface <i>` | the rule follows the card of the interface, whatever Linux calls it | equivalent |
+| `firewall group interface-group <g> interface <i>` | `policy interface-group <g> interface [ <i> ... ]`; the term writes `input-interface @<g>` or `output-interface @<g>` | defined once under `policy` and shared across tables; follows the card of each interface, as a literal match does | equivalent |
 | `firewall ipv6 ... rule <N> hop-limit eq <M>` | `hop-limit <M>` in the term's `when` block (`ip6` or `inet` table) | exact IPv6 hop-limit match (`0..255`), kernel backend only | not read |
 | `default-action accept\|drop` | chain `policy accept\|drop` | | equivalent |
 | `default-action reject` | a final term `then reject`, chain `policy drop` | Ze's `policy` is accept or drop only | equivalent |
@@ -255,7 +255,7 @@ without the option is not changed.
 | `site-to-site peer <p> remote-address <a>`, `ike-group`, `authentication remote-id` | `site-to-site peer <p>` with the same leaves | | not read |
 | `site-to-site peer <p> local-address <a>` | `site-to-site peer <p> local-address auto` | With `vpn ipsec interface` set, `auto` sends from that interface's first IPv4 address and follows it when it changes (as after a PPPoE reconnect), waiting while the interface has none. Without `interface`, `auto` uses the route's source address at each attempt. A peer that keeps a literal `local-address` stays on that literal | behavior change |
 | `site-to-site peer <p> authentication mode x509`, `x509 ca-certificate`, `x509 certificate` | `authentication mode x509`, `ca-certificate`, `certificate` directly under `authentication` | the `x509` container is deprecated in Ze | not read |
-| `site-to-site peer <p> vti bind <v>` | `vti bind <v>`, plus two `traffic-selector` entries, `0.0.0.0/0` to `0.0.0.0/0` and `::/0` to `::/0` | without the IPv6 selector a VTI over IPv4 carries IPv4 only | not read |
+| `site-to-site peer <p> vti bind <v>` | `vti bind <v>`, plus two `traffic-selector` entries, `0.0.0.0/0` to `0.0.0.0/0` and `::/0` to `::/0`, and `vpn ipsec unmatched bypass` | without the IPv6 selector a VTI over IPv4 carries IPv4 only. Without `unmatched bypass` Ze drops what no IPsec entry names, which VyOS passes, and today also the answers for the LAN ([known defect](../ipsec/index.md#route-based-tunnels-under-discard)) | not read |
 
 <!-- source: internal/plugins/dhcpserver/yang/ze-dhcp-server-conf.yang -- shared-network, subnet, range, static-mapping, server-identifier -->
 <!-- source: internal/plugins/dhcpserver/segment.go -- segment.serverID, segment.withheld -->
@@ -522,7 +522,7 @@ The Ze side is the configuration in `test/parse/vyos-guide-example.ci` with
 these differences: each secret holds its placeholder, the user has
 `plaintext-password "<<SECRET:user-admin-password>>"` in place of the bcrypt
 `password`, and the gRPC `tls-cert` and `tls-key` paths name files the owner
-installs. The blocks below are an excerpt. They omit other rules of that file,
+installs. The Ze side keeps the VyOS names of the interfaces. The blocks below are an excerpt. They omit other rules of that file,
 such as `eth0 { mac { match 02:00:5e:10:00:01; } }`, which carries the `hw-id`
 line of `eth0`:
 

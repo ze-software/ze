@@ -132,7 +132,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <article class="rfc-card rfc-ok"><span>One polarity plus reason</span><strong>2</strong><b>of 18 mandatory requirements</b><p>the requirement admits no counter-case, so one polarity plus a recorded reason supplies the complete test coverage required</p></article>
 <article class="rfc-card rfc-ok"><span>One polarity, unexcused</span><strong>0</strong><b>of 18 mandatory requirements</b><p>one direction is tested, the other is neither tested nor excused, and nothing states which</p></article>
 <article class="rfc-card rfc-ok"><span>Partial test coverage</span><strong>0</strong><b>of 18 mandatory requirements</b><p>scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit</p></article>
-<article class="rfc-card rfc-ok"><span>Tests shown to detect a fault</span><strong>35</strong><b>35 of 41 tests linked to requirements, 6 with no fault record, 0 with a recorded reason for having no fault test and 0 with outdated fault tests</b><p>each test was observed to fail when the code it checks was deliberately broken. The test and its stated claim are checked against the saved record for changes (changing the implementation code alone does not invalidate the record); the deliberate fault is not run again. A requirement Ze&#39;s own code performs counts as Ze verified once at least one linked test covering it has a current fault-detection record (while the compliance gate still requires both positive and negative tests unless annotated), unless the Linux kernel or a library Ze uses performs the behavior</p></article>
+<article class="rfc-card rfc-ok"><span>Tests shown to detect a fault</span><strong>37</strong><b>37 of 43 tests linked to requirements, 6 with no fault record, 0 with a recorded reason for having no fault test and 0 with outdated fault tests</b><p>each test was observed to fail when the code it checks was deliberately broken. The test and its stated claim are checked against the saved record for changes (changing the implementation code alone does not invalidate the record); the deliberate fault is not run again. A requirement Ze&#39;s own code performs counts as Ze verified once at least one linked test covering it has a current fault-detection record (while the compliance gate still requires both positive and negative tests unless annotated), unless the Linux kernel or a library Ze uses performs the behavior</p></article>
 </div>
 <h3>Negative</h3>
 <p>what Ze owes</p>
@@ -251,16 +251,16 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>0</td>
 </tr>
 <tr><td>Test tags</td>
-<td>41</td>
+<td>43</td>
 </tr>
 <tr><td>Tests linked to requirements</td>
-<td>41</td>
+<td>43</td>
 </tr>
 <tr><td>Recorded audit verdicts</td>
 <td>10</td>
 </tr>
 <tr><td>Fault test records</td>
-<td>35</td>
+<td>37</td>
 </tr>
 <tr><td>Summary</td>
 <td><code>standards/rfc/short/rfc4659.md</code></td>
@@ -457,11 +457,13 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>3.4</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4659-3.4-1">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/session_negotiate_test.go#L173" title="internal/component/bgp/reactor/session_negotiate_test.go" target="_blank" rel="noopener"><code>TestOpenAdvertisesVPNv6Capability</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4659_vpnv6_negotiated_send_test.go#L68" title="internal/component/bgp/reactor/rfc4659_vpnv6_negotiated_send_test.go" target="_blank" rel="noopener"><code>TestRFC4659VPNv6RouteSentWhenNegotiated</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4659_vpnv6_negotiated_send_test.go#L129" title="internal/component/bgp/reactor/rfc4659_vpnv6_negotiated_send_test.go" target="_blank" rel="noopener"><code>TestRFC4659VPNv6UpdateAcceptedWhenNegotiated</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4659_vpnv6_relay_test.go#L32" title="internal/component/bgp/reactor/rfc4659_vpnv6_relay_test.go" target="_blank" rel="noopener"><code>TestRFC4659RelayedVPNv6RouteFollowsNegotiation</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4659_vpnv6_negotiated_send_test.go#L76" title="internal/component/bgp/reactor/rfc4659_vpnv6_negotiated_send_test.go" target="_blank" rel="noopener"><code>TestRFC4659VPNv6RouteSentWhenNegotiated</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4659_vpnv6_negotiated_send_test.go#L168" title="internal/component/bgp/reactor/rfc4659_vpnv6_negotiated_send_test.go" target="_blank" rel="noopener"><code>TestRFC4659VPNv6UpdateAcceptedWhenNegotiated</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/session_negotiate_test.go#L218" title="internal/component/bgp/reactor/session_negotiate_test.go" target="_blank" rel="noopener"><code>TestNegotiateWith_VPNv6NotActiveWithoutPeerCapability</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4659_vpnv6_negotiated_send_test.go#L88" title="internal/component/bgp/reactor/rfc4659_vpnv6_negotiated_send_test.go" target="_blank" rel="noopener"><code>TestRFC4659VPNv6RouteWithheldWhenNotNegotiated</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4659_vpnv6_negotiated_send_test.go#L143" title="internal/component/bgp/reactor/rfc4659_vpnv6_negotiated_send_test.go" target="_blank" rel="noopener"><code>TestRFC4659VPNv6UpdateRefusedWhenNotNegotiated</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4659_vpnv6_relay_test.go#L35" title="internal/component/bgp/reactor/rfc4659_vpnv6_relay_test.go" target="_blank" rel="noopener"><code>TestRFC4659RelayedVPNv6RouteFollowsNegotiation</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4659_vpnv6_negotiated_send_test.go#L96" title="internal/component/bgp/reactor/rfc4659_vpnv6_negotiated_send_test.go" target="_blank" rel="noopener"><code>TestRFC4659VPNv6RouteWithheldWhenNotNegotiated</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4659_vpnv6_negotiated_send_test.go#L192" title="internal/component/bgp/reactor/rfc4659_vpnv6_negotiated_send_test.go" target="_blank" rel="noopener"><code>TestRFC4659VPNv6UpdateRefusedWhenNotNegotiated</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4659-4-1">RFC4659-4-1</code></td><td colspan="3"><span class="rfc-subject">The ingress PE Router MUST tunnel IPv6 VPN data over the backbone towards the Egress PE router (Section 4)</span></td></tr>
@@ -778,18 +780,23 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc4659-3.4-1"><code>RFC4659-3.4-1</code></a></h3>
 <p>In order for two PEs to exchange labeled IPv6 VPN NLRIs, they MUST use BGP Capabilities Negotiation to ensure that they both are capable of properly processing such NLRIs. This is done as specified in [BGP-MP] and [BGP-CAP], by using capability code 1 (multiprotocol BGP), with AFI and SAFI values as specified above, in Section 3.2. (§3.4)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Independent rejudgment on 2026-11-24 against RFC 4659 Section 3.4 (&#34;In order for two PEs to exchange labeled IPv6 VPN NLRIs, they MUST use BGP Capabilities Negotiation to ensure that they both are capable of properly processing such NLRIs. This is done as specified in [BGP-MP] and [BGP-CAP], by using capability code 1 (multiprotocol BGP), with AFI and SAFI values as specified above, in Section 3.2.&#34;). Stale cause: ba816230a0 added negotiateForwardTestFamilies(peer, ...) to TestRFC4659VPNv6RouteSentWhenNegotiated and TestRFC4659VPNv6RouteWithheldWhenNotNegotiated so Peer and Session both carry the negotiated family set, and re-took their discrimination records (including a paired break of negotiatedStaticRoutes and session_ownership.go::section with both solo runs green); 86b381c3b4 updated the shared newNegotiateSession helper from localOpen to proposal without altering either tagged function in session_negotiate_test.go. All 6 tagged units assert exact RFC 4659 Section 3.4 obligations with clean positive/negative isolation: TestOpenAdvertisesVPNv6Capability pins capability code 1 AFI=2/SAFI=128 in packed OPEN params; TestNegotiateWith_VPNv6NotActiveWithoutPeerCapability proves intersection leaves VPNv6 inactive when omitted by peer; TestRFC4659VPNv6RouteSentWhenNegotiated and TestRFC4659VPNv6RouteWithheldWhenNotNegotiated prove configured VPNv6 emission (exact 800e2f + 000280 MP_REACH_NLRI) when negotiated and full withholding when only IPv4 was negotiated (IPv4 EOR confirms sync ran); TestRFC4659VPNv6UpdateAcceptedWhenNegotiated and TestRFC4659VPNv6UpdateRefusedWhenNotNegotiated prove validateUpdateFamilies accepts negotiated VPNv6 and refuses unnegotiated VPNv6 with ErrFamilyNotNegotiated. Producer boundary note (AC-8/AC-27): these 6 tagged units prove OPEN advertisement, negotiation intersection, managed configured-route outbound gating, and inbound validation. Commit 735771cf03 also removed the !w.raw exemption in adjOutWrite.section and enabled ownership.filter for parseable raw UPDATE writes in writeUpdateBody (with untagged unit tests TestRawVPNv6RequiresNegotiatedFamily and TestGenericVPNv6FamilyAdmissionControl), while the planned FRR interop scenario bgp-raw-vpnv6-family-admission-frr is verified separately from these 6 tagged units. Verdict: enforced.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Independent rejudgment 2027-01-02 by reading the tree, no test and no break run by the auditor. RFC 4659 Section 3.4: &#39;In order for two PEs to exchange labeled IPv6 VPN NLRIs, they MUST use BGP Capabilities Negotiation&#39;. Covered: the OPEN and the intersection; configured routes; receive through processMessage, delivered once when negotiated and refused with NOTIFICATION 3/9 when not; and TestRFC4659RelayedVPNv6RouteFollowsNegotiation, which reads the sockets of a negotiated and an unnegotiated peer on both forwarding rails. The records break the receive check in session_read.go and the writer&#39;s check in session_ownership.go section. KNOWN REST: stored relay, recovery, operator batch, generic and raw writes end in that same writer check (TestGenericVPNv6FamilyAdmissionControl and TestRawVPNv6RequiresNegotiatedFamily are untagged). projectFwdPolicyRemoval reads the family only to avoid building what the writer must refuse, so it does not decide. Receive with &#39;mode ignore&#39; has no VPN-IPv6 test.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4659_vpnv6_negotiated_send_test.go#L88" title="internal/component/bgp/reactor/rfc4659_vpnv6_negotiated_send_test.go" target="_blank" rel="noopener"><code>TestRFC4659VPNv6RouteWithheldWhenNotNegotiated</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4659_vpnv6_negotiated_send_test.go#L96" title="internal/component/bgp/reactor/rfc4659_vpnv6_negotiated_send_test.go" target="_blank" rel="noopener"><code>TestRFC4659VPNv6RouteWithheldWhenNotNegotiated</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4659_vpnv6_negotiated_send_test.go#L143" title="internal/component/bgp/reactor/rfc4659_vpnv6_negotiated_send_test.go" target="_blank" rel="noopener"><code>TestRFC4659VPNv6UpdateRefusedWhenNotNegotiated</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4659_vpnv6_negotiated_send_test.go#L192" title="internal/component/bgp/reactor/rfc4659_vpnv6_negotiated_send_test.go" target="_blank" rel="noopener"><code>TestRFC4659VPNv6UpdateRefusedWhenNotNegotiated</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4659_vpnv6_relay_test.go#L35" title="internal/component/bgp/reactor/rfc4659_vpnv6_relay_test.go" target="_blank" rel="noopener"><code>TestRFC4659RelayedVPNv6RouteFollowsNegotiation</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -799,12 +806,17 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>not verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4659_vpnv6_negotiated_send_test.go#L68" title="internal/component/bgp/reactor/rfc4659_vpnv6_negotiated_send_test.go" target="_blank" rel="noopener"><code>TestRFC4659VPNv6RouteSentWhenNegotiated</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4659_vpnv6_negotiated_send_test.go#L76" title="internal/component/bgp/reactor/rfc4659_vpnv6_negotiated_send_test.go" target="_blank" rel="noopener"><code>TestRFC4659VPNv6RouteSentWhenNegotiated</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4659_vpnv6_negotiated_send_test.go#L129" title="internal/component/bgp/reactor/rfc4659_vpnv6_negotiated_send_test.go" target="_blank" rel="noopener"><code>TestRFC4659VPNv6UpdateAcceptedWhenNegotiated</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4659_vpnv6_negotiated_send_test.go#L168" title="internal/component/bgp/reactor/rfc4659_vpnv6_negotiated_send_test.go" target="_blank" rel="noopener"><code>TestRFC4659VPNv6UpdateAcceptedWhenNegotiated</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4659_vpnv6_relay_test.go#L32" title="internal/component/bgp/reactor/rfc4659_vpnv6_relay_test.go" target="_blank" rel="noopener"><code>TestRFC4659RelayedVPNv6RouteFollowsNegotiation</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -980,7 +992,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <p>No test carries RFC4659-8-4, so there is no linked test.</p>
 <h3><a href="#rfc4659-8-5"><code>RFC4659-8-5</code></a></h3>
 <p>When the VPN-IPv6 traffic is to be transported using IPv6 tunneling, the BGP Next Hop Field SHALL contain an IPv6 address. (§8)</p>
-<p><strong>Audit verdict:</strong> unimplemented (no code path enforces the requirement), fresh. Re-judged 2026-12-28 against RFC 4659 Section 8, approach (b): &#34;When the VPN-IPv6 traffic is to be transported using IPv6 tunneling, the BGP Next Hop Field SHALL contain an IPv6 address.&#34; Stale because RIBManager.checkRouteBestChange was refactored to delegate to electRoute and RIBManager.checkRouteBestChangeLocked, and Phase 8b added single-AS L3VPN PE VRF import/export (rib_l3vpn_pe.go). Multi-AS Option (b) inter-ASBR VPN-IPv6 over IPv6 tunneling remains unimplemented: UpdateBuilder.buildMPReachVPN encodes 24- and 48-octet VPNv6 next hops for origination and mpReachNextHopHandler validates/rewrites MP_REACH next hops on cross-peer forwarding, while checkRouteBestChange / checkRouteBestChangeLocked still skip mirrorToLocRIB for non-CIDR families (if !cidr) and Phase 8b adds single-AS PE VRF import/export with per-(VRF, AF) OpPop labels rather than ASBR label allocation/swap or inter-AS LSP forwarding, and selectedProjection.prepare only projects IP-prefix routes per table. All four cited code keys remain valid top-level symbols (with checkRouteBestChangeLocked added for the inner decision boundary); no test tags RFC4659-8-5 and the {gap} stands.</p>
+<p><strong>Audit verdict:</strong> unimplemented (no code path enforces the requirement), fresh. Independent re-judgement 2027-01-02 after 742a1f4155, 5708888273 and 8493513473 (attribute tables), by reading; no test was run. RFC 4659 Section 8, approach (b): &#34;When the VPN-IPv6 traffic is to be transported using IPv6 tunneling, the BGP Next Hop Field SHALL contain an IPv6 address.&#34; Only checkRouteBestChangeLocked moved, and only in how it reads the AS path of the winner. Its mirrorToLocRIB still returns before the insert for a family that is not CIDR, so no VPN-IPv6 route gives an ASBR forwarding entry, and a search finds no ASBR label swap or inter-AS forwarding in bgp-rib, sysrib or the FIB writers. The {gap} stands, and no test tags this row.</p>
 <p>No test carries RFC4659-8-5, so there is no linked test.</p>
 <h3><a href="#rfc4659-3.2.1.1-3"><code>RFC4659-3.2.1.1-3</code></a></h3>
 <p>The link-local address shall be included in the Next Hop field if and only if the advertising BGP speaker shares a common subnet with the peer the route is being advertised to [BGP-IPv6]. (§3.2.1.1)</p>
@@ -1294,10 +1306,10 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
         <footer>
             <div class="footer-inner">
                 <div class="footer-bottom">
-                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <span class="footer-copyright">© 2025-2027 Thomas Mangin.</span>
                     <a href="../../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 18 December 2026 03:56 UTC · Updated 31 December 2026 09:53 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:56 UTC · Updated 2 January 2027 09:00 UTC</span>
                 </div>
             </div>
         </footer>

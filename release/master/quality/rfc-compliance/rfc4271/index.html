@@ -132,7 +132,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <article class="rfc-card rfc-ok"><span>One polarity plus reason</span><strong>2</strong><b>of 157 mandatory requirements</b><p>the requirement admits no counter-case, so one polarity plus a recorded reason supplies the complete test coverage required</p></article>
 <article class="rfc-card rfc-ok"><span>One polarity, unexcused</span><strong>0</strong><b>of 157 mandatory requirements</b><p>one direction is tested, the other is neither tested nor excused, and nothing states which</p></article>
 <article class="rfc-card rfc-ok"><span>Partial test coverage</span><strong>0</strong><b>of 157 mandatory requirements</b><p>scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit</p></article>
-<article class="rfc-card rfc-ok"><span>Tests shown to detect a fault</span><strong>464</strong><b>464 of 625 tests linked to requirements, 161 with no fault record, 0 with a recorded reason for having no fault test and 0 with outdated fault tests</b><p>each test was observed to fail when the code it checks was deliberately broken. The test and its stated claim are checked against the saved record for changes (changing the implementation code alone does not invalidate the record); the deliberate fault is not run again. A requirement Ze&#39;s own code performs counts as Ze verified once at least one linked test covering it has a current fault-detection record (while the compliance gate still requires both positive and negative tests unless annotated), unless the Linux kernel or a library Ze uses performs the behavior</p></article>
+<article class="rfc-card rfc-ok"><span>Tests shown to detect a fault</span><strong>480</strong><b>480 of 638 tests linked to requirements, 158 with no fault record, 0 with a recorded reason for having no fault test and 0 with outdated fault tests</b><p>each test was observed to fail when the code it checks was deliberately broken. The test and its stated claim are checked against the saved record for changes (changing the implementation code alone does not invalidate the record); the deliberate fault is not run again. A requirement Ze&#39;s own code performs counts as Ze verified once at least one linked test covering it has a current fault-detection record (while the compliance gate still requires both positive and negative tests unless annotated), unless the Linux kernel or a library Ze uses performs the behavior</p></article>
 </div>
 <h3>Negative</h3>
 <p>what Ze owes</p>
@@ -251,16 +251,16 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>0</td>
 </tr>
 <tr><td>Test tags</td>
-<td>625</td>
+<td>638</td>
 </tr>
 <tr><td>Tests linked to requirements</td>
-<td>625</td>
+<td>638</td>
 </tr>
 <tr><td>Recorded audit verdicts</td>
 <td>119</td>
 </tr>
 <tr><td>Fault test records</td>
-<td>464</td>
+<td>480</td>
 </tr>
 <tr><td>Summary</td>
 <td><code>standards/rfc/short/rfc4271.md</code></td>
@@ -477,7 +477,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>4.3</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4271-4.3-2">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc4271_test.go#L55" title="internal/core/bgp/attribute/rfc4271_test.go" target="_blank" rel="noopener"><code>TestRFC4271PartialBitClearOnSend</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_relay_partial_test.go#L48" title="internal/component/bgp/reactor/rfc4271_relay_partial_test.go" target="_blank" rel="noopener"><code>TestRFC4271PartialClearedOnTheRelayedWire</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_relay_partial_test.go#L47" title="internal/component/bgp/reactor/rfc4271_relay_partial_test.go" target="_blank" rel="noopener"><code>TestRFC4271PartialClearedOnTheRelayedWire</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_test.go#L1360" title="internal/component/bgp/reactor/rfc4271_test.go" target="_blank" rel="noopener"><code>TestRFC4271PartialNotSetOnRecognizedOrNonTransitive</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/storage/rfc4271_test.go#L47" title="internal/component/bgp/plugins/rib/storage/rfc4271_test.go" target="_blank" rel="noopener"><code>TestRFC4271PartialBitClearedOnReadvertisedWellKnown</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/rib/rfc4271_partial_test.go#L75" title="internal/component/bgp/rib/rfc4271_partial_test.go" target="_blank" rel="noopener"><code>TestRFC4271PartialClearedWhenTheRailReadvertises</code></a></span></div>
@@ -622,8 +622,8 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_test.go#L1396" title="internal/component/bgp/reactor/rfc4271_test.go" target="_blank" rel="noopener"><code>TestRFC4271PartialFromPreviousASNeverCleared</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/bgp/attribute/rfc4271_test.go#L198" title="internal/core/bgp/attribute/rfc4271_test.go" target="_blank" rel="noopener"><code>TestRFC4271PartialFromPreviousASNotCleared</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_partial_session_wire_test.go#L26" title="internal/component/bgp/reactor/rfc4271_partial_session_wire_test.go" target="_blank" rel="noopener"><code>TestReceivedPartialSurvivesOrdinarySessionWire</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_partial_negative_test.go#L42" title="internal/component/bgp/reactor/rfc4271_partial_negative_test.go" target="_blank" rel="noopener"><code>TestRFC4271CompleteRecognizedTransitiveStaysClearOnSessionWire</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_partial_negative_test.go#L132" title="internal/component/bgp/reactor/rfc4271_partial_negative_test.go" target="_blank" rel="noopener"><code>TestRFC4271PartialClearedOutsideOptionalTransitiveOnRelayedWire</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_partial_negative_test.go#L41" title="internal/component/bgp/reactor/rfc4271_partial_negative_test.go" target="_blank" rel="noopener"><code>TestRFC4271CompleteRecognizedTransitiveStaysClearOnSessionWire</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_partial_negative_test.go#L131" title="internal/component/bgp/reactor/rfc4271_partial_negative_test.go" target="_blank" rel="noopener"><code>TestRFC4271PartialClearedOutsideOptionalTransitiveOnRelayedWire</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4271-5-5">RFC4271-5-5</code></td><td colspan="3"><span class="rfc-subject">Unrecognized non-transitive optional attributes MUST be quietly ignored and not passed along to other BGP peers. (§5)</span></td></tr>
@@ -800,8 +800,8 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>5.1.5</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4271-5.1.5-4">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/bestpath_test.go#L207" title="internal/component/bgp/plugins/rib/bestpath_test.go" target="_blank" rel="noopener"><code>TestBestPath_LocalPref</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/bestpath_test.go#L209" title="internal/component/bgp/plugins/rib/bestpath_test.go" target="_blank" rel="noopener"><code>TestBestPath_LocalPref</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/bestpath_test.go#L208" title="internal/component/bgp/plugins/rib/bestpath_test.go" target="_blank" rel="noopener"><code>TestBestPath_LocalPref</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/bestpath_test.go#L210" title="internal/component/bgp/plugins/rib/bestpath_test.go" target="_blank" rel="noopener"><code>TestBestPath_LocalPref</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4271-5.1.6-1">RFC4271-5.1.6-1</code></td><td colspan="3"><span class="rfc-subject">A BGP speaker that receives a route with the ATOMIC_AGGREGATE attribute MUST NOT make any NLRI of that route more specific (as defined in 9.1.4) when advertising this route to other BGP speakers. (§5.1.6)</span></td></tr>
@@ -809,11 +809,11 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST NOT</td>
 <td>5.1.6</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4271-5.1.6-1">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_atomic_aggregate_mp_replay_proof_test.go#L32" title="internal/component/bgp/reactor/rfc4271_atomic_aggregate_mp_replay_proof_test.go" target="_blank" rel="noopener"><code>TestRFC4271AtomicAggregateMPNLRIRelayPreservesExactPrefix</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_atomic_aggregate_mp_replay_proof_test.go#L31" title="internal/component/bgp/reactor/rfc4271_atomic_aggregate_mp_replay_proof_test.go" target="_blank" rel="noopener"><code>TestRFC4271AtomicAggregateMPNLRIRelayPreservesExactPrefix</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_atomic_aggregate_relay_proof_test.go#L20" title="internal/component/bgp/reactor/rfc4271_atomic_aggregate_relay_proof_test.go" target="_blank" rel="noopener"><code>TestRFC4271AtomicAggregateRelayPreservesExactNLRI</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_atomic_aggregate_mp_replay_proof_test.go#L117" title="internal/component/bgp/reactor/rfc4271_atomic_aggregate_mp_replay_proof_test.go" target="_blank" rel="noopener"><code>TestRFC4271AtomicAggregateMPNLRIAndNativeFamiliesRefuseDeaggregation</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_atomic_aggregate_mp_replay_proof_test.go#L116" title="internal/component/bgp/reactor/rfc4271_atomic_aggregate_mp_replay_proof_test.go" target="_blank" rel="noopener"><code>TestRFC4271AtomicAggregateMPNLRIAndNativeFamiliesRefuseDeaggregation</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_atomic_aggregate_policy_rewrite_test.go#L29" title="internal/component/bgp/reactor/rfc4271_atomic_aggregate_policy_rewrite_test.go" target="_blank" rel="noopener"><code>TestRFC4271AtomicAggregatePolicyRewriteDoesNotDeaggregate</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_atomic_aggregate_mp_replay_proof_test.go#L249" title="internal/component/bgp/reactor/rfc4271_atomic_aggregate_mp_replay_proof_test.go" target="_blank" rel="noopener"><code>TestRFC4271AtomicAggregateStoredReplayRefusesDeaggregationAndWithdraws</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_atomic_aggregate_mp_replay_proof_test.go#L248" title="internal/component/bgp/reactor/rfc4271_atomic_aggregate_mp_replay_proof_test.go" target="_blank" rel="noopener"><code>TestRFC4271AtomicAggregateStoredReplayRefusesDeaggregationAndWithdraws</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_atomic_aggregate_relay_proof_test.go#L47" title="internal/component/bgp/reactor/rfc4271_atomic_aggregate_relay_proof_test.go" target="_blank" rel="noopener"><code>TestRFC4271IndependentSpecificRoutesRemainAdvertisable</code></a></span></div>
 </div></td>
 </tr>
@@ -824,8 +824,10 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4271-6.1-1">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_header_error_peer_test.go#L128" title="internal/component/bgp/reactor/rfc4271_header_error_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271MessageHeaderBadLengthIsReported</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_header_error_peer_test.go#L29" title="internal/component/bgp/reactor/rfc4271_header_error_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271MessageHeaderErrorIsReported</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_header_error_peer_test.go#L158" title="internal/component/bgp/reactor/rfc4271_header_error_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271UnknownMessageTypeIsReported</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_header_error_peer_test.go#L174" title="internal/component/bgp/reactor/rfc4271_header_error_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271MessageHeaderAtTheBoundsIsAccepted</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_second_connection_header_test.go#L86" title="internal/component/bgp/reactor/rfc4271_second_connection_header_test.go" target="_blank" rel="noopener"><code>TestRFC4271SecondConnectionHeaderErrorIsReported</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_second_connection_header_test.go#L112" title="internal/component/bgp/reactor/rfc4271_second_connection_header_test.go" target="_blank" rel="noopener"><code>TestRFC4271SecondConnectionOverLengthIsReported</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_header_error_peer_test.go#L159" title="internal/component/bgp/reactor/rfc4271_header_error_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271UnknownMessageTypeIsReported</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_header_error_peer_test.go#L190" title="internal/component/bgp/reactor/rfc4271_header_error_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271MessageHeaderAtTheBoundsIsAccepted</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_opensent_error_peer_test.go#L201" title="internal/component/bgp/reactor/rfc4271_opensent_error_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271OpenSentWellFormedOpenKeepsTheConnection</code></a></span></div>
 </div></td>
 </tr>
@@ -845,7 +847,9 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4271-6.1-3">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_header_error_peer_test.go#L129" title="internal/component/bgp/reactor/rfc4271_header_error_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271MessageHeaderBadLengthIsReported</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_header_error_peer_test.go#L31" title="internal/component/bgp/reactor/rfc4271_header_error_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271MessageHeaderErrorIsReported</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_header_error_peer_test.go#L175" title="internal/component/bgp/reactor/rfc4271_header_error_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271MessageHeaderAtTheBoundsIsAccepted</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_second_connection_header_test.go#L87" title="internal/component/bgp/reactor/rfc4271_second_connection_header_test.go" target="_blank" rel="noopener"><code>TestRFC4271SecondConnectionHeaderErrorIsReported</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_second_connection_header_test.go#L113" title="internal/component/bgp/reactor/rfc4271_second_connection_header_test.go" target="_blank" rel="noopener"><code>TestRFC4271SecondConnectionOverLengthIsReported</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_header_error_peer_test.go#L191" title="internal/component/bgp/reactor/rfc4271_header_error_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271MessageHeaderAtTheBoundsIsAccepted</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_header_bounds_peer_test.go#L49" title="internal/component/bgp/reactor/rfc4271_header_bounds_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271MessageHeaderAtTheUpperBoundsIsAccepted</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_opensent_error_peer_test.go#L203" title="internal/component/bgp/reactor/rfc4271_opensent_error_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271OpenSentWellFormedOpenKeepsTheConnection</code></a></span></div>
 </div></td>
@@ -855,8 +859,8 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>6.1</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4271-6.1-4">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_header_error_peer_test.go#L159" title="internal/component/bgp/reactor/rfc4271_header_error_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271UnknownMessageTypeIsReported</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_header_error_peer_test.go#L176" title="internal/component/bgp/reactor/rfc4271_header_error_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271MessageHeaderAtTheBoundsIsAccepted</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_header_error_peer_test.go#L160" title="internal/component/bgp/reactor/rfc4271_header_error_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271UnknownMessageTypeIsReported</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_header_error_peer_test.go#L192" title="internal/component/bgp/reactor/rfc4271_header_error_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271MessageHeaderAtTheBoundsIsAccepted</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4271-6.2-3">RFC4271-6.2-3</code></td><td colspan="3"><span class="rfc-subject">All errors detected while processing the OPEN message MUST be indicated by sending the NOTIFICATION message with the Error Code OPEN Message Error. (§6.2)</span></td></tr>
@@ -865,11 +869,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>6.2</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4271-6.2-3">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_open_errors_all_classes_proof_test.go#L220" title="internal/component/bgp/reactor/rfc4271_open_errors_all_classes_proof_test.go" target="_blank" rel="noopener"><code>TestRFC4271AllOPENValidationClassesSendOpenMessageError</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_open_refusal_code_test.go#L58" title="internal/component/bgp/reactor/rfc4271_open_refusal_code_test.go" target="_blank" rel="noopener"><code>TestRFC4271OpenRefusalWithoutACodeIsAnOpenMessageError</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_open_framing_proof_test.go#L25" title="internal/component/bgp/reactor/rfc4271_open_framing_proof_test.go" target="_blank" rel="noopener"><code>TestRFC4271OuterOPENFramingErrorsNotify</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_open_errors_all_classes_proof_test.go#L305" title="internal/component/bgp/reactor/rfc4271_open_errors_all_classes_proof_test.go" target="_blank" rel="noopener"><code>TestRFC4271PendingAllOPENValidationClassesSendOpenMessageError</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_open_framing_proof_test.go#L60" title="internal/component/bgp/reactor/rfc4271_open_framing_proof_test.go" target="_blank" rel="noopener"><code>TestRFC4271PendingOuterOPENFramingErrorsNotify</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_open_framing_proof_test.go#L42" title="internal/component/bgp/reactor/rfc4271_open_framing_proof_test.go" target="_blank" rel="noopener"><code>TestRFC4271ExactOuterOPENFramingCompletesTheHandshake</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_open_errors_all_classes_proof_test.go#L413" title="internal/component/bgp/reactor/rfc4271_open_errors_all_classes_proof_test.go" target="_blank" rel="noopener"><code>TestRFC4271ValidOPENControlsAdvanceWithoutOpenMessageError</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_open_errors_all_classes_proof_test.go#L424" title="internal/component/bgp/reactor/rfc4271_open_errors_all_classes_proof_test.go" target="_blank" rel="noopener"><code>TestRFC4271ValidOPENControlsAdvanceWithoutOpenMessageError</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_open_framing_proof_test.go#L109" title="internal/component/bgp/reactor/rfc4271_open_framing_proof_test.go" target="_blank" rel="noopener"><code>TestRFC4271ValidPendingOPENRemainsACollision</code></a></span></div>
 </div></td>
 </tr>
@@ -890,16 +895,24 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST NOT</td>
 <td>6.7</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4271-6.7-1">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/session_prefix_test.go#L116" title="internal/component/bgp/reactor/session_prefix_test.go" target="_blank" rel="noopener"><code>TestPrefixExceedTeardown</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_prefix_limit_cease_peer_test.go#L90" title="internal/component/bgp/reactor/rfc4271_prefix_limit_cease_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271PrefixLimitTeardownSendsCease</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/session_prefix_test.go#L124" title="internal/component/bgp/reactor/session_prefix_test.go" target="_blank" rel="noopener"><code>TestPrefixExceedTeardown</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_prefix_limit_cease_peer_test.go#L91" title="internal/component/bgp/reactor/rfc4271_prefix_limit_cease_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271PrefixLimitTeardownSendsCease</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_fsm_teardown_peer_test.go#L239" title="internal/component/bgp/reactor/rfc4271_fsm_teardown_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271EstablishedHoldTimerExpiryRunsTheEvent10List</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_established_teardown_peer_test.go#L131" title="internal/component/bgp/reactor/rfc4271_established_teardown_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271EstablishedUpdateErrorReleasesTheConnection</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_header_error_peer_test.go#L130" title="internal/component/bgp/reactor/rfc4271_header_error_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271MessageHeaderBadLengthIsReported</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_header_error_peer_test.go#L32" title="internal/component/bgp/reactor/rfc4271_header_error_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271MessageHeaderErrorIsReported</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_fsm_error_peer_test.go#L95" title="internal/component/bgp/reactor/rfc4271_fsm_error_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271OpenConfirmUpdateIsAnFSMError</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_opensent_error_peer_test.go#L126" title="internal/component/bgp/reactor/rfc4271_opensent_error_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271OpenSentErrorReleasesTheConnection</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_fsm_error_peer_test.go#L58" title="internal/component/bgp/reactor/rfc4271_fsm_error_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271OpenSentUnexpectedMessageIsAnFSMError</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_open_errors_all_classes_proof_test.go#L314" title="internal/component/bgp/reactor/rfc4271_open_errors_all_classes_proof_test.go" target="_blank" rel="noopener"><code>TestRFC4271PendingAllOPENValidationClassesSendOpenMessageError</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_header_error_peer_test.go#L175" title="internal/component/bgp/reactor/rfc4271_header_error_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271UnknownTypeInEstablishedDrawsNoCease</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_update_error_cease_peer_test.go#L82" title="internal/component/bgp/reactor/rfc4271_update_error_cease_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271UnrecognizedWellKnownAttributeDrawsNoCease</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_test.go#L877" title="internal/component/bgp/reactor/rfc4271_test.go" target="_blank" rel="noopener"><code>TestRFC4271UpdateErrorReportedAsUpdateMessageError</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/session_bfd_strict_test.go#L723" title="internal/component/bgp/reactor/session_bfd_strict_test.go" target="_blank" rel="noopener"><code>TestSessionBFDStrictSecondOpenIsAnFSMErrorOnTheWire</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_update_error_cease_peer_test.go#L56" title="internal/component/bgp/reactor/rfc4271_update_error_cease_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271UpdateFieldSyntaxErrorDrawsNoCease</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8654_bad_length_session_test.go#L30" title="internal/component/bgp/reactor/rfc8654_bad_length_session_test.go" target="_blank" rel="noopener"><code>TestRFC8654OverLengthUpdateFollowsRFC4271ErrorHandling</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7313_error_scope_test.go#L127" title="internal/component/bgp/reactor/rfc7313_error_scope_test.go" target="_blank" rel="noopener"><code>TestRouteRefreshBadLengthWithoutCapability70</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/session_bfd_strict_test.go#L713" title="internal/component/bgp/reactor/session_bfd_strict_test.go" target="_blank" rel="noopener"><code>TestSessionBFDStrictSecondOpenIsAnFSMErrorOnTheWire</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/session_test.go#L1906" title="internal/component/bgp/reactor/session_test.go" target="_blank" rel="noopener"><code>TestSessionNonNegotiatedMPFamilyNotification</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4271-8.2.1-1">RFC4271-8.2.1-1</code></td><td colspan="3"><span class="rfc-subject">BGP MUST maintain a separate FSM for each configured peer (§8.2.1)</span></td></tr>
@@ -1262,8 +1275,8 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>8.2.2</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4271-8.2.2-36">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_delay_open_events_test.go#L368" title="internal/component/bgp/reactor/rfc4271_delay_open_events_test.go" target="_blank" rel="noopener"><code>TestRFC4271DelayOpenVersionErrorReleasesTheConnection</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_delay_open_events_test.go#L385" title="internal/component/bgp/reactor/rfc4271_delay_open_events_test.go" target="_blank" rel="noopener"><code>TestRFC4271DelayOpenCeaseCountsTheAttempt</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_delay_open_events_test.go#L370" title="internal/component/bgp/reactor/rfc4271_delay_open_events_test.go" target="_blank" rel="noopener"><code>TestRFC4271DelayOpenVersionErrorReleasesTheConnection</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_delay_open_events_test.go#L387" title="internal/component/bgp/reactor/rfc4271_delay_open_events_test.go" target="_blank" rel="noopener"><code>TestRFC4271DelayOpenCeaseCountsTheAttempt</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4271-8.2.2-37">RFC4271-8.2.2-37</code></td><td colspan="3"><span class="rfc-subject">If the HoldTimer_Expires (Event 10), the local system: - sends a NOTIFICATION message with the error code Hold Timer Expired, - sets the ConnectRetryTimer to zero, - releases all BGP resources, - drops the TCP connection, - increments the ConnectRetryCounter (§8.2.2)</span></td></tr>
@@ -1876,10 +1889,10 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>6.7</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4271-6.7-4">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/session_prefix_test.go#L113" title="internal/component/bgp/reactor/session_prefix_test.go" target="_blank" rel="noopener"><code>TestPrefixExceedTeardown</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_prefix_limit_cease_peer_test.go#L89" title="internal/component/bgp/reactor/rfc4271_prefix_limit_cease_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271PrefixLimitTeardownSendsCease</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/session_prefix_test.go#L150" title="internal/component/bgp/reactor/session_prefix_test.go" target="_blank" rel="noopener"><code>TestPrefixExceedDrop</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_prefix_limit_cease_peer_test.go#L114" title="internal/component/bgp/reactor/rfc4271_prefix_limit_cease_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271PrefixLimitWithoutTeardownSendsNoCease</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/session_prefix_test.go#L119" title="internal/component/bgp/reactor/session_prefix_test.go" target="_blank" rel="noopener"><code>TestPrefixExceedTeardown</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_prefix_limit_cease_peer_test.go#L90" title="internal/component/bgp/reactor/rfc4271_prefix_limit_cease_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271PrefixLimitTeardownSendsCease</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/session_prefix_test.go#L166" title="internal/component/bgp/reactor/session_prefix_test.go" target="_blank" rel="noopener"><code>TestPrefixExceedDrop</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_prefix_limit_cease_peer_test.go#L117" title="internal/component/bgp/reactor/rfc4271_prefix_limit_cease_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271PrefixLimitWithoutTeardownSendsNoCease</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4271-6.8-1">RFC4271-6.8-1</code></td><td colspan="3"><span class="rfc-subject">In the event of connection collision, one of the connections MUST be closed (§6.8)</span></td></tr>
@@ -1908,9 +1921,9 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>9</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4271-9-1">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_receive_decision_test.go#L98" title="internal/component/bgp/plugins/rib/rfc4271_receive_decision_test.go" target="_blank" rel="noopener"><code>TestRFC4271ReceivedWithdrawalRemovesTheRouteFromAdjRIBIn</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/storage/rfc4271_test.go#L205" title="internal/component/bgp/plugins/rib/storage/rfc4271_test.go" target="_blank" rel="noopener"><code>TestRFC4271WithdrawRemovesFromAdjRIBIn</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/storage/rfc4271_test.go#L209" title="internal/component/bgp/plugins/rib/storage/rfc4271_test.go" target="_blank" rel="noopener"><code>TestRFC4271WithdrawRemovesFromAdjRIBIn</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_receive_decision_test.go#L124" title="internal/component/bgp/plugins/rib/rfc4271_receive_decision_test.go" target="_blank" rel="noopener"><code>TestRFC4271ReceivedWithdrawalRemovesOnlyTheNamedRoutes</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/storage/rfc4271_test.go#L210" title="internal/component/bgp/plugins/rib/storage/rfc4271_test.go" target="_blank" rel="noopener"><code>TestRFC4271WithdrawRemovesFromAdjRIBIn</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/storage/rfc4271_test.go#L214" title="internal/component/bgp/plugins/rib/storage/rfc4271_test.go" target="_blank" rel="noopener"><code>TestRFC4271WithdrawRemovesFromAdjRIBIn</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4271-9-2">RFC4271-9-2</code></td><td colspan="3"><span class="rfc-subject">If the UPDATE message contains a feasible route, the Adj-RIB-In will be updated with this route as follows: if the NLRI of the new route is identical to the one the route currently has stored in the Adj- RIB-In, then the new route SHALL replace the older route in the Adj- RIB-In, thus implicitly withdrawing the older route from service. (§9)</span></td></tr>
@@ -1918,11 +1931,11 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>SHALL</td>
 <td>9</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4271-9-2">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_denied_replacement_test.go#L53" title="internal/component/bgp/reactor/rfc4271_denied_replacement_test.go" target="_blank" rel="noopener"><code>TestRFC4271PolicyDeniedReplacementWithdrawsTheOlderPath</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_denied_replacement_test.go#L54" title="internal/component/bgp/reactor/rfc4271_denied_replacement_test.go" target="_blank" rel="noopener"><code>TestRFC4271PolicyDeniedReplacementWithdrawsTheOlderPath</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_receive_decision_test.go#L150" title="internal/component/bgp/plugins/rib/rfc4271_receive_decision_test.go" target="_blank" rel="noopener"><code>TestRFC4271ReceivedRouteWithIdenticalNLRIReplacesTheOlder</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/storage/rfc4271_test.go#L179" title="internal/component/bgp/plugins/rib/storage/rfc4271_test.go" target="_blank" rel="noopener"><code>TestRFC4271SamePrefixReplacesRatherThanAccumulates</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/storage/rfc4271_test.go#L181" title="internal/component/bgp/plugins/rib/storage/rfc4271_test.go" target="_blank" rel="noopener"><code>TestRFC4271SamePrefixReplacesRatherThanAccumulates</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_receive_decision_test.go#L171" title="internal/component/bgp/plugins/rib/rfc4271_receive_decision_test.go" target="_blank" rel="noopener"><code>TestRFC4271ReplacementWithdrawsTheOlderRouteEvenWhenItWasBetter</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/storage/rfc4271_test.go#L207" title="internal/component/bgp/plugins/rib/storage/rfc4271_test.go" target="_blank" rel="noopener"><code>TestRFC4271WithdrawRemovesFromAdjRIBIn</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/storage/rfc4271_test.go#L211" title="internal/component/bgp/plugins/rib/storage/rfc4271_test.go" target="_blank" rel="noopener"><code>TestRFC4271WithdrawRemovesFromAdjRIBIn</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4271-9-3">RFC4271-9-3</code></td><td colspan="3"><span class="rfc-subject">Once the BGP speaker updates the Adj-RIB-In, the speaker SHALL run its Decision Process. (§9)</span></td></tr>
@@ -2036,13 +2049,13 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4271-9.1.2.2-1">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_bgp_identifier_test.go#L91" title="internal/component/bgp/plugins/rib/rfc4271_bgp_identifier_test.go" target="_blank" rel="noopener"><code>TestBestPathStepFComparesThePeerBGPIdentifier</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_bgp_identifier_json_test.go#L82" title="internal/component/bgp/plugins/rib/rfc4271_bgp_identifier_json_test.go" target="_blank" rel="noopener"><code>TestBestPathStepFComparesThePeerBGPIdentifierOnTheJSONRail</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/bestpath_test.go#L540" title="internal/component/bgp/plugins/rib/bestpath_test.go" target="_blank" rel="noopener"><code>TestBestPath_FullTiebreak</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/bestpath_test.go#L541" title="internal/component/bgp/plugins/rib/bestpath_test.go" target="_blank" rel="noopener"><code>TestBestPath_FullTiebreak</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_criteria_order_test.go#L44" title="internal/component/bgp/plugins/rib/rfc4271_criteria_order_test.go" target="_blank" rel="noopener"><code>TestRFC4271AdjacentCriteriaApplyInTheOrderSpecified</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_whole_set_med_test.go#L43" title="internal/component/bgp/plugins/rib/rfc4271_whole_set_med_test.go" target="_blank" rel="noopener"><code>TestRFC4271WholeSetMEDBeforeLaterCriteria</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_whole_set_med_test.go#L187" title="internal/component/bgp/plugins/rib/rfc4271_whole_set_med_test.go" target="_blank" rel="noopener"><code>TestRFC4271WholeSetMEDRIBBestChange</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_bgp_identifier_test.go#L120" title="internal/component/bgp/plugins/rib/rfc4271_bgp_identifier_test.go" target="_blank" rel="noopener"><code>TestBestPathEqualBGPIdentifiersFallThroughToPeerAddress</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_bgp_identifier_json_test.go#L111" title="internal/component/bgp/plugins/rib/rfc4271_bgp_identifier_json_test.go" target="_blank" rel="noopener"><code>TestBestPathEqualBGPIdentifiersOnTheJSONRailFallThroughToPeerAddress</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/bestpath_test.go#L325" title="internal/component/bgp/plugins/rib/bestpath_test.go" target="_blank" rel="noopener"><code>TestBestPath_MED_SameNeighborAS</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/bestpath_test.go#L326" title="internal/component/bgp/plugins/rib/bestpath_test.go" target="_blank" rel="noopener"><code>TestBestPath_MED_SameNeighborAS</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_whole_set_med_test.go#L103" title="internal/component/bgp/plugins/rib/rfc4271_whole_set_med_test.go" target="_blank" rel="noopener"><code>TestRFC4271WholeSetMEDEarlierCriteria</code></a></span></div>
 </div></td>
 </tr>
@@ -2064,12 +2077,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>9.1.2.2</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4271-9.1.2.2-3">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/bestpath_test.go#L329" title="internal/component/bgp/plugins/rib/bestpath_test.go" target="_blank" rel="noopener"><code>TestBestPath_MED_SameNeighborAS</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_ibgp_aggregate_med_test.go#L63" title="internal/component/bgp/plugins/rib/rfc4271_ibgp_aggregate_med_test.go" target="_blank" rel="noopener"><code>TestRFC4271IBGPAggregatesLedByASSetsCompareMED</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/bestpath_test.go#L330" title="internal/component/bgp/plugins/rib/bestpath_test.go" target="_blank" rel="noopener"><code>TestBestPath_MED_SameNeighborAS</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_ibgp_aggregate_med_test.go#L66" title="internal/component/bgp/plugins/rib/rfc4271_ibgp_aggregate_med_test.go" target="_blank" rel="noopener"><code>TestRFC4271IBGPAggregatesLedByASSetsCompareMED</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_ibgp_med_test.go#L42" title="internal/component/bgp/plugins/rib/rfc4271_ibgp_med_test.go" target="_blank" rel="noopener"><code>TestRFC4271IBGPLocallyOriginatedRoutesCompareMED</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/bestpath_test.go#L332" title="internal/component/bgp/plugins/rib/bestpath_test.go" target="_blank" rel="noopener"><code>TestBestPath_MED_SameNeighborAS</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/bestpath_test.go#L333" title="internal/component/bgp/plugins/rib/bestpath_test.go" target="_blank" rel="noopener"><code>TestBestPath_MED_SameNeighborAS</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_ibgp_med_test.go#L60" title="internal/component/bgp/plugins/rib/rfc4271_ibgp_med_test.go" target="_blank" rel="noopener"><code>TestRFC4271IBGPMEDIsNotSkippedWhenLaterStepsDisagree</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_ibgp_aggregate_med_test.go#L83" title="internal/component/bgp/plugins/rib/rfc4271_ibgp_aggregate_med_test.go" target="_blank" rel="noopener"><code>TestRFC4271IBGPRouteLedByASSequenceKeepsItsNeighborAS</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_ibgp_aggregate_med_test.go#L86" title="internal/component/bgp/plugins/rib/rfc4271_ibgp_aggregate_med_test.go" target="_blank" rel="noopener"><code>TestRFC4271IBGPRouteLedByASSequenceKeepsItsNeighborAS</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4271-9.1.2.2-4">RFC4271-9.1.2.2-4</code></td><td colspan="3"><span class="rfc-subject">Routes that do not have the MULTI_EXIT_DISC attribute are considered to have the lowest possible MULTI_EXIT_DISC value (§9.1.2.2)</span></td></tr>
@@ -2086,10 +2099,10 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>SHALL NOT</td>
 <td>9.1.3</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4271-9.2-2">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_forked_forwardability_proof_test.go#L421" title="internal/component/bgp/plugins/rib/rfc4271_forked_forwardability_proof_test.go" target="_blank" rel="noopener"><code>TestRFC4271ForkedRemotePublicationForwardableAtStableRevision</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_forked_forwardability_proof_test.go#L417" title="internal/component/bgp/plugins/rib/rfc4271_forked_forwardability_proof_test.go" target="_blank" rel="noopener"><code>TestRFC4271ForkedRemotePublicationForwardableAtStableRevision</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_forwardability_session_test.go#L37" title="internal/component/bgp/reactor/rfc4271_forwardability_session_test.go" target="_blank" rel="noopener"><code>TestRFC4271OrdinaryOutputRequiresForwardableRoute</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_forked_forwardability_proof_test.go#L484" title="internal/component/bgp/plugins/rib/rfc4271_forked_forwardability_proof_test.go" target="_blank" rel="noopener"><code>TestRFC4271ForkedProspectiveResolutionExcludesUnforwardableRoutes</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_forked_forwardability_proof_test.go#L536" title="internal/component/bgp/plugins/rib/rfc4271_forked_forwardability_proof_test.go" target="_blank" rel="noopener"><code>TestRFC4271ForkedRevisionInvalidationWithdrawsOnReachabilityLoss</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_forked_forwardability_proof_test.go#L480" title="internal/component/bgp/plugins/rib/rfc4271_forked_forwardability_proof_test.go" target="_blank" rel="noopener"><code>TestRFC4271ForkedProspectiveResolutionExcludesUnforwardableRoutes</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_forked_forwardability_proof_test.go#L532" title="internal/component/bgp/plugins/rib/rfc4271_forked_forwardability_proof_test.go" target="_blank" rel="noopener"><code>TestRFC4271ForkedRevisionInvalidationWithdrawsOnReachabilityLoss</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_forwardability_session_test.go#L92" title="internal/component/bgp/reactor/rfc4271_forwardability_session_test.go" target="_blank" rel="noopener"><code>TestRFC4271OrdinaryOutputRequiresForwardableRoute</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_forwardability_session_test.go#L167" title="internal/component/bgp/reactor/rfc4271_forwardability_session_test.go" target="_blank" rel="noopener"><code>TestRFC4271OrdinaryReplacementRecipientSkipsUnresolvedRoute</code></a></span></div>
 </div></td>
@@ -2100,13 +2113,13 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>9.1.3</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC4271-9.2-3">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_egress_exclusion_withdraw_proof_test.go#L20" title="internal/component/bgp/reactor/rfc4271_egress_exclusion_withdraw_proof_test.go" target="_blank" rel="noopener"><code>TestRFC4271ExportExclusionWithdrawsPreviouslyAdvertisedRoute</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_selected_exclusion_boundary_proof_test.go#L136" title="internal/component/bgp/reactor/rfc4271_selected_exclusion_boundary_proof_test.go" target="_blank" rel="noopener"><code>TestRFC4271FramedForkedSelectRoutesExclusionWithdrawsPriorRoute</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_selected_exclusion_boundary_proof_test.go#L135" title="internal/component/bgp/reactor/rfc4271_selected_exclusion_boundary_proof_test.go" target="_blank" rel="noopener"><code>TestRFC4271FramedForkedSelectRoutesExclusionWithdrawsPriorRoute</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_selected_advertisement_test.go#L228" title="internal/component/bgp/reactor/rfc4271_selected_advertisement_test.go" target="_blank" rel="noopener"><code>TestRFC4271OrdinarySelectedExportDenialWithdraws</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_selected_exclusion_boundary_proof_test.go#L499" title="internal/component/bgp/reactor/rfc4271_selected_exclusion_boundary_proof_test.go" target="_blank" rel="noopener"><code>TestRFC4271RouteServerExportExclusionWithdrawsPreviouslyAdvertisedRoute</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_selected_exclusion_boundary_proof_test.go#L326" title="internal/component/bgp/reactor/rfc4271_selected_exclusion_boundary_proof_test.go" target="_blank" rel="noopener"><code>TestRFC4271SelectedMixedOriginExclusionWithdrawsPriorRoute</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_selected_exclusion_boundary_proof_test.go#L418" title="internal/component/bgp/reactor/rfc4271_selected_exclusion_boundary_proof_test.go" target="_blank" rel="noopener"><code>TestRFC4271SelectedRefreshAndStaleReplayExclusionWithdrawsPriorRoute</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_selected_exclusion_boundary_proof_test.go#L498" title="internal/component/bgp/reactor/rfc4271_selected_exclusion_boundary_proof_test.go" target="_blank" rel="noopener"><code>TestRFC4271RouteServerExportExclusionWithdrawsPreviouslyAdvertisedRoute</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_selected_exclusion_boundary_proof_test.go#L325" title="internal/component/bgp/reactor/rfc4271_selected_exclusion_boundary_proof_test.go" target="_blank" rel="noopener"><code>TestRFC4271SelectedMixedOriginExclusionWithdrawsPriorRoute</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_selected_exclusion_boundary_proof_test.go#L417" title="internal/component/bgp/reactor/rfc4271_selected_exclusion_boundary_proof_test.go" target="_blank" rel="noopener"><code>TestRFC4271SelectedRefreshAndStaleReplayExclusionWithdrawsPriorRoute</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_egress_exclusion_withdraw_proof_test.go#L49" title="internal/component/bgp/reactor/rfc4271_egress_exclusion_withdraw_proof_test.go" target="_blank" rel="noopener"><code>TestRFC4271AcceptedGenerationRemainsAnnounced</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_selected_exclusion_boundary_proof_test.go#L546" title="internal/component/bgp/reactor/rfc4271_selected_exclusion_boundary_proof_test.go" target="_blank" rel="noopener"><code>TestRFC4271SelectedExclusionAllowsAcceptedControl</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_selected_exclusion_boundary_proof_test.go#L545" title="internal/component/bgp/reactor/rfc4271_selected_exclusion_boundary_proof_test.go" target="_blank" rel="noopener"><code>TestRFC4271SelectedExclusionAllowsAcceptedControl</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc4271-9.2-4">RFC4271-9.2-4</code></td><td colspan="3"><span class="rfc-subject">If a BGP speaker receives overlapping routes, the Decision Process MUST consider both routes based on the configured acceptance policy. (§9.1.4)</span></td></tr>
@@ -2813,7 +2826,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc4271-4.3-2"><code>RFC4271-4.3-2</code></a></h3>
 <p>For well-known attributes and for optional non-transitive attributes, the Partial bit MUST be set to 0. (§4.3)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Re-judged independently at HEAD against RFC 4271 Section 4.3 (&#34;For well-known attributes and for optional non-transitive attributes, the Partial bit MUST be set to 0.&#34;) after 89250c6db8 restored RFC4271-5-3 negative comment lines without altering test assertions. Positive: attribute.TestRFC4271PartialBitClearOnSend asserts Flags().IsPartial()==false and encoded buf[0]&amp;0x20==0 for all five RFC 4271 well-known attributes (ORIGIN, AS_PATH, NEXT_HOP, LOCAL_PREF, ATOMIC_AGGREGATE) and optional non-transitive MED; reactor.TestRFC4271PartialClearedOnTheRelayedWire (revert discrimination record on attribute.ClearPartialOnWellKnownAndNonTransitive) drives enforceRFC7606 -&gt; publishBase -&gt; RelayStoredRoute to an RS-client with incoming ORIGIN 0x60, MED 0xA0, COMMUNITIES 0xE0 and asserts exact relayed flags 0x40, 0x80, and preserved 0xE0; reactor.TestRFC4271PartialNotSetOnRecognizedOrNonTransitive asserts clean ORIGIN 0x40, MED 0x80, COMMUNITIES 0xC0 remain 0x40, 0x80, 0xC0 through enforceRFC7606/publishBase. Negative: rib.TestRFC4271PartialClearedWhenTheRailReadvertises (revert discrimination record on packAttributesWithASPath) parses incoming Partial-set ORIGIN 0x60, MED 0xA0, LOCAL_PREF 0x60 via AttributesWire.All and asserts exact packed iBGP flags 0x40, 0x40, 0x80; storage.TestRFC4271PartialBitClearedOnReadvertisedWellKnown parses ORIGIN 0x60, LOCAL_PREF 0x60, MED 0xA0 via ParseAttributes -&gt; ToWireBytes and asserts exact 0x40, 0x40, 0x80; attribute.TestRFC4271PartialNotStampedOnExcludedClasses asserts SetPartialOnUnrecognizedTransitive stamps 0 attributes and leaves ORIGIN 0x40, MED 0x80, COMMUNITIES 0xC0 byte-identical.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Independent re-judgement 2027-01-01 of the working tree, by reading; no test was run. RFC 4271 Section 4.3: &#34;For well-known attributes and for optional non-transitive attributes, the Partial bit MUST be set to 0.&#34; TestRFC4271PartialClearedOnTheRelayedWire now hands the published attribute section to RelayStoredRoute as bytes where it was hex text; its input flags (ORIGIN 0x60, MED 0xA0, COMMUNITIES 0xE0) and its exact output flags (0x40, 0x80, 0xE0) did not change, so a relay that kept the received octet still fails it. TestRFC4271PartialBitClearOnSend pins the encoder for the well-known attributes and MED, and TestRFC4271PartialNotSetOnRecognizedOrNonTransitive pins clean flags through the receive path. Negative: TestRFC4271PartialClearedWhenTheRailReadvertises and TestRFC4271PartialBitClearedOnReadvertisedWellKnown receive the bit on ORIGIN, LOCAL_PREF and MED and require exact 0x40, 0x40, 0x80 out; TestRFC4271PartialNotStampedOnExcludedClasses requires the stamping walk to leave the excluded classes byte-identical.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -2834,7 +2847,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>not verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_relay_partial_test.go#L48" title="internal/component/bgp/reactor/rfc4271_relay_partial_test.go" target="_blank" rel="noopener"><code>TestRFC4271PartialClearedOnTheRelayedWire</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_relay_partial_test.go#L47" title="internal/component/bgp/reactor/rfc4271_relay_partial_test.go" target="_blank" rel="noopener"><code>TestRFC4271PartialClearedOnTheRelayedWire</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -3198,18 +3211,18 @@ Final independent enforced source/actual-assertion judgment is ready for main-ow
 </div>
 <h3><a href="#rfc4271-5-4"><code>RFC4271-5-4</code></a></h3>
 <p>If a path with a recognized, transitive optional attribute is accepted and passed along to other BGP peers and the Partial bit in the Attribute Flags octet is set to 1 by some previous AS, it MUST NOT be set back to 0 by the current AS. (§5)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Independent re-judgment against RFC 4271 Section 5 (&#39;If a path with a recognized, transitive optional attribute is accepted and passed along to other BGP peers and the Partial bit in the Attribute Flags octet is set to 1 by some previous AS, it MUST NOT be set back to 0 by the current AS.&#39;) after export-chain next-hop unification (cabc8c511e / c2d7117d05). Verified changes: TestPrefixSIDPartialSurvivesNextHopCleanup migrated fixture setup from PeerSettings.NextHopMode=NextHopExplicit/NextHopAddress to LocalAddress + setExportNextHopSelf with exportPolicy on peerForwardFacts, which precomputeNextHop/applyFactsNextHop still resolve to nhModeSelf4 and AttrModSet(3), preserving all four subcases, both complete (0xC0) and partial (0xE0) flag cases, and exact requirePartialPrefixSIDResult assertions; rfc4271_test.go edited only unrelated tests leaving TestRFC4271PartialFromPreviousASNeverCleared byte-identical. All five remaining tagged units (TestAggregatorPartialSurvivesASPathRebuild, TestReceivedPartialSurvivesOrdinarySessionWire, TestRFC4271PartialFromPreviousASNotCleared, and negatives TestRFC4271CompleteRecognizedTransitiveStaysClearOnSessionWire and TestRFC4271PartialClearedOutsideOptionalTransitiveOnRelayedWire) remain intact and enforce both polarities.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Independent re-judgement 2027-01-01 of the working tree, by reading; no test was run. RFC 4271 Section 5: a Partial bit set by a previous AS on a recognized transitive optional attribute &#34;MUST NOT be set back to 0 by the current AS&#34;. Only TestRFC4271PartialClearedOutsideOptionalTransitiveOnRelayedWire changed: the stored route is bytes where it was hex text, with the same octets, input flags (ORIGIN 0x60, MED 0xA0) and exact output flags (0x40, 0x80). Positive: TestReceivedPartialSurvivesOrdinarySessionWire reads 0xE0 and exact values for AGGREGATOR and the three community types on a real iBGP session, and again after the destination reconnects with no new source UPDATE; TestAggregatorPartialSurvivesASPathRebuild and TestPrefixSIDPartialSurvivesNextHopCleanup hold it through the two automatic rewrites; the receive path and the stamping walk each keep 0xE0. Negative: TestRFC4271CompleteRecognizedTransitiveStaysClearOnSessionWire requires 0xC0 to stay 0xC0, so the bit is carried and never forced.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_partial_negative_test.go#L42" title="internal/component/bgp/reactor/rfc4271_partial_negative_test.go" target="_blank" rel="noopener"><code>TestRFC4271CompleteRecognizedTransitiveStaysClearOnSessionWire</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_partial_negative_test.go#L41" title="internal/component/bgp/reactor/rfc4271_partial_negative_test.go" target="_blank" rel="noopener"><code>TestRFC4271CompleteRecognizedTransitiveStaysClearOnSessionWire</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_partial_negative_test.go#L132" title="internal/component/bgp/reactor/rfc4271_partial_negative_test.go" target="_blank" rel="noopener"><code>TestRFC4271PartialClearedOutsideOptionalTransitiveOnRelayedWire</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_partial_negative_test.go#L131" title="internal/component/bgp/reactor/rfc4271_partial_negative_test.go" target="_blank" rel="noopener"><code>TestRFC4271PartialClearedOutsideOptionalTransitiveOnRelayedWire</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -3789,12 +3802,12 @@ Final independent enforced source/actual-assertion judgment is ready for main-ow
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/bestpath_test.go#L209" title="internal/component/bgp/plugins/rib/bestpath_test.go" target="_blank" rel="noopener"><code>TestBestPath_LocalPref</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/bestpath_test.go#L210" title="internal/component/bgp/plugins/rib/bestpath_test.go" target="_blank" rel="noopener"><code>TestBestPath_LocalPref</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/bestpath_test.go#L207" title="internal/component/bgp/plugins/rib/bestpath_test.go" target="_blank" rel="noopener"><code>TestBestPath_LocalPref</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/bestpath_test.go#L208" title="internal/component/bgp/plugins/rib/bestpath_test.go" target="_blank" rel="noopener"><code>TestBestPath_LocalPref</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -3803,18 +3816,18 @@ Final independent enforced source/actual-assertion judgment is ready for main-ow
 </div>
 <h3><a href="#rfc4271-5.1.6-1"><code>RFC4271-5.1.6-1</code></a></h3>
 <p>A BGP speaker that receives a route with the ATOMIC_AGGREGATE attribute MUST NOT make any NLRI of that route more specific (as defined in 9.1.4) when advertising this route to other BGP speakers. (§5.1.6)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Independent re-audit against RFC 4271 Sections 5.1.6 and 9.1.4, standards/rfc/short/rfc4271.md, all six tagged test units across rfc4271_atomic_aggregate_mp_replay_proof_test.go, rfc4271_atomic_aggregate_policy_rewrite_test.go and rfc4271_atomic_aggregate_relay_proof_test.go, and producing code (atomicAggregatePolicyAllowed, atomicAggregatePolicyRemovals, runLibraryChain). TestRFC4271AtomicAggregateStoredReplayRefusesDeaggregationAndWithdraws switched its fixture sender call from keytest.Default(&#34;aigp-forwarder&#34;) to single-name &#34;aigp-forwarder&#34; while retaining identical protocol inputs, cache-eviction check, and wire assertions. All policy-driven advertising paths converge on runLibraryChain, enforcing canonical native-key subset membership and retained zero-length ATOMIC_AGGREGATE against the original chain input. Legacy IPv4 and IPv6 MP_REACH_NLRI positive controls prove exact /17, /24, and /48 preservation (standalone and mixed) with rebuilt MED and MP_UNREACH_NLRI retirement of omitted subset keys on both general and native-RS rails; independent unmarked /25 and /32 routes remain advertisable. Negative matrices prove raw export /24-to-/25 and /48-to-/49 deaggregation of marked routes (marker retained or stripped) never reaches the socket, leaves fresh refusals silent, and withdraws prior advertisements while unmarked controls emit /25 and /49; the native-family census covers every registered family with and without ADD-PATH; and stored-route replay after cache expiry enforces the same refusal and withdrawal for IPv4 and IPv6.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Independent re-judgement 2027-01-01 of the working tree, by reading; no test was run. RFC 4271 Section 5.1.6: a speaker that receives ATOMIC_AGGREGATE &#34;MUST NOT make any NLRI of that route more specific&#34;. Only TestRFC4271AtomicAggregateStoredReplayRefusesDeaggregationAndWithdraws changed: the stored route it replays is bytes where it was hex text, and the fixture octets, the cache-expiry check and the socket assertions are the same. It requires exactly one withdrawal of the received /24 or /48 when export policy answers a /25 or /49 for a marked route, with the marker kept or stripped, and requires the unmarked rewrite and the marked attribute-only rewrite to be sent. The relay copies the stored block before it edits it (buildRelayUpdateWithScratch), so the marker the admission check reads is the received one. Positive: exact /17, /24 and /48 NLRI and the marker survive a policy rebuild on both rails. Negative: live rewrites to /25 and /49 never reach the socket on either rail, every registered family refuses a new key, and independent unmarked /25 and /32 routes are sent.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_atomic_aggregate_mp_replay_proof_test.go#L117" title="internal/component/bgp/reactor/rfc4271_atomic_aggregate_mp_replay_proof_test.go" target="_blank" rel="noopener"><code>TestRFC4271AtomicAggregateMPNLRIAndNativeFamiliesRefuseDeaggregation</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_atomic_aggregate_mp_replay_proof_test.go#L116" title="internal/component/bgp/reactor/rfc4271_atomic_aggregate_mp_replay_proof_test.go" target="_blank" rel="noopener"><code>TestRFC4271AtomicAggregateMPNLRIAndNativeFamiliesRefuseDeaggregation</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_atomic_aggregate_mp_replay_proof_test.go#L249" title="internal/component/bgp/reactor/rfc4271_atomic_aggregate_mp_replay_proof_test.go" target="_blank" rel="noopener"><code>TestRFC4271AtomicAggregateStoredReplayRefusesDeaggregationAndWithdraws</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_atomic_aggregate_mp_replay_proof_test.go#L248" title="internal/component/bgp/reactor/rfc4271_atomic_aggregate_mp_replay_proof_test.go" target="_blank" rel="noopener"><code>TestRFC4271AtomicAggregateStoredReplayRefusesDeaggregationAndWithdraws</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -3829,7 +3842,7 @@ Final independent enforced source/actual-assertion judgment is ready for main-ow
 <td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_atomic_aggregate_mp_replay_proof_test.go#L32" title="internal/component/bgp/reactor/rfc4271_atomic_aggregate_mp_replay_proof_test.go" target="_blank" rel="noopener"><code>TestRFC4271AtomicAggregateMPNLRIRelayPreservesExactPrefix</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_atomic_aggregate_mp_replay_proof_test.go#L31" title="internal/component/bgp/reactor/rfc4271_atomic_aggregate_mp_replay_proof_test.go" target="_blank" rel="noopener"><code>TestRFC4271AtomicAggregateMPNLRIRelayPreservesExactPrefix</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -3843,13 +3856,13 @@ Final independent enforced source/actual-assertion judgment is ready for main-ow
 </div>
 <h3><a href="#rfc4271-6.1-1"><code>RFC4271-6.1-1</code></a></h3>
 <p>All errors detected while processing the Message Header MUST be indicated by sending the NOTIFICATION message with the Error Code Message Header Error. (§6.1)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Every Section 6.1 error class is now driven through a running Peer&#39;s real read path in OpenSent and each answer is asserted as exactly one NOTIFICATION with Error Code 1 before EOF: marker all zeros / one 0xFE octet (1/1), Length 18 and 0 (1/2), Length 4097 and the OPEN 28 / UPDATE 22 / KEEPALIVE 20 / NOTIFICATION 20 per-type minima (1/2), Type 99 (1/3). Negatives: a well-formed OPEN in OpenSent, and a KEEPALIVE of 19 plus an UPDATE of 23 in Established, draw no NOTIFICATION and keep the connection. Records observed red: notifyHeaderErr, ValidateLengthWithMax, handleUnknownType (positives); handleOpen, handleUpdate (negatives). Re-read 2026-10-01 (c10 judge): the only change under this verdict is a tag comment line for another id (RFC4271-6.7-1 / RFC4271-Security-1 added, RFC4271-9.1.2.1-1 removed) in the unit&#39;s doc comment; every assertion is byte-identical, so the judgement stands.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Independent rejudgment 2027-01-02 by reading the tree, no test and no break run by the auditor. RFC 4271 Section 6.1: &#39;All errors detected while processing the Message Header MUST be indicated by sending the NOTIFICATION message with the Error Code Message Header Error.&#39; No defect found. The gap of the last verdict, readFrame as the reader of a second inbound connection, is closed. After Ze&#39;s OPEN on such a connection (handlePendingCollision), a marker with one 0xFE octet, a Length of 18 and an OPEN Length of 4097 each draw exactly one NOTIFICATION with Error Code 1 and then EOF, while the first connection stays in OpenConfirm. The first record removes readFrame&#39;s call to notifyHeaderErr, and the second gives its own length NOTIFICATION the OPEN code: the two lines that decide. The main connection with coalescing off uses the same function. Proven before on a running Peer through readAndProcessCoalesced: a bad marker, Length 18 and 0, 4097, the minimum of each message type, and Type 99, with valid headers as the negative. ParseHeader and ValidateLengthWithMax have no other caller on a live session, and an unknown Type on either connection goes to the one handleUnknownType.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_header_error_peer_test.go#L174" title="internal/component/bgp/reactor/rfc4271_header_error_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271MessageHeaderAtTheBoundsIsAccepted</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_header_error_peer_test.go#L190" title="internal/component/bgp/reactor/rfc4271_header_error_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271MessageHeaderAtTheBoundsIsAccepted</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -3869,7 +3882,17 @@ Final independent enforced source/actual-assertion judgment is ready for main-ow
 <td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_header_error_peer_test.go#L158" title="internal/component/bgp/reactor/rfc4271_header_error_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271UnknownMessageTypeIsReported</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_header_error_peer_test.go#L159" title="internal/component/bgp/reactor/rfc4271_header_error_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271UnknownMessageTypeIsReported</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_second_connection_header_test.go#L86" title="internal/component/bgp/reactor/rfc4271_second_connection_header_test.go" target="_blank" rel="noopener"><code>TestRFC4271SecondConnectionHeaderErrorIsReported</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_second_connection_header_test.go#L112" title="internal/component/bgp/reactor/rfc4271_second_connection_header_test.go" target="_blank" rel="noopener"><code>TestRFC4271SecondConnectionOverLengthIsReported</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -3898,7 +3921,7 @@ Final independent enforced source/actual-assertion judgment is ready for main-ow
 </div>
 <h3><a href="#rfc4271-6.1-3"><code>RFC4271-6.1-3</code></a></h3>
 <p>If at least one of the following is true: - if the Length field of the message header is less than 19 or greater than 4096, or - if the Length field of an OPEN message is less than the minimum length of the OPEN message, or - if the Length field of an UPDATE message is less than the minimum length of the UPDATE message, or - if the Length field of a KEEPALIVE message is not equal to 19, or - if the Length field of a NOTIFICATION message is less than the minimum length of the NOTIFICATION message, then the Error Subcode MUST be set to Bad Message Length. The Data field MUST contain the erroneous Length field. (§6.1)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Re-judged 2026-10-01 (BGP c11 judge) after the negative&#39;s NOTIFICATION subtest moved from OpenSent to OpenConfirm (OpenSent now answers Event 25 with 5/0 per Section 8.2.2, so &#39;no NOTIFICATION at all&#39; is only true in OpenConfirm); the 21-octet bound under test is unchanged. Positives prove every Section 6.1 Length condition with exactly one NOTIFICATION 1/2 whose Data is the received Length octets, then EOF: Length 18 and 0, 4097, OPEN 28, UPDATE 22, KEEPALIVE 20, NOTIFICATION 20. Negatives: KEEPALIVE 19 and UPDATE 23 and UPDATE 4096 in Established draw no NOTIFICATION; OPEN 29 in OpenSent draws none; a 21-octet Cease in OpenConfirm draws none and closes. Records observed red: ValidateLengthWithMax (re-recorded for the moved subtest), notifyHeaderErr, handleUpdate, handleOpen.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Independent rejudgment 2027-01-02 by reading the tree, no test and no break run by the auditor. RFC 4271 Section 6.1 lists the bad lengths and says: &#39;then the Error Subcode MUST be set to Bad Message Length. The Data field MUST contain the erroneous Length field.&#39; No defect found. The gap of the last verdict, readFrame as the reader of a second inbound connection, is closed. There a Length of 18 draws exactly one NOTIFICATION 1/2 with Data 00 12, and an OPEN Length of 4097 draws one with Data 10 01, each before EOF. The first record hands notifyHeaderErr a zero Length and the second removes the Data that readFrame writes, so both lines that decide the field are broken. Proven before on a running Peer through readAndProcessCoalesced: each condition of the list draws 1/2 with the received Length, and each bound itself is accepted (19, 21, 23, 29 and 4096). The rules for each type are in ValidateLengthWithMax and ParseHeader, which both readers share, so the two lengths on the second connection, one for each of its two reports, are enough.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -3909,7 +3932,7 @@ Final independent enforced source/actual-assertion judgment is ready for main-ow
 <td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_header_error_peer_test.go#L175" title="internal/component/bgp/reactor/rfc4271_header_error_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271MessageHeaderAtTheBoundsIsAccepted</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_header_error_peer_test.go#L191" title="internal/component/bgp/reactor/rfc4271_header_error_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271MessageHeaderAtTheBoundsIsAccepted</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -3928,6 +3951,16 @@ Final independent enforced source/actual-assertion judgment is ready for main-ow
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_second_connection_header_test.go#L87" title="internal/component/bgp/reactor/rfc4271_second_connection_header_test.go" target="_blank" rel="noopener"><code>TestRFC4271SecondConnectionHeaderErrorIsReported</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_second_connection_header_test.go#L113" title="internal/component/bgp/reactor/rfc4271_second_connection_header_test.go" target="_blank" rel="noopener"><code>TestRFC4271SecondConnectionOverLengthIsReported</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
 </tbody>
 </table>
 </div>
@@ -3939,12 +3972,12 @@ Final independent enforced source/actual-assertion judgment is ready for main-ow
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_header_error_peer_test.go#L176" title="internal/component/bgp/reactor/rfc4271_header_error_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271MessageHeaderAtTheBoundsIsAccepted</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_header_error_peer_test.go#L192" title="internal/component/bgp/reactor/rfc4271_header_error_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271MessageHeaderAtTheBoundsIsAccepted</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_header_error_peer_test.go#L159" title="internal/component/bgp/reactor/rfc4271_header_error_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271UnknownMessageTypeIsReported</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_header_error_peer_test.go#L160" title="internal/component/bgp/reactor/rfc4271_header_error_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271UnknownMessageTypeIsReported</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -3953,13 +3986,13 @@ Final independent enforced source/actual-assertion judgment is ready for main-ow
 </div>
 <h3><a href="#rfc4271-6.2-3"><code>RFC4271-6.2-3</code></a></h3>
 <p>All errors detected while processing the OPEN message MUST be indicated by sending the NOTIFICATION message with the Error Code OPEN Message Error. (§6.2)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Independent audit after reading RFC 4271 Section 6.2, rfc/short/rfc4271.md, all seven tagged test units across rfc4271_open_framing_proof_test.go and rfc4271_open_errors_all_classes_proof_test.go, producing code (Session.handleOpen, admitOpen, validateOpenLocked, rejectOpenCapabilityError, validateOpenPeerAS, rejectOpenPeerAS, validateOpenIdentifier, runOpenValidator, validateCapabilityModes, validateAddPathFamilyModes, and incoming_candidate.go handlePendingCollision/readOpen/admitFrame), and all seven discrimination records. The combined ordinary and pending proof suites cover every OPEN decode and validation class: standard and RFC 9072 outer framing overruns (2/0), unsupported version 3 and 5 (2/1 with [0,4]), unacceptable hold time 1 and 2 (2/6 with [0,1]/[0,2]), 2-byte and 4-byte AS 0 and peer AS mismatch (2/2), unsupported optional parameter (2/4), malformed capability TLV (2/0), zero and iBGP-self BGP Identifier (2/3), plugin role-mismatch OPEN validation (2/11), and missing/refused required families, capabilities, and ADD-PATH families (2/7 with capability Data). All 17 validation error classes assert exact NOTIFICATION 2/&lt;subcode&gt;/&lt;Data&gt;, TCP io.EOF closure, and Idle or preserved incumbent OpenConfirm with cleared pending state. Conforming controls across standard/extended framing, hold time 0, eBGP shared identifier, 4-octet peer AS, and constrained capability/validator acceptance advance to OpenConfirm with KEEPALIVE on the ordinary rail and resolve pending collisions with Cease 6/7 instead of Error Code 2. All seven discrimination records mutate Error Code 2 or valid-OPEN/collision boundaries directly.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Independent rejudgment 2027-01-02 by reading the tree, no test and no break run by the auditor. RFC 4271 Section 6.2: &#39;All errors detected while processing the OPEN message MUST be indicated by sending the NOTIFICATION message with the Error Code OPEN Message Error.&#39; Each refusal in admitOpen and validateOpenLocked is reached with the exact code, subcode and Data and a closed connection, on the ordinary connection and on a second one: outer framing (rejectOpenCapabilityError), version, hold time, AS 0 and AS mismatch, unsupported and malformed parameters, BGP Identifier, a plugin refusal, and the required or refused family, capability and ADD-PATH family. New since the earlier verdict: openRefusal (bgp/server/validate.go) gives 2/0 to a plugin refusal that names no Error Code. TestRFC4271OpenRefusalWithoutACodeIsAnOpenMessageError reads that from the far end of a TCP connection, for no code and for a subcode alone, and its record breaks that default, so Error Code 0 would go red. The negatives require KEEPALIVE and OpenConfirm for valid OPENs, and Cease 6/7 for a valid collision loser. A plugin that names another code keeps it: that is a policy refusal and not an error in the OPEN, and bgp-role, the one shipped validator, names 2. Two refusals write Code 2 in methods no test tagged for this row reaches: routerIDConflictError.NotifyCodes, only when allow-shared-router-id is false, and OpenValidationUnavailableError.NotifyCodes, when the role plugin does not answer. Neither is an error in the received OPEN that RFC 4271 names, so they do not hold the row back; a tag on a wire test of each would be cheap.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_open_errors_all_classes_proof_test.go#L413" title="internal/component/bgp/reactor/rfc4271_open_errors_all_classes_proof_test.go" target="_blank" rel="noopener"><code>TestRFC4271ValidOPENControlsAdvanceWithoutOpenMessageError</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_open_errors_all_classes_proof_test.go#L424" title="internal/component/bgp/reactor/rfc4271_open_errors_all_classes_proof_test.go" target="_blank" rel="noopener"><code>TestRFC4271ValidOPENControlsAdvanceWithoutOpenMessageError</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -3990,6 +4023,11 @@ Final independent enforced source/actual-assertion judgment is ready for main-ow
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_open_framing_proof_test.go#L60" title="internal/component/bgp/reactor/rfc4271_open_framing_proof_test.go" target="_blank" rel="noopener"><code>TestRFC4271PendingOuterOPENFramingErrorsNotify</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_open_refusal_code_test.go#L58" title="internal/component/bgp/reactor/rfc4271_open_refusal_code_test.go" target="_blank" rel="noopener"><code>TestRFC4271OpenRefusalWithoutACodeIsAnOpenMessageError</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -4033,7 +4071,7 @@ Final independent enforced source/actual-assertion judgment is ready for main-ow
 </div>
 <h3><a href="#rfc4271-6.7-1"><code>RFC4271-6.7-1</code></a></h3>
 <p>However, the Cease NOTIFICATION message MUST NOT be used when a fatal error indicated by this section does exist. (§6.7)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Re-judged at HEAD against RFC 4271 Sections 6 and 6.7 after commit 19522b471a updated only the doc-comment symbol tag on TestRFC4271UpdateErrorReportedAsUpdateMessageError; all ten test bodies are unchanged. Running-Peer wire tests distinguish all five Section 6 fatal error classes and assert exact non-Cease Error Codes (one NOTIFICATION, excluding Code 6): Message Header Error Code 1 (1/1, 1/2), OPEN Message Error Code 2 (2/1), UPDATE Message Error Code 3, Hold Timer Expired Code 4 (4/0), and FSM Error Code 5 (5/1 in OpenSent, 5/2 in OpenConfirm, Code 5 on BFD-strict second OPEN). Positive-tagged controls (TestRFC4271PrefixLimitTeardownSendsCease, TestPrefixExceedTeardown) exercise a well-formed UPDATE exceeding a local prefix limit (no Section 6 fatal error) and assert Cease 6/1. Eight of ten units carry verified discrimination records, mutating emitted codes to NotifyCease across header, OPEN, UPDATE, and FSM producers, plus hold-timer and prefix-limit breaks. Older polarity labels tag fatal-error MUST NOT cases negative and the permitted non-fatal Cease control positive, forming a complete pair.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Independent rejudgment 2027-01-02 by reading the tree, no test and no break run by the auditor. RFC 4271 Section 6.7: &#39;However, the Cease NOTIFICATION message MUST NOT be used when a fatal error indicated by this section does exist.&#39; No defect found: each site that answers a Section 6 error sends Code 1 to 5, and each Cease follows a local decision (administration, collision, prefix limit, an import policy that asks for a teardown, a refused connection). The two sites of the last verdict are closed on a running Peer in Established. An NLRI prefix length of 33, a truncated NLRI field and a truncated Withdrawn Routes field each draw exactly one NOTIFICATION, 3/10 with no Data, before the connection closes, and the record puts Cease in rfc7606NLRISyntaxAction. An unrecognized well-known attribute draws exactly one, 3/2 with the whole attribute as Data, and the record puts Cease in ValidateUpdateRFC7606Peer. The sites were listed again. Header errors: both readers, notifyHeaderErr, handleUnknownType, refuseRouteRefreshBadLength. OPEN errors: validateOpenLocked, and every refusal class on a second connection, which runs the same admitOpen. UPDATE errors: the default reset and the one with a Notification of its own (rfc7606ResetNotification), and the family not negotiated. Hold timer and FSM errors. Each is reached by a tagged test that reads the code on the wire. The positive tests show that the prefix limit, which is a local decision, does send Cease. Limit: several OPEN refusals share one record, which breaks logNotifyErr and not each call.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -4059,7 +4097,22 @@ Final independent enforced source/actual-assertion judgment is ready for main-ow
 <td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_header_error_peer_test.go#L130" title="internal/component/bgp/reactor/rfc4271_header_error_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271MessageHeaderBadLengthIsReported</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+<tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_header_error_peer_test.go#L32" title="internal/component/bgp/reactor/rfc4271_header_error_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271MessageHeaderErrorIsReported</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_header_error_peer_test.go#L175" title="internal/component/bgp/reactor/rfc4271_header_error_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271UnknownTypeInEstablishedDrawsNoCease</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_open_errors_all_classes_proof_test.go#L314" title="internal/component/bgp/reactor/rfc4271_open_errors_all_classes_proof_test.go" target="_blank" rel="noopener"><code>TestRFC4271PendingAllOPENValidationClassesSendOpenMessageError</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -4074,19 +4127,44 @@ Final independent enforced source/actual-assertion judgment is ready for main-ow
 <td>not verified</td>
 </tr>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/session_bfd_strict_test.go#L723" title="internal/component/bgp/reactor/session_bfd_strict_test.go" target="_blank" rel="noopener"><code>TestSessionBFDStrictSecondOpenIsAnFSMErrorOnTheWire</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_update_error_cease_peer_test.go#L82" title="internal/component/bgp/reactor/rfc4271_update_error_cease_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271UnrecognizedWellKnownAttributeDrawsNoCease</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_update_error_cease_peer_test.go#L56" title="internal/component/bgp/reactor/rfc4271_update_error_cease_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271UpdateFieldSyntaxErrorDrawsNoCease</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc7313_error_scope_test.go#L127" title="internal/component/bgp/reactor/rfc7313_error_scope_test.go" target="_blank" rel="noopener"><code>TestRouteRefreshBadLengthWithoutCapability70</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8654_bad_length_session_test.go#L30" title="internal/component/bgp/reactor/rfc8654_bad_length_session_test.go" target="_blank" rel="noopener"><code>TestRFC8654OverLengthUpdateFollowsRFC4271ErrorHandling</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/session_bfd_strict_test.go#L713" title="internal/component/bgp/reactor/session_bfd_strict_test.go" target="_blank" rel="noopener"><code>TestSessionBFDStrictSecondOpenIsAnFSMErrorOnTheWire</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/session_test.go#L1906" title="internal/component/bgp/reactor/session_test.go" target="_blank" rel="noopener"><code>TestSessionNonNegotiatedMPFamilyNotification</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_prefix_limit_cease_peer_test.go#L90" title="internal/component/bgp/reactor/rfc4271_prefix_limit_cease_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271PrefixLimitTeardownSendsCease</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_prefix_limit_cease_peer_test.go#L91" title="internal/component/bgp/reactor/rfc4271_prefix_limit_cease_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271PrefixLimitTeardownSendsCease</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/session_prefix_test.go#L116" title="internal/component/bgp/reactor/session_prefix_test.go" target="_blank" rel="noopener"><code>TestPrefixExceedTeardown</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/session_prefix_test.go#L124" title="internal/component/bgp/reactor/session_prefix_test.go" target="_blank" rel="noopener"><code>TestPrefixExceedTeardown</code></a></td>
 <td>unit/verify</td>
-<td>not verified</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -5004,12 +5082,12 @@ Final independent enforced source/actual-assertion judgment is ready for main-ow
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_delay_open_events_test.go#L385" title="internal/component/bgp/reactor/rfc4271_delay_open_events_test.go" target="_blank" rel="noopener"><code>TestRFC4271DelayOpenCeaseCountsTheAttempt</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_delay_open_events_test.go#L387" title="internal/component/bgp/reactor/rfc4271_delay_open_events_test.go" target="_blank" rel="noopener"><code>TestRFC4271DelayOpenCeaseCountsTheAttempt</code></a></td>
 <td>unit/verify</td>
 <td>not verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_delay_open_events_test.go#L368" title="internal/component/bgp/reactor/rfc4271_delay_open_events_test.go" target="_blank" rel="noopener"><code>TestRFC4271DelayOpenVersionErrorReleasesTheConnection</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_delay_open_events_test.go#L370" title="internal/component/bgp/reactor/rfc4271_delay_open_events_test.go" target="_blank" rel="noopener"><code>TestRFC4271DelayOpenVersionErrorReleasesTheConnection</code></a></td>
 <td>unit/verify</td>
 <td>not verified</td>
 </tr>
@@ -5752,30 +5830,30 @@ Final independent enforced source/actual-assertion judgment is ready for main-ow
 </div>
 <h3><a href="#rfc4271-6.7-4"><code>RFC4271-6.7-4</code></a></h3>
 <p>If the BGP speaker decides to terminate its BGP connection with a neighbor because the number of address prefixes received from the neighbor exceeds the locally-configured, upper bound, then the speaker MUST send the neighbor a NOTIFICATION message with the Error Code Cease. (§6.7)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Peer level: running Peer Established with ipv4/unicast maximum 2 and teardown default, far end announces 3 prefixes -&gt; exactly one NOTIFICATION 6/1 (Cease, Maximum Number of Prefixes Reached) read off the socket, then EOF (TestRFC4271PrefixLimitTeardownSendsCease). Negative: teardown false, same 3 prefixes -&gt; no NOTIFICATION in 500 ms, connection up, Established, so the Cease is bound to the decision to terminate. checkPrefixLimits break observed red both polarities. Closes &#39;the send to the neighbor is not exercised&#39;. HEAD units TestPrefixExceedTeardown/TestPrefixExceedDrop stay supplementary (return-value level). Re-read 2026-10-01 (c10 judge): the only change under this verdict is a tag comment line for another id (RFC4271-6.7-1 / RFC4271-Security-1 added, RFC4271-9.1.2.1-1 removed) in the unit&#39;s doc comment; every assertion is byte-identical, so the judgement stands.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Independent rejudgment 2027-01-01 against RFC 4271 Section 6.7: &#34;If the BGP speaker decides to terminate its BGP connection with a neighbor because the number of address prefixes received from the neighbor exceeds the locally-configured, upper bound, then the speaker MUST send the neighbor a NOTIFICATION message with the Error Code Cease.&#34; Ze decides in two places: the offered tally (applyPrefixCheck) and the route set (applyPrefixSetSections), which judges a family with count installed and every family with a maximum on an rs-client. Both reach the same decision and the same message: reportPrefixExceeded, buildPrefixNotification, and the one send and close in processMessage. The tagged tests break each of those, so a termination without Cease, or with another code, is red whichever count decided. The set decision itself has no tagged test, and the rule starts after the decision, so that does not lower the verdict; TestPrefixCountInstalledTeardownStillStopsTheSession covers it untagged. Positive: TestRFC4271PrefixLimitTeardownSendsCease reads exactly one NOTIFICATION 6/1, now as numbers and not through the constant of the producer, and then the close, off a real socket. TestPrefixExceedTeardown reads the returned message with its whole Data field and now has a well-formed UPDATE. Negative: teardown off, same three prefixes, no NOTIFICATION in 500 ms and the session Established; the silence has no fence of its own, and TestPrefixExceedDrop shows on the same decision that the UPDATE was judged and dropped. The corrected claims name functions that exist and say that the unit tests have no connection. Source audit; no test run by the auditor.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_prefix_limit_cease_peer_test.go#L114" title="internal/component/bgp/reactor/rfc4271_prefix_limit_cease_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271PrefixLimitWithoutTeardownSendsNoCease</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_prefix_limit_cease_peer_test.go#L117" title="internal/component/bgp/reactor/rfc4271_prefix_limit_cease_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271PrefixLimitWithoutTeardownSendsNoCease</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/session_prefix_test.go#L150" title="internal/component/bgp/reactor/session_prefix_test.go" target="_blank" rel="noopener"><code>TestPrefixExceedDrop</code></a></td>
-<td>unit/verify</td>
-<td>not verified</td>
-</tr>
-<tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_prefix_limit_cease_peer_test.go#L89" title="internal/component/bgp/reactor/rfc4271_prefix_limit_cease_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271PrefixLimitTeardownSendsCease</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/session_prefix_test.go#L166" title="internal/component/bgp/reactor/session_prefix_test.go" target="_blank" rel="noopener"><code>TestPrefixExceedDrop</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/session_prefix_test.go#L113" title="internal/component/bgp/reactor/session_prefix_test.go" target="_blank" rel="noopener"><code>TestPrefixExceedTeardown</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_prefix_limit_cease_peer_test.go#L90" title="internal/component/bgp/reactor/rfc4271_prefix_limit_cease_peer_test.go" target="_blank" rel="noopener"><code>TestRFC4271PrefixLimitTeardownSendsCease</code></a></td>
 <td>unit/verify</td>
-<td>not verified</td>
+<td>mutant, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/session_prefix_test.go#L119" title="internal/component/bgp/reactor/session_prefix_test.go" target="_blank" rel="noopener"><code>TestPrefixExceedTeardown</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
 </tr>
 </tbody>
 </table>
@@ -5843,7 +5921,7 @@ Final independent enforced source/actual-assertion judgment is ready for main-ow
 <td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/storage/rfc4271_test.go#L210" title="internal/component/bgp/plugins/rib/storage/rfc4271_test.go" target="_blank" rel="noopener"><code>TestRFC4271WithdrawRemovesFromAdjRIBIn</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/storage/rfc4271_test.go#L214" title="internal/component/bgp/plugins/rib/storage/rfc4271_test.go" target="_blank" rel="noopener"><code>TestRFC4271WithdrawRemovesFromAdjRIBIn</code></a></td>
 <td>unit/verify</td>
 <td>not verified</td>
 </tr>
@@ -5853,7 +5931,7 @@ Final independent enforced source/actual-assertion judgment is ready for main-ow
 <td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/storage/rfc4271_test.go#L205" title="internal/component/bgp/plugins/rib/storage/rfc4271_test.go" target="_blank" rel="noopener"><code>TestRFC4271WithdrawRemovesFromAdjRIBIn</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/storage/rfc4271_test.go#L209" title="internal/component/bgp/plugins/rib/storage/rfc4271_test.go" target="_blank" rel="noopener"><code>TestRFC4271WithdrawRemovesFromAdjRIBIn</code></a></td>
 <td>unit/verify</td>
 <td>not verified</td>
 </tr>
@@ -5862,7 +5940,7 @@ Final independent enforced source/actual-assertion judgment is ready for main-ow
 </div>
 <h3><a href="#rfc4271-9-2"><code>RFC4271-9-2</code></a></h3>
 <p>If the UPDATE message contains a feasible route, the Adj-RIB-In will be updated with this route as follows: if the NLRI of the new route is identical to the one the route currently has stored in the Adj- RIB-In, then the new route SHALL replace the older route in the Adj- RIB-In, thus implicitly withdrawing the older route from service. (§9)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Independent re-audit against RFC 4271 Section 9 (&#39;if the NLRI of the new route is identical to the one the route currently has stored in the Adj- RIB-In, then the new route SHALL replace the older route in the Adj- RIB-In, thus implicitly withdrawing the older route from service.&#39;), standards/rfc/short/rfc4271.md, all five tagged test units across rfc4271_receive_decision_test.go, storage/rfc4271_test.go, and rfc4271_denied_replacement_test.go, and producing code (enqueueFilteredIngress, FamilyRIB.InsertAt, FamilyRIB.Remove). TestRFC4271PolicyDeniedReplacementWithdrawsTheOlderPath switched its ProcessManager lookup from keytest.Default(&#34;bgp-adj-rib-in&#34;) to &#34;bgp-adj-rib-in&#34; while keeping all protocol inputs, preconditions, and assertions unchanged: driving notifyMessageReceiver into the running bgp-adj-rib-in plugin, it seeds 203.0.113.0/24, 198.51.100.0/24, and ADD-PATH paths 7 and 8 of 2001:db8::/32 (exact four-entry precondition), then verifies policy-rejected replacements of 203.0.113.0/24 and path 7 plus a rejected never-announced 192.0.2.0/24 leave exactly 198.51.100.0/24 and path 8. Unchanged RIB and storage tests prove identical-NLRI replacement in Adj-RIB-In and Loc-RIB (even when the older route had a shorter AS_PATH) and exact-NLRI keying without blanket removal.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Independent re-judgement 2027-01-02 after 5708888273, by reading; no test was run. RFC 4271 Section 9: a new route with identical NLRI &#34;SHALL replace the older route in the Adj-RIB-In, thus implicitly withdrawing the older route from service.&#34; Only TestRFC4271SamePrefixReplacesRatherThanAccumulates changed: it reads the stored entry through Attributes().MED() and LocalPref() instead of the old bundle, and still requires one entry, the newer MED present and the older LOCAL_PREF absent, so a store that keeps the older route or merges the two goes red. That unit has no discrimination record; its ability to fail is this reading, while the two receive-path units and the denied-replacement unit have one. They require the newer next hop in service even when the older route was better, and removal of exactly the replaced prefix and ADD-PATH path. TestRFC4271WithdrawRemovesFromAdjRIBIn shows that removal is by exact NLRI. New in the code and not proved by a tag of this row: when the attribute tables have no room for the new route, FamilyRIB.removeReplacedByRefused removes the older one, so it still leaves service; untagged TestRIBRefusedReplacementRemovesTheOldRoute covers it.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -5873,7 +5951,7 @@ Final independent enforced source/actual-assertion judgment is ready for main-ow
 <td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/storage/rfc4271_test.go#L207" title="internal/component/bgp/plugins/rib/storage/rfc4271_test.go" target="_blank" rel="noopener"><code>TestRFC4271WithdrawRemovesFromAdjRIBIn</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/storage/rfc4271_test.go#L211" title="internal/component/bgp/plugins/rib/storage/rfc4271_test.go" target="_blank" rel="noopener"><code>TestRFC4271WithdrawRemovesFromAdjRIBIn</code></a></td>
 <td>unit/verify</td>
 <td>not verified</td>
 </tr>
@@ -5883,12 +5961,12 @@ Final independent enforced source/actual-assertion judgment is ready for main-ow
 <td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/storage/rfc4271_test.go#L179" title="internal/component/bgp/plugins/rib/storage/rfc4271_test.go" target="_blank" rel="noopener"><code>TestRFC4271SamePrefixReplacesRatherThanAccumulates</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/storage/rfc4271_test.go#L181" title="internal/component/bgp/plugins/rib/storage/rfc4271_test.go" target="_blank" rel="noopener"><code>TestRFC4271SamePrefixReplacesRatherThanAccumulates</code></a></td>
 <td>unit/verify</td>
 <td>not verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_denied_replacement_test.go#L53" title="internal/component/bgp/reactor/rfc4271_denied_replacement_test.go" target="_blank" rel="noopener"><code>TestRFC4271PolicyDeniedReplacementWithdrawsTheOlderPath</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_denied_replacement_test.go#L54" title="internal/component/bgp/reactor/rfc4271_denied_replacement_test.go" target="_blank" rel="noopener"><code>TestRFC4271PolicyDeniedReplacementWithdrawsTheOlderPath</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -6198,7 +6276,7 @@ Final independent enforced source/actual-assertion judgment is ready for main-ow
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/bestpath_test.go#L325" title="internal/component/bgp/plugins/rib/bestpath_test.go" target="_blank" rel="noopener"><code>TestBestPath_MED_SameNeighborAS</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/bestpath_test.go#L326" title="internal/component/bgp/plugins/rib/bestpath_test.go" target="_blank" rel="noopener"><code>TestBestPath_MED_SameNeighborAS</code></a></td>
 <td>unit/verify</td>
 <td>not verified</td>
 </tr>
@@ -6218,7 +6296,7 @@ Final independent enforced source/actual-assertion judgment is ready for main-ow
 <td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/bestpath_test.go#L540" title="internal/component/bgp/plugins/rib/bestpath_test.go" target="_blank" rel="noopener"><code>TestBestPath_FullTiebreak</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/bestpath_test.go#L541" title="internal/component/bgp/plugins/rib/bestpath_test.go" target="_blank" rel="noopener"><code>TestBestPath_FullTiebreak</code></a></td>
 <td>unit/verify</td>
 <td>not verified</td>
 </tr>
@@ -6298,12 +6376,12 @@ Final independent enforced source/actual-assertion judgment is ready for main-ow
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/bestpath_test.go#L332" title="internal/component/bgp/plugins/rib/bestpath_test.go" target="_blank" rel="noopener"><code>TestBestPath_MED_SameNeighborAS</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/bestpath_test.go#L333" title="internal/component/bgp/plugins/rib/bestpath_test.go" target="_blank" rel="noopener"><code>TestBestPath_MED_SameNeighborAS</code></a></td>
 <td>unit/verify</td>
 <td>not verified</td>
 </tr>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_ibgp_aggregate_med_test.go#L83" title="internal/component/bgp/plugins/rib/rfc4271_ibgp_aggregate_med_test.go" target="_blank" rel="noopener"><code>TestRFC4271IBGPRouteLedByASSequenceKeepsItsNeighborAS</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_ibgp_aggregate_med_test.go#L86" title="internal/component/bgp/plugins/rib/rfc4271_ibgp_aggregate_med_test.go" target="_blank" rel="noopener"><code>TestRFC4271IBGPRouteLedByASSequenceKeepsItsNeighborAS</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -6313,12 +6391,12 @@ Final independent enforced source/actual-assertion judgment is ready for main-ow
 <td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/bestpath_test.go#L329" title="internal/component/bgp/plugins/rib/bestpath_test.go" target="_blank" rel="noopener"><code>TestBestPath_MED_SameNeighborAS</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/bestpath_test.go#L330" title="internal/component/bgp/plugins/rib/bestpath_test.go" target="_blank" rel="noopener"><code>TestBestPath_MED_SameNeighborAS</code></a></td>
 <td>unit/verify</td>
 <td>not verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_ibgp_aggregate_med_test.go#L63" title="internal/component/bgp/plugins/rib/rfc4271_ibgp_aggregate_med_test.go" target="_blank" rel="noopener"><code>TestRFC4271IBGPAggregatesLedByASSetsCompareMED</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_ibgp_aggregate_med_test.go#L66" title="internal/component/bgp/plugins/rib/rfc4271_ibgp_aggregate_med_test.go" target="_blank" rel="noopener"><code>TestRFC4271IBGPAggregatesLedByASSetsCompareMED</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -6358,12 +6436,12 @@ Final independent enforced source/actual-assertion judgment is ready for main-ow
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_forked_forwardability_proof_test.go#L484" title="internal/component/bgp/plugins/rib/rfc4271_forked_forwardability_proof_test.go" target="_blank" rel="noopener"><code>TestRFC4271ForkedProspectiveResolutionExcludesUnforwardableRoutes</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_forked_forwardability_proof_test.go#L480" title="internal/component/bgp/plugins/rib/rfc4271_forked_forwardability_proof_test.go" target="_blank" rel="noopener"><code>TestRFC4271ForkedProspectiveResolutionExcludesUnforwardableRoutes</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_forked_forwardability_proof_test.go#L536" title="internal/component/bgp/plugins/rib/rfc4271_forked_forwardability_proof_test.go" target="_blank" rel="noopener"><code>TestRFC4271ForkedRevisionInvalidationWithdrawsOnReachabilityLoss</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_forked_forwardability_proof_test.go#L532" title="internal/component/bgp/plugins/rib/rfc4271_forked_forwardability_proof_test.go" target="_blank" rel="noopener"><code>TestRFC4271ForkedRevisionInvalidationWithdrawsOnReachabilityLoss</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -6378,7 +6456,7 @@ Final independent enforced source/actual-assertion judgment is ready for main-ow
 <td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_forked_forwardability_proof_test.go#L421" title="internal/component/bgp/plugins/rib/rfc4271_forked_forwardability_proof_test.go" target="_blank" rel="noopener"><code>TestRFC4271ForkedRemotePublicationForwardableAtStableRevision</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4271_forked_forwardability_proof_test.go#L417" title="internal/component/bgp/plugins/rib/rfc4271_forked_forwardability_proof_test.go" target="_blank" rel="noopener"><code>TestRFC4271ForkedRemotePublicationForwardableAtStableRevision</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -6403,7 +6481,7 @@ Final independent enforced source/actual-assertion judgment is ready for main-ow
 <td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_selected_exclusion_boundary_proof_test.go#L546" title="internal/component/bgp/reactor/rfc4271_selected_exclusion_boundary_proof_test.go" target="_blank" rel="noopener"><code>TestRFC4271SelectedExclusionAllowsAcceptedControl</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_selected_exclusion_boundary_proof_test.go#L545" title="internal/component/bgp/reactor/rfc4271_selected_exclusion_boundary_proof_test.go" target="_blank" rel="noopener"><code>TestRFC4271SelectedExclusionAllowsAcceptedControl</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -6418,22 +6496,22 @@ Final independent enforced source/actual-assertion judgment is ready for main-ow
 <td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_selected_exclusion_boundary_proof_test.go#L136" title="internal/component/bgp/reactor/rfc4271_selected_exclusion_boundary_proof_test.go" target="_blank" rel="noopener"><code>TestRFC4271FramedForkedSelectRoutesExclusionWithdrawsPriorRoute</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_selected_exclusion_boundary_proof_test.go#L135" title="internal/component/bgp/reactor/rfc4271_selected_exclusion_boundary_proof_test.go" target="_blank" rel="noopener"><code>TestRFC4271FramedForkedSelectRoutesExclusionWithdrawsPriorRoute</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_selected_exclusion_boundary_proof_test.go#L499" title="internal/component/bgp/reactor/rfc4271_selected_exclusion_boundary_proof_test.go" target="_blank" rel="noopener"><code>TestRFC4271RouteServerExportExclusionWithdrawsPreviouslyAdvertisedRoute</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_selected_exclusion_boundary_proof_test.go#L498" title="internal/component/bgp/reactor/rfc4271_selected_exclusion_boundary_proof_test.go" target="_blank" rel="noopener"><code>TestRFC4271RouteServerExportExclusionWithdrawsPreviouslyAdvertisedRoute</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_selected_exclusion_boundary_proof_test.go#L326" title="internal/component/bgp/reactor/rfc4271_selected_exclusion_boundary_proof_test.go" target="_blank" rel="noopener"><code>TestRFC4271SelectedMixedOriginExclusionWithdrawsPriorRoute</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_selected_exclusion_boundary_proof_test.go#L325" title="internal/component/bgp/reactor/rfc4271_selected_exclusion_boundary_proof_test.go" target="_blank" rel="noopener"><code>TestRFC4271SelectedMixedOriginExclusionWithdrawsPriorRoute</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_selected_exclusion_boundary_proof_test.go#L418" title="internal/component/bgp/reactor/rfc4271_selected_exclusion_boundary_proof_test.go" target="_blank" rel="noopener"><code>TestRFC4271SelectedRefreshAndStaleReplayExclusionWithdrawsPriorRoute</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc4271_selected_exclusion_boundary_proof_test.go#L417" title="internal/component/bgp/reactor/rfc4271_selected_exclusion_boundary_proof_test.go" target="_blank" rel="noopener"><code>TestRFC4271SelectedRefreshAndStaleReplayExclusionWithdrawsPriorRoute</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -6704,7 +6782,7 @@ Final independent enforced source/actual-assertion judgment is ready for main-ow
 </div>
 <h3><a href="#rfc4271-9.2-7"><code>RFC4271-9.2-7</code></a></h3>
 <p>All newly installed routes and all newly unfeasible routes for which there is no replacement route SHALL be advertised to its peers by means of an UPDATE message. (§9.2)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Independent re-judgement 2026-12-30 of the working tree, by reading; no test was run. RFC 4271 Section 9.2: newly installed routes, and newly unfeasible ones with no replacement, are advertised in an UPDATE. The edit of Session.recoveryOwedFor is in its comment: the body is unchanged, and the offer of a long-lived resend (resendElectionFor) now asks it too. A resend that is left to an election keeps its key owed (oweResend), so the client is sent the decision. TestRFC4271RouteServerLastSourceWithdrawalIsSent requires exactly one withdrawal on the wire when no source is left; TestRFC4271RouteServerOwnerWithdrawalSendsReplacement requires the retained route&#39;s attributes and no withdrawal when one is; both run the real bgp-rs, bgp-rib and bgp-adj-rib-in over live sessions. bgp-best-route-transit-default.ci reads a newly elected route and its withdrawal at an ordinary eBGP recipient, with bgp-rib internal and forked.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Independent re-judgement 2027-01-01 of the working tree, by reading; no test was run. RFC 4271 Section 9.2: &#34;All newly installed routes and all newly unfeasible routes for which there is no replacement route SHALL be advertised to its peers by means of an UPDATE message.&#34; The tests did not change; selectedDispatch.publish did. It now shares the capture&#39;s attribute, next-hop and NLRI bytes with the stored route where it encoded them to hex, and still queues the key for every destination. The sharing is safe as read: advertiseRoute owns bytes copied out of the pools and replaced whole, and the reactor copies them before it edits (buildRelayUpdateWithScratch). bgp-best-route-transit-default.ci, with bgp-rib internal and forked, reads at an external peer the elected route with its exact NLRI, ORIGIN and AS_PATH, then its withdrawal. TestRFC4271RouteServerLastSourceWithdrawalIsSent requires exactly one withdrawal when no source is left; TestRFC4271RouteServerOwnerWithdrawalSendsReplacement requires the retained route and no withdrawal when one is.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -7409,7 +7487,7 @@ Final independent enforced source/actual-assertion judgment is ready for main-ow
 </div>
 <h3><a href="#rfc4271-9-4"><code>RFC4271-9-4</code></a></h3>
 <p>Otherwise, if the Adj-RIB-In has no route with NLRI identical to the new route, the new route SHALL be placed in the Adj-RIB-In. (§9)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. RFC 4271 Section 9 requires placing a new route in Adj-RIB-In when no identical NLRI is held. TestRFC4271AdjRIBInPlacesNewRoute drives AdjRIBInManager.handleReceivedStructured with 10.0.0.0/8 then 10.1.0.0/16, asserting two distinct entries and preserved NEXT_HOP for the first, then re-announces 10.0.0.0/8 with a new NEXT_HOP as the negative check, asserting count stays 2 and the existing slot updates in place.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Independent re-judgement 2027-01-02 after 5708888273, by reading; no test was run. RFC 4271 Section 9: &#34;if the Adj-RIB-In has no route with NLRI identical to the new route, the new route SHALL be placed in the Adj-RIB-In.&#34; TestRFC4271AdjRIBInPlacesNewRoute still feeds whole UPDATEs through handleReceivedStructured; only its reads moved from the old map to the new store, through receivedTable.length and lookup, the calls production makes. 10.0.0.0/8 then 10.1.0.0/16 must give two entries, with the first under its own key and its own next hop: a store that drops a new prefix or puts it over another goes red. Negative: 10.0.0.0/8 announced again with another NEXT_HOP must leave two entries and the newer next hop, so an unconditional placement goes red. Limit: the test is IPv4 unicast without ADD-PATH and with origin validation off.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -8107,10 +8185,10 @@ Final independent enforced source/actual-assertion judgment is ready for main-ow
         <footer>
             <div class="footer-inner">
                 <div class="footer-bottom">
-                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <span class="footer-copyright">© 2025-2027 Thomas Mangin.</span>
                     <a href="../../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 19 December 2026 12:23 UTC · Updated 31 December 2026 09:53 UTC</span>
+                    <span class="footer-published">Published 19 December 2026 12:23 UTC · Updated 2 January 2027 09:00 UTC</span>
                 </div>
             </div>
         </footer>

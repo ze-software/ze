@@ -1,6 +1,6 @@
 # `show metrics pool`
 
-Show attribute pool memory usage and dedup efficiency\.
+Show the memory use and sharing of the BGP attribute tables\.
 
 Vendor map last reviewed 21 December 2026.
 
@@ -15,7 +15,7 @@ Vendor map last reviewed 21 December 2026.
 - Subcommands: none: this command takes no subcommand
 - Answer shape: tab
 - Address fields: none
-- Column order: name\, live\-slots\, dead\-slots\, live\-bytes\, dead\-bytes\, intern\, hits\, dedup\-rate
+- Column order: name\, live\-slots\, waiting\-slots\, free\-slots\, live\-bytes\, waiting\-bytes\, free\-bytes\, intern\, hits\, dedup\-rate
 - Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, transpose\, vertical\, wide\, no\-more\, save\, status\, summary\, get\, depth\, recursive\, where\, match\, exclude\, sort\, count\, first\, last\, select\, hide\, fill
 - Pipes, on its rows: none
 - Pipes, while streaming: log
@@ -23,7 +23,7 @@ Vendor map last reviewed 21 December 2026.
 - Command pipes: none
 - Pipe aliases: none
 
-Returns allocated entries\, reference counts\, and deduplication hit rates per attribute type\. Watch the dedup rate to gauge how much memory pooling is saving you\.
+Shows how much memory each table of BGP route attributes uses\. Ze stores each value once\, and routes share it\. Live values are in use\. Waiting values are released and not freed yet\, because a read can still see them\. Some always wait\. A number that grows and does not come down means that one read lasts too long\: see show doctor\. Free is room that the next values take\, and needs no action\. The dedup rate is the share of the stored values that were there already\.
 
 ## Arguments
 

@@ -19,7 +19,8 @@ keyword. Removing the conditions would create a catch-all within the same scope.
 Use an isolated table and keep console access. Pick one packet the rule
 should match and one it should leave alone. Record both verdicts before
 changing the rule. For a remote edit, use a
-[confirmed commit](../config-editor/index.md#commit-confirmed).
+[confirmed commit](../config-editor/index.md#commit-confirmed) or a
+[monitored commit](../config-editor/index.md#commit-monitored).
 
 At the Ze prompt, use [`show firewall trace`](#cli) to evaluate both packets
 against the applied rules without sending traffic. Check the verdict and
@@ -214,8 +215,12 @@ management network. Add a term for each protocol the router itself serves or
 speaks, such as BGP, OSPF, DHCP or DNS. Then commit with a confirmation window,
 for example `commit confirmed 120`: if you lose access and cannot type
 `commit accept`, Ze restores the previous configuration by itself. See
-[Commit Confirmed](../config-editor/index.md#commit-confirmed). The examples on this page
+[Commit Confirmed](../config-editor/index.md#commit-confirmed). In `ze cli` or `ze ssh`,
+[`commit monitored 120`](../config-editor/index.md#commit-monitored) also finds a rule that blocks
+only new SSH logins while your open session still works. It checks your own access and no
+other service. The examples on this page
 accept SSH from `192.0.2.0/24`: replace it with your own management network.
+<!-- source: internal/component/config/confirm/monitored.go -- Window.Monitored -->
 
 Ze owns all tables whose kernel name starts with `ze_`. A table contains one or
 more chains; a base chain has a type, hook, priority, and default policy.
@@ -831,6 +836,76 @@ flag/mask summaries (such as `tcp flags 0x2/0x6` and `tcp flags 0x0/0x6`).
 <!-- source: internal/plugins/firewall/nft/lower_linux.go -- lowerTCPFlagsMatch -->
 <!-- source: internal/plugins/firewall/vpp/translate.go -- applyMatch -->
 
+### The card of an interface
+
+A rule names an interface of the configuration, and it acts on the card of that
+interface, whatever Linux or VPP calls the card:
+
+```ze
+interface {
+    ethernet uplink {
+        mac { match a0:36:9f:12:34:56; }
+    }
+}
+firewall {
+    table filter {
+        family inet;
+        chain input {
+            type filter; hook input; priority 0; policy accept;
+            term no-telnet {
+                when { input-interface uplink; protocol tcp; destination-port 23; }
+                then { drop; }
+            }
+        }
+    }
+}
+```
+
+This holds for `input-interface`, `output-interface` and NAT, for the members of an
+interface group and of a network instance, for the devices of a `flowtable`, for a VLAN
+such as `uplink.100`, and for `firewall irr interface`. `show firewall group` prints
+`uplink`, and so does `show firewall ruleset` for the members of an interface group. It
+prints no interface for a rule. `show firewall trace` takes the name `uplink`.
+`ze firewall show` reads the kernel, so it prints the name that Linux gives the card.
+
+Ze finds the card each time that it loads the rules, at a start and at a commit. While it
+runs, Ze also looks again when an interface comes or goes, at the end of each commit, and
+every 5 seconds. When the card is another one, or has another name, Ze loads the rules
+again by itself. So the rules act on a card that you plug in again within 5 seconds, with
+no commit.
+
+| Ze finds | The rules on `uplink` |
+|---|---|
+| The card | Act on it |
+| No card with this MAC address | Stay in the ruleset and match no packet, also when Linux calls another card `uplink`. A flowtable and an interface group are without it |
+| Two cards with this MAC address, or interfaces that cannot be read | Stay on the card that they had. After a start they have none, and match no packet. `ze show warnings` and the log have a warning with the code `doctor-firewall-interface-device` |
+
+Two cards with the same MAC address are found while Ze runs too. The warning comes within
+5 seconds after the second card, and goes when one of the two is gone.
+
+A `flowtable` is also without a device that does not exist, such as a PPPoE client whose
+session is down. Its connections take the ordinary path through the rules. Ze puts the
+device into the flowtable within 5 seconds after the session is up.
+
+What to expect when a card comes back or changes its name:
+
+- Until Ze has loaded the rules, packets of the new card pass by the other rules of the
+  table and by its policy.
+- The counters of each table that names the interface start again. The other tables keep
+  theirs. For a PPPoE client in a flowtable this happens once for each new session, and not
+  when the session goes.
+- When the kernel or VPP refuses the rules, the ones from before stay active, and they act
+  on the card from before. `ze show warnings` then has `doctor-firewall-reapply` with the
+  name of the interface, the cause and the fix. Ze tries again every 30 seconds, and the
+  warning goes when a load succeeds. When no answer came, or when the rules were lost, the
+  warning says so, and Ze loads them again also when the old card is back.
+
+A commit that gives `uplink` another `mac match` can load the rules before the interface
+changes. They are right within 1 second after the commit ends, also when the commit is
+refused.
+<!-- source: internal/component/firewall/binding.go -- bindTables, Table.OnDevices -->
+<!-- source: internal/component/firewall/device_worker.go -- deviceWorker, refusedLoadProblem -->
+
 ### Interface Wildcard
 
 A trailing `*` on an interface name produces a prefix match. For example,
@@ -845,6 +920,21 @@ rule. Do not write `ppp*` for the client: the kernel names `pppN` only the
 subscriber sessions of an L2TP LNS or a PPPoE access concentrator, which have
 no configured name. On such a box, `ppp*` matches the subscribers and never the
 client.
+
+The kernel compares a pattern with its own names, and not with those of your
+configuration. So with the kernel backend a commit refuses a pattern that fits the
+name of an interface with a `mac match` or an `os-name`, or the name of its VLAN,
+such as `"up*"` beside `ethernet uplink { mac { match a0:36:9f:12:34:56; } }`. Put the
+interface in a group and name the group:
+
+```ze-security-term-set
+set policy interface-group up-interfaces interface [ uplink ]
+set firewall table filter chain input term no-telnet when input-interface @up-interfaces
+```
+
+A start does not refuse it. Ze loads every rule, and `ze show warnings` has
+`doctor-firewall-interface-pattern` with the same commands.
+<!-- source: internal/component/firewall/validate_interface_pattern.go -- refuseSelectedPatterns, reportSelectedPatterns -->
 <!-- source: internal/component/l2tp/ppp/kernel/devppp_linux.go -- DevPPPSetup -->
 <!-- source: internal/plugins/firewall/nft/lower_linux.go -- lowerIfaceMatch -->
 
@@ -1396,7 +1486,7 @@ under `policy` by type and keep the `@<name>` reference on the firewall term:
 |---|---|---|
 | `type ipv4` or `type ipv6` (with or without `flags-interval`) | `policy address-group <name> { cidr [ ... ]; }` | IPv4 and IPv6 prefixes and bare hosts may share one group; the firewall sets `flags interval` automatically. Keep prefixes canonical (no host bits). |
 | `type inet-service` | `policy port-group <name> { port [ ... ]; }` | Accepts single ports (`80`) and inclusive ranges (`8080-8090`), one per entry; the firewall sets `flags interval` when any range is present. |
-| `type ifname` | `policy interface-group <name> { interface [ ... ]; }` | Exact Linux interface names (1-15 bytes, no `*` wildcard). |
+| `type ifname` | `policy interface-group <name> { interface [ ... ]; }` | Exact interface names of the configuration (1-15 bytes, no `*` wildcard). |
 | `type mark` | `policy mark-group <name> { mark [ ... ]; }` | Unsigned 32-bit decimal or `0x` hex marks without masks (definition only; no firewall match reads it yet). |
 | `type ether` | `policy mac-group <name> { mac [ ... ]; }` | Six colon-separated hex octets (definition only; no firewall match reads it yet). |
 
@@ -2787,6 +2877,13 @@ If VPP refuses a queued configuration commit when it connects:
   interface pool binding, or NAT interface feature, the commit is refused
   before any write. A colliding foreign static mapping is refused the same way.
   The error prints the `vppctl` command that removes the foreign object.
+- **No drift check of the firewall on VPP:** Ze does not read the firewall back
+  from VPP, so it does not detect a rule that VPP lost or changed. Once a
+  firewall is applied, `show system drift | limit subsystem firewall` answers
+  `unavailable` with the reason. To see the rules VPP holds, run
+  `vppctl -s /run/ze-vpp/cli.sock show acl-plugin acl`. For NAT, run the same
+  command with `show nat44 static mappings` and with `show nat44 addresses`.
+<!-- source: internal/plugins/firewall/vpp/backend_linux.go -- backend.ReadbackUnavailable -->
 <!-- source: internal/plugins/firewall/vpp/nat_read_linux.go -- readNATState, refuseForeignNATState -->
 <!-- source: internal/plugins/firewall/vpp/nat_events_linux.go -- natEventFollower -->
 

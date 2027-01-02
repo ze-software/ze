@@ -1257,7 +1257,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc7011-8-3"><code>RFC7011-8-3</code></a></h3>
 <p>Template Withdrawals (Section 8.1) MUST NOT be sent by Exporting Processes exporting via UDP (§8.4)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Positive TestRFC7011UDPExporterSendsNoTemplateWithdrawal: the real IPFIX encoders over a real UDP socket through start, first flows and a 600 s refresh; every Template Record the collector walks has Field Count &gt; 0, 256 and 257 are defined, none has Field Count 0. Negative (R1(b)) TestRFC7011UDPExporterReloadSendsNoTemplateWithdrawal: drives the exporter toward withdrawal (reload to another Observation Domain replacing every Template, in configure&#39;s order; then collector removal with straggling snapshot/flows into stopped exporters) and asserts no Field Count 0 record and zero datagrams after removal. Records: revert of BuildCounterTemplate (+) and buildFlowTemplate (-), both panic reverts; the tests replicate configure&#39;s start-then-stop order rather than calling the configure closure, which stays untested for this rule.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Re-judged 2027-01-01. RFC 7011 Section 8.4: &#39;Template Withdrawals (Section 8.1) MUST NOT be sent by Exporting Processes exporting via UDP&#39;. Positive: the real IPFIX encoders on a real UDP socket through start, first flows and a 600 s refresh; every Template Record the collector walks has a Field Count above zero. Negative: the two events that would prompt a withdrawal, a reload that replaces every Template and a reload that removes the collector; no record has Field Count 0 and nothing arrives after the removal. The walker reads Template and Options Template Sets, so an All Templates Withdrawal is seen too. The edit adds a refusal of non-IPFIX and malformed datagrams in both phases, which closes a way a withdrawal could pass unread. An exporter whose stop sent a withdrawal goes red. The corrected claim matches the body, and the comment on exporterRun.activate matches register.go: swap, stop the old one, start the flow workers. Limit: the test performs these steps itself and does not call activate.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -2419,10 +2419,10 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
         <footer>
             <div class="footer-inner">
                 <div class="footer-bottom">
-                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <span class="footer-copyright">© 2025-2027 Thomas Mangin.</span>
                     <a href="../../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 2 December 2026 15:19 UTC · Updated 31 December 2026 09:53 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 15:19 UTC · Updated 1 January 2027 20:55 UTC</span>
                 </div>
             </div>
         </footer>

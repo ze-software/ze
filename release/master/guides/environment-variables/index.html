@@ -263,6 +263,9 @@ under <code>system { log { ... } }</code>):</p>
     }
 }
 </code></pre>
+<p><code>daemon user</code> works when root starts Ze from a configuration file. A Ze that runs as root on
+its own store, such as an appliance, refuses it: set <code>ZE_USER</code> instead, on a store that this
+user owns.</p>
 <h2 id="vpp-reply-timeouts">VPP Reply Timeouts</h2>
 <p>Each of these variables limits how long Ze waits for one answer from VPP. A VPP
 that goes silent makes the call fail and does not stop Ze.</p>
@@ -438,10 +441,10 @@ ones so an operator can audit an ExaBGP env file before commit.</p>
         <footer>
             <div class="footer-inner">
                 <div class="footer-bottom">
-                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <span class="footer-copyright">© 2025-2027 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 31 December 2026 22:30 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 1 January 2027 20:55 UTC</span>
                 </div>
             </div>
         </footer>

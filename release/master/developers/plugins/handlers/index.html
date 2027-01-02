@@ -543,6 +543,12 @@ of these calls returned.</p>
     // }
 })
 </code></pre>
+<p>When a refusal leaves <code>NotifyCode</code> out, or sets it to 0, Ze sends OPEN Message Error
+(2) with subcode 0, and ignores <code>NotifySubcode</code>. A code that you set is sent as it
+is, with its subcode.</p>
+<p>Name code 6 (Cease) with subcode 5 (Connection Rejected, RFC 4486) only for a refusal
+by policy, when the OPEN itself is correct. Never name it for an error in the OPEN:
+RFC 4271 Section 6.7 forbids a Cease there, and Ze cannot tell the two apart.</p>
 <p><strong>ValidateOpenInput fields:</strong></p>
 <table>
 <thead>
@@ -1274,10 +1280,10 @@ return fmt.Errorf("validation failed")
         <footer>
             <div class="footer-inner">
                 <div class="footer-bottom">
-                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <span class="footer-copyright">© 2025-2027 Thomas Mangin.</span>
                     <a href="../../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 31 December 2026 09:21 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 2 January 2027 09:00 UTC</span>
                 </div>
             </div>
         </footer>

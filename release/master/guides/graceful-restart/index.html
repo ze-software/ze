@@ -423,7 +423,7 @@ no wait, and the bit is always 0.</li>
 <tbody>
 <tr>
 <td>In its systemd unit</td>
-<td>VPP keeps running and forwards by the routes it has, until BGP has chosen its routes again (<a href="#the-routes-ze-keeps-while-it-restarts">The Routes Ze Keeps While It Restarts</a>). Ze does not check them against the ones it installed, so the bit is 0. The peers drop the routes of Ze when the session is back, also the ones that VPP still forwards, until Ze sends them again</td>
+<td>After <code>ze request restart</code>, VPP keeps running and forwards by the routes it has, until BGP has chosen its routes again (<a href="#the-routes-ze-keeps-while-it-restarts">The Routes Ze Keeps While It Restarts</a>). Ze does not check them against the ones it installed, so the bit is 0. The peers drop the routes of Ze when the session is back, also the ones that VPP still forwards, until Ze sends them again</td>
 </tr>
 <tr>
 <td>As a child of Ze: on the appliance, in a container, on a host without systemd</td>
@@ -1316,7 +1316,7 @@ LLGR_STALE, and the export input it kept from the first send with it: the
 community is on both views of the sent copy, so the readvertisement carries it
 whether the engine restates the sent attributes or runs export policy again
 over the input. It retains unrelated attributes, including unknown transitive ones,
-and does not edit shared pool bytes. NO_LLGR deletion, End-of-RIB purge, and
+and does not edit stored bytes that other routes share. NO_LLGR deletion, End-of-RIB purge, and
 expiry remove only advertisements owned by that received source route and send
 withdrawals to their recorded destinations. This applies to native NLRIs as
 well as CIDR routes: received labeled routes use stripped prefix keys, whereas
@@ -1826,10 +1826,10 @@ current lifetime and creates no record.</p>
         <footer>
             <div class="footer-inner">
                 <div class="footer-bottom">
-                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <span class="footer-copyright">© 2025-2027 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 31 December 2026 21:09 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 2 January 2027 09:00 UTC</span>
                 </div>
             </div>
         </footer>

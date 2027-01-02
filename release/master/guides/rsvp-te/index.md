@@ -241,6 +241,7 @@ message, with the count, the last source and destination, and the command to run
 |------|------------|
 | `doctor-rsvpte-ttl-exhausted` | Run `ze show traceroute` to the destination. If a router appears twice, correct the routes that loop. Otherwise raise the TTL on the sender or shorten the path |
 | `doctor-rsvpte-address-lookup-failed` | Run `ze show interface`. If it fails too, run `ze request restart` |
+| `doctor-rsvpte-lsp-table-full` | Ze holds 10,000 LSPs that other routers set up, and refuses new ones. Run `ze show rsvp-te lsp` and check that the senders are your routers. Then permit only those with `reservation-policy` and `default-action deny` |
 
 <!-- source: internal/plugins/rsvpte/engine.go -- handlePacket -->
 <!-- source: internal/plugins/rsvpte/dropped_messages.go -- droppedMessages -->

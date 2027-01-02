@@ -2,19 +2,19 @@
   "stem": "rfc4301",
   "title": "Security Architecture for the Internet Protocol",
   "walked": true,
-  "requirements": 105,
+  "requirements": 106,
   "implementer": "mixed",
   "implemented": true,
   "must": {
-    "total": 101,
-    "kept": 101,
-    "ze-proven": 66,
+    "total": 102,
+    "kept": 102,
+    "ze-proven": 65,
     "os-verified": 3,
     "os-gap": 0,
     "proof-pending": 0,
     "exclusion-unchecked": 0,
     "not-assessed": 0,
-    "not-built": 32,
+    "not-built": 34,
     "not-owed": 0,
     "not-owed-by-kind": {}
   },
@@ -32,10 +32,11 @@
   },
   "proven-by-kind": {
     "os": 3,
-    "unit": 66
+    "unit": 65
   },
   "unmet": [
     "RFC4301-4.1-5",
+    "RFC4301-4.4.1-10",
     "RFC4301-4.4.1-13",
     "RFC4301-4.4.1-2",
     "RFC4301-4.4.1.1-1",
@@ -53,6 +54,7 @@
     "RFC4301-5.1.2.1-1",
     "RFC4301-5.2-1",
     "RFC4301-5.2-11",
+    "RFC4301-5.2-12",
     "RFC4301-5.2-2",
     "RFC4301-5.2-9",
     "RFC4301-6-1",

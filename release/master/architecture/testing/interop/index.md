@@ -127,6 +127,7 @@ This page is the infrastructure it is owed against.
 | L2TP | Docker | `test/interop-l2tp/` | `./le test deployment l2tp`, and `./le test deployment l2tp-ppp` for the full PPP and NCP path |
 | PPPoE (Ze as client) | Docker: accel-ppp | `test/interop-pppoe/` | `./le test deployment docker-pppoe-accel` |
 | PPPoE VPP mechanism (manual Phase 0 proof) | Source-built patched VPP, pppd 2.5.5 and an independent traffic host | Native plain, namespace and VLAN plans in `internal/le/test/deployment/vpppppoe/` | `./le test deployment vpp-pppoe run`, through `./le test qemu docker-lab lab "test deployment vpp-pppoe run"` on Ze's kernel |
+| VPP failure lifecycle (exec, FRR interop, Debian 13 KVM systemd & A-19) | Docker (`ze-vpp-deployment` + FRR 10.7.1) and Debian 13 KVM (`vpp-bundle.tar.zst`) | Scenarios in `internal/le/test/deployment/vpplifecycle/` | `./le test deployment vpp-lifecycle run` |
 | RADIUS (admin login: PAP, CHAP, EAP, Filter-Id) | Docker: FreeRADIUS | `test/interop-radius/scenarios/` | `./le test integration interop-radius` |
 | RADIUS (subscriber: accounting, CoA and Disconnect) | Docker: FreeRADIUS, an xl2tpd + pppd LAC | `test/interop-radius-subscriber/scenarios/` | `./le test integration interop-radius-subscriber` |
 | RSVP-TE (Ze as transit) | Docker: freeRouter, ingress and egress | `test/interop-rsvpte/scenarios/` | `./le test integration interop-rsvpte` |
@@ -919,6 +920,40 @@ image, with `NET_ADMIN`, `SYS_ADMIN` and `IPC_LOCK` and never `--privileged`:
 ```
 
 <!-- source: internal/plugins/iface/vpp/bond_deployment_integration_linux_test.go -- TestVPPBondLACPDeployment -->
+
+Two tests prove that the VPP firewall follows `mac match`. Ze starts its own VPP in a
+container of the same image, and VPP calls two other ports `uplink` and `printer`:
+
+```bash
+./le job run label vpp-fw-mac command go test -tags integration -count=1 \
+  -timeout 30m ./internal/le/test/deployment \
+  -run '^TestVPPFirewall(FollowsMACMatch|CardArrives)Deployment$' -v
+```
+
+`TestVPPFirewallFollowsMACMatchDeployment` sends packets through a masquerade, a port forward
+and a filter on a network instance. It also asks VPP for every port that has NAT or an ACL.
+`TestVPPFirewallCardArrivesDeployment` adds the ports of `uplink` and `printer` while Ze runs,
+and sends no commit. It gives the new port its address by hand, because the interface
+component does not configure a late port that a `mac match` selects. Both need the cached VPP
+bundle of the architecture, and the refusal on a cold cache names the command that builds it.
+
+<!-- source: internal/le/test/deployment/vppfirewall_mac_match_integration_linux_test.go -- TestVPPFirewallFollowsMACMatchDeployment, TestVPPFirewallCardArrivesDeployment -->
+
+Two more move a VRRP group between Linux and VPP with one reload of the real `ze`:
+
+```bash
+./le job run label vpp-vrrp-move command go test -tags integration -count=1 \
+  -timeout 30m ./internal/le/test/deployment \
+  -run '^TestVRRP(MovesToVPPInOneCommit|FollowsTheCardBackToLinux)$' -v
+```
+
+Each waits until a host on the network hears the group from its virtual MAC address, and until
+the side that it left has nothing of it. VPP drives the card through AF_PACKET, so Linux sees
+the card the whole time. That VPP takes a PCI card whole and gives it back is not proven.
+
+<!-- source: internal/le/test/deployment/vppvrrp_enters_vpp_integration_linux_test.go -- TestVRRPMovesToVPPInOneCommit -->
+<!-- source: internal/le/test/deployment/vppvrrp_leaves_vpp_integration_linux_test.go -- TestVRRPFollowsTheCardBackToLinux -->
+
 These Docker-host integration tests are excluded from the QEMU guest package
 population: the guest has no Docker daemon. The native admission command above
 runs their real container and packet probes rather than substituting guest mocks.
@@ -1033,7 +1068,7 @@ and require the packet proof to pass before claiming closure.
 
 ## Real VPP label pop, ECMP, stale-sweep and route-table proofs (`mpls-label-pop`, `fib-ecmp`, `fib-stale-sweep`, `fib-vrf-table`)
 
-`./le test deployment vpp` runs thirteen scenarios in order against one VPP
+`./le test deployment vpp` runs its scenarios in order against one VPP
 container, or a chosen subset in declaration order when repeatable
 `scenario <name>` arguments are passed. VPP userspace proofs (`vpp`,
 `vpp-iface`, `vpp-srv6-service-route`) declare `KernelCapabilitiesNone` and
@@ -1188,6 +1223,28 @@ programming every policy with `IfIndex: 0` (IKE-shaped). Each probe starts a
 `iface.ResolveVPPIndex` in `SetPolicyInterface`, and verifies the binding via
 VPP's `IpsecSpdInterfaceDump` as well as `vppctl show ipsec all`.
 
+### The numbers of SPDs and SAs (`realVPPIPsecNumbers`)
+
+`ze` recognizes its own IPsec rules in VPP by their numbers. Five rows of
+[the IPsec Facts](https://github.com/ze-software/ze/blob/main/docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md#facts) (2027-01-01) say how VPP treats
+such a number. A real VPP gave these answers on 2027-01-01. The scenario first asks VPP through its binary
+API, before the two probes above start. It needs nothing of `ze`, uses numbers outside the
+range of `ze`, and leaves no SPD and no SA.
+
+| Check | What VPP is expected to answer |
+|-------|--------------------------------|
+| `ipsec-spd-number` | It takes the SPD numbers 2000000001, 0 and 4294967295. It refuses one in use with -116, and the delete of an unknown one with -6. The number of a deleted SPD is free at once |
+| `ipsec-sa-number` | The same for SAs, also for a number that an SPD has |
+| `ipsec-sa-named-by-entry` | An SA that an SPD entry names stays after its delete. Its number is free when the entry is gone |
+| `ipsec-spd-delete-keeps-sa` | The delete of an SPD keeps the SA that an entry of it named. A second delete of the SA takes the reference of that entry |
+| `ipsec-dead-binding` | VPP takes one SPD for each interface (-12). An interface that is deleted and made again gets the same number and is listed as bound, while `feature_is_enabled` says that its four IPsec features are off. VPP refuses a bind until the old binding is taken away, and then the features are on. An unbind without an interface is refused with -2 |
+| `ipsec-numbers-removed` | It holds no SPD and no SA after these checks |
+
+Each check can fail alone, and names the question, the answer and what the Facts say. When
+one fails, the scenario stops.
+<!-- source: internal/le/test/deployment/vppevidenceipsecnumbers.go -- realVPPIPsecNumbers, vppIPsecNumberGroups, judgeVPPNumbers -->
+<!-- source: internal/le/test/deployment/vppevidenceipsecnumbers_probe_integration_linux_test.go -- TestVPPIPsecNumbersProbe -->
+
 ### Named WAN SPD bind, operator entries, rebind, and make-before-break rekey
 
 `runIPsec` (`internal/le/test/deployment/vppevidencerun.go`) assigns
@@ -1288,7 +1345,7 @@ VPP's packet generator, and verifies `show errors`, `show trace`, and per-SA
 | `probe-esp-udp4500-unmatched` | RFC 3948 UDP 4500 SA-less ESP (non-zero SPI) to `100.64.45.1` | dropped | `IPSec policy not matched` 1, `bypass` 0; SA #1 and SA #2 unchanged |
 | `probe-transit-esp-bypass` | Transit SA-less ESP from `100.64.49.10` to `100.64.50.10` | forwarded | `IPSec policy bypass` 1, `discard` 0 |
 | `probe-transit-esp-discard-tie` | Transit SA-less ESP from `100.64.49.130` to `100.64.50.10` (equal-priority BYPASS + DISCARD) | dropped | `IPSec policy discard` 1, `bypass` 0 |
-| `probe-readback` | none: `TestVPPRealReadbackProbe` runs `ListSAs` and `ListPolicies` against live VPP and `/run/vpp/stats.sock` | verified | `ListSAs(1)` returns `ErrNotSupported`. `ListSAs(0)` matches `vppctl` counters (SA #1 3/216, SA #2 2/144, foreign 0/0) with no key bytes in JSON. `ListPolicies` returns Ze's WAN SPD and foreign SPD `999` (IPv4/IPv6 ranges, port range, PROTECT) |
+| `probe-readback` | none: `TestVPPRealReadbackProbe` runs `ListSAs` and `ListPolicies` against live VPP and `/run/vpp/stats.sock` | verified | `ListSAs(1)` returns `ErrNotSupported`. `ListSAs(0)` matches `vppctl` counters (SA #1 3/216, SA #2 2/144, foreign 0/0) with no key bytes in JSON. `ListPolicies` returns Ze's WAN SPD, with an entry for `::/0`, and foreign SPD `999` (IPv4/IPv6 ranges, port range, PROTECT) |
 | `probe-catchall-discard-install` | none: `TestVPPRealCleartextCatchAllProbe` (`stage=discard`) installs `PolicyRoleCatchAll` `SPActionDiscard` at `PriorityUnmatched` on the bound WAN SPD | verified | `ze-vpp-cleartext: catchall-discard-ok` with zero skipped probe tests |
 | `probe-catchall-discard` | ICMP echo from `100.64.51.10` to `100.64.45.1` (unmatched, with `PolicyRoleCatchAll` `DISCARD`) | dropped | `IPSec policy discard` 1, `not matched` 0, `bypass` 0 |
 | `probe-catchall-bypass-install` | none: `TestVPPRealCleartextCatchAllProbe` (`stage=bypass`) upserts `PolicyRoleCatchAll` `SPActionBypass` over `DISCARD` at `PriorityUnmatched` on the bound WAN SPD | verified | `ze-vpp-cleartext: catchall-bypass-ok` with zero skipped probe tests |
@@ -1324,7 +1381,7 @@ zero IPv4 UDP checksum).
 `runIPsecVPPTunnel` (`internal/le/test/deployment/vppevidenceipsec_tunnel.go`,
 `VPPScenarioIPsecVPPTunnel = "ipsec-vpp-tunnel"`) is an opt-in scenario in
 `VPP.optInScenarioRuns()`. Select it with `./le test deployment vpp scenario
-ipsec-vpp-tunnel`. Keeping it opt-in leaves the 16 default `VPP.scenarioRuns()`
+ipsec-vpp-tunnel`. Keeping it opt-in leaves the 17 default `VPP.scenarioRuns()`
 pure-VPP on `KernelCapabilitiesNone()`, so stock Linux runs them with no host
 kernel probe. When `ipsec-vpp-tunnel` is selected,
 `evidenceKernelCapabilities(steps)` checks
@@ -1333,14 +1390,32 @@ kernel probe. When `ipsec-vpp-tunnel` is selected,
 (never `--privileged`) to the single patched VPP v26.06 container
 (`ze-vpp-deployment`, patches `0106`, `0109`, and `0110`).
 
+Both tunnel scenarios, this one and `ipsec-wireguard-vpp-memory`, also need
+`net.core.rmem_max` of at least 67108864 on the Docker host. That is the netlink receive
+buffer of VPP's Linux control plane, and `ze` refuses to start VPP below it. After the
+kernel check, and before the lab looks for an image or starts a container of its own,
+`checkReceiveBuffer` reads the limit in a container with its own network namespace, where
+`ze` reads it. A lower value ends the run with the value found and this command, whose
+guest sets the limit:
+
+```
+./le test qemu docker-lab lab "test deployment vpp scenario <name>" timeout 45m
+```
+
+A container cannot raise the limit, and the lab does not change the host. A kernel that
+hides the limit from containers is not refused, because `ze` cannot read it there either.
+
 The scenario runs two unmodified `ze` daemons in that one container with zero
 `ze.test.ike.*` overrides:
 
-- **Ze #1 (VPP gateway initiator, root netns):** runs `interface backend vpp`
-  and `vpn ipsec backend vpp` with `interface tap52`. It connects to GoVPP at
-  `/run/vpp/api.sock` and `/run/vpp/stats.sock`. LCP mirror `ipsec-rtr0`
-  (`192.0.2.1/24`) backs WAN `tap52`, LAN `tap51` (`10.151.1.1/24`) faces netns
-  `ipsec-lan` (`10.151.1.2/24`), and ephemeral SSH serves CLI readback.
+- **Ze #1 (VPP gateway initiator, root netns):** starts VPP from the files of the
+  cached bundle (`ZE_FOLDER`), because `ze` uses no VPP that is not its own
+  ([vpp-direct-start.md](https://github.com/ze-software/ze/blob/main/docs/architecture/vpp-direct-start.md), `doctor-vpp-not-ours`). It runs
+  `interface backend vpp` and `vpn ipsec backend vpp` with `interface tap52`, and makes
+  the addresses, the route and the Linux side of each port itself. WAN `tap52`
+  (`192.0.2.1/24`) reaches the peer over the bridge in netns `ipsec-wire`, LAN `tap51`
+  (`10.151.1.1/24`) faces netns `ipsec-lan` (`10.151.1.2/24`), and ephemeral SSH
+  serves CLI readback.
 - **Ze #2 (Linux kernel XFRM responder, netns `ipsec-peer`):** runs `interface
   backend kernel` and `vpn ipsec backend kernel` on `ipsec-wan0` (`192.0.2.2/24`)
   and dummy `ipsec-dst0` (`10.151.2.2/24`). It requires Ze's `XFRMA_ZE_CAPS`
@@ -1351,13 +1426,248 @@ The scenario runs two unmodified `ze` daemons in that one container with zero
 | `ikev2-vpp-sa-install` | Real IKEv2 PSK + COOKIE negotiation establishes `branch-1` with non-zero SPIs. `show ipsec sa` resolves both SPIs via `findVPPSAIndexBySPI`. `show ipsec all` holds `tap52` SPD PROTECT, IKE UDP 500/4500 BYPASS, and outbound ESP `tunnel-encap-bypass` policies. |
 | `zero-kernel-xfrm` | Ze #1's default netns holds zero Linux XFRM states and zero Linux XFRM SPD policies. `defaultNetnsXFRMFault` permits only wildcard per-socket `socket in`/`socket out` entries from `BypassIKESocket`. |
 | `vpp-esp-traffic` | `ping -c 5` from `10.151.1.2` to `10.151.2.2` gets 5/5 replies. VPP outbound SA (`readVPPOutboundSACounters`), VPP inbound SA (`readVPPSACounters`), and both `ipsec-peer` XFRM states match both SPIs with `packets >= 5` and `bytes > 0`. |
-| `cli-dataplane-readback` | `show vpn ipsec \| json` reports `counters-known: true` with `packets-in/out >= 5`. `dataplane sa` reports both VPP SAs with `if-id: 0`, null hard limits, `packets >= 5`, and `bytes > 0`. `dataplane policy` reports `spd: "tap52"`, `if-index`, `child-sa`, `ike-bypass`, and outbound `tunnel-encap-bypass`. `dataplane drift` is empty. |
-| `teardown-clean` | Stopping Ze #1 removes every VPP SA and every SPD binding and entry on `tap52` (`vppIPsecCleanFault`). |
+| `cli-dataplane-readback` | `show vpn ipsec \| json` reports `counters-known: true` with `packets-in/out >= 5`. `dataplane sa` reports both VPP SAs with `if-id: 0`, null hard limits, `packets >= 5`, and `bytes > 0`. `dataplane policy` reports `spd: "tap52"`, `if-index`, `child-sa`, `ike-bypass`, outbound `tunnel-encap-bypass`, and the four final entries (below). Any other role fails. `dataplane drift` is empty. |
+| `peer-removed-clean` | A commit that deletes the peer and keeps `vpn ipsec` removes both SAs, both `child-sa` entries and `tunnel-encap-bypass`. The four `ike-bypass` and the four final entries belong to the interface and stay. VPP is the same process. |
+| `teardown-clean` | A commit that deletes `vpn ipsec` leaves no SA, no SPD and no binding on `tap52` (`vppIPsecCleanFault`). VPP is the same process. |
+| `vpp-ends-with-ze` | The VPP that Ze #1 started is gone once Ze #1 stopped. |
 
-<!-- source: internal/le/test/deployment/vppevidenceipsec_tunnel.go -- runIPsecVPPTunnel, vppIPsecTunnelGWConfig, vppIPsecTunnelPeerConfig, defaultNetnsXFRMFault, vppIPsecCleanFault -->
+**The final entries.** Ze ends its SPD with the entry that `vpn ipsec unmatched` configures.
+VPP looks up inbound and outbound packets apart, and IPv4 and IPv6 apart, and has no lookup
+of its own for forwarded packets. So the policy listing MUST hold exactly four rows with the
+role `catch-all`: `in` and `out`, each for `0.0.0.0/0` and for `::/0`. Each has the action of
+the configuration (here `bypass`), every protocol and port, and the priority 4294967295. Every
+other row has a lower number, so it is matched first. An absent, doubled or different final
+entry fails, and so does an IPv6 one that reads as IPv4.
+
+**Why the scenario stays beside `ipsec-wireguard-vpp-memory`.** That one sets up the same
+tunnel, and kills `ze` at its end. Only this one shows what `ze` removes. Without systemd a
+`ze` that stops ends its VPP too, so VPP can be asked nothing afterwards. That is why two
+commits judge the removal before the stop. No run has reached them yet.
+
+**Eight scenarios still start a VPP of their own**, which `ze` refuses, so they cannot pass
+until they start VPP through `ze`: `ipsec`, `fib-stale-sweep`, `traffic-interface-class`,
+`traffic-protocol-class`, `traffic-dscp-class`, `traffic-multi-class`, `firewall-acl` and
+`firewall-nat44` (`isExternalVPPScenario`).
+
+<!-- source: internal/le/test/deployment/vppevidenceipsec_tunnel.go -- runIPsecVPPTunnel, startIPsecTunnelLab, vppIPsecTunnelGWConfig, vppIPsecTunnelPeerConfig, defaultNetnsXFRMFault, vppIPsecCleanFault -->
+<!-- source: internal/le/test/deployment/vppevidenceipsec_policy.go -- ipsecTunnelFinalEntriesFault, ipsecTunnelPeerGoneFault -->
+<!-- source: internal/le/test/deployment/vppevidenceipsec_teardown.go -- proveIPsecTunnelEnd, sameVPPFault, vppEndedFault -->
+<!-- source: internal/component/ike/engine/unmatched.go -- spdFamilies, omitsCatchAllForward -->
 <!-- source: internal/le/test/deployment/vppevidence.go -- optInScenarioRuns, needsNetns, evidenceKernelCapabilities -->
+<!-- source: internal/le/test/deployment/vppevidencereceivebuffer.go -- checkReceiveBuffer, receiveBufferFault -->
 <!-- source: internal/le/test/deployment/vppevidencescenarios.go -- VPPScenarioIPsecVPPTunnel -->
 <!-- source: internal/le/test/deployment/vppevidencecleartext.go -- findVPPSAIndexBySPI, parseVPPSACounters, parseVPPOutboundSACounters -->
+
+### Tunnels through a VPP that ze starts from memory (`ipsec-wireguard-vpp-memory`)
+
+**Status, 2027-01-02:** the whole run passed on amd64 against real VPP v26.06 in the guest.
+That CPU had no AES instructions, so `crypto-handler` had nothing to compare there.
+
+`./le test deployment vpp scenario ipsec-wireguard-vpp-memory` builds a `ze` that
+carries the cached VPP bundle and runs it without `ZE_FOLDER`, so VPP starts from
+memory ([vpp-direct-start.md](https://github.com/ze-software/ze/blob/main/docs/architecture/vpp-direct-start.md)). It is opt-in, because it needs
+IPsec, WireGuard and Ze's `XFRMA_ZE_CAPS` in the host's kernel. Two images must be there:
+`ze-vpp-deployment` in the image cache, and `ze-vpp-memory`, which the run builds.
+
+| Container | What it gets |
+|-----------|--------------|
+| `ze`, VPP and the Linux peer | `NET_ADMIN`, `NET_RAW` and `SYS_ADMIN` (for `ip netns`), `/dev/net/tun`, `/dev/vhost-net`, writable network sysctls. No `--privileged`, no other device, and not the checkout, where earlier runs left files of VPP |
+| `vppctl` | The run folder of VPP, and no capability. The first container has no `vppctl`, because that is a file of VPP |
+
+The DPDK plugin is off, because it probes the network cards of the host. VPP uses
+`hugepage-size default`, so the host reserves no huge pages.
+
+A bridge in the namespace `ipsec-wire` joins VPP and the peer, and `tcpdump` listens
+there. On the peer's own device Linux shows each packet again after it is decrypted,
+and that would look like cleartext.
+
+| Check | What it proves |
+|-------|----------------|
+| `vpp-from-memory` | `/proc/<pid>/exe` of VPP is `/memfd:vpp (deleted)`. It maps no file of a drive except `libgcc_s.so.1`. `start-check` is about that process and says `usable` |
+| `no-vpp-file-on-disk` | No file of the container has the SHA-256 of a program or library of the bundle |
+| `crypto-engines` | VPP lists each engine of the bundle. The report holds the whole answers to `show crypto engines` and `show crypto handlers` |
+| the first four checks of `ipsec-vpp-tunnel` | The AES-GCM tunnel, by the same producer |
+| `both-tunnels-both-ways` | Pings from each side cross each tunnel. The XFRM and `wg show` counters of the peer advance in each direction, and so do those of VPP. VPP numbers its WireGuard interfaces itself, so the lab finds the one of `ze` by the tag `ze:wg0` that `ze` writes |
+| `no-cleartext` | The cable carried ESP and WireGuard both ways, and no packet with an address of a protected network. ESP inside UDP port 4500 counts as ESP, and the report says how many packets used it |
+| `capture-shows-cleartext` | The control: a ping outside both tunnels shows in the same capture, both ways |
+| `vpp-tries-each-ipsec-entry` | VPP encrypts a ping although four operator entries for other protocols stand before the tunnel entry with the same addresses. The Facts say that VPP passes over such a tunnel entry when both are in one group of four. The lab first reads in VPP that they are. A failure does not stop the run |
+| `vpp-forwards-without-ze` | `ze` gets `SIGKILL` while a ping runs through each tunnel. No ping is lost, VPP is the same process, and new packets cross both ways |
+| `ipsec-after-ze-killed` | A new `ze` starts beside that VPP on the same configuration (below) |
+| `ipsec-after-ze-killed-beside-entries` | The same once more, with the four operator entries. This check kills `ze` itself. It runs only when the one before it passed |
+| `ipsec-plugin-restart` | `ze request plugin restart ike` under traffic in both tunnels, with `unmatched bypass`. The IPsec tunnel comes back with new SAs in the same VPP process, and no packet of a protected network is on the cable in the clear. It runs only when the two before it passed |
+| `ipsec-deleted-under-traffic` | A commit deletes `vpn ipsec` while `ze` runs on, and the traffic outside the tunnel goes on (below). It runs only when the three before it passed |
+| `crypto-handler` | On a CPU with AES instructions VPP does not use OpenSSL for AES-GCM of any key size that ESP can use, for encryption and decryption, and for packets in one buffer and in a chain. A missing row or another layout of `show crypto handlers` fails. It is the last check, so its failure hides no other |
+
+The limits of `vpp-forwards-without-ze`:
+
+| Limit | Why |
+|-------|-----|
+| No packet of 900 may be lost in either tunnel | A busy host delays a packet and does not lose it. VPP that stopped or started again loses each packet sent meanwhile, one every 0.1 s |
+| The pings last 90 s | The commands before the kill are slow in a guest. The `ze` of the peer declares the killed one dead 120 s after a probe without an answer, and then removes the tunnel, so the pings have to end before that |
+| At least 20 s of them follow the kill | Less would prove little. A lab too slow for it ends with an error that gives no verdict |
+
+**A `ze` that comes back (`ipsec-after-ze-killed`).** The configuration has `unmatched bypass`,
+so a packet that no rule stops leaves in the clear and the capture shows it. The order is:
+
+1. The capture of the cable starts, and then a ping of 10 packets a second through each tunnel.
+   Both run until the check ends.
+2. A new `ze` starts on the same configuration.
+3. The lab asks `show doctor` and `show vpn ipsec` until the tunnel has new SAs, for at most 60 s.
+   It stops at once when VPP is another process, or when `ze` reports that it has no SPD on
+   the WAN interface (`doctor-ipsec-spd-interface-conflict` or
+   `doctor-ipsec-spd-interface-unresolvable`).
+4. Pings from each side cross each tunnel, and every counter advances.
+5. VPP is the same process and holds one SPD, bound to `tap52` alone, and the two new SAs and
+   no other. `show doctor` reports neither code.
+6. The capture shows both tunnels both ways and no packet of a protected network in the clear.
+   It is judged also when an earlier step failed, and cleartext is then named first.
+
+The check fails for as long as `ze` does not take over the SPD of the `ze` that was killed.
+VPP takes one SPD for each interface and refuses the second one. The report says so, with the
+message of `ze`. It passed on 2 January 2027, and so did `ipsec-after-ze-killed-beside-entries`.
+
+**A restart of the plugin (`ipsec-plugin-restart`).** VPP forwards on while the plugin `ike` is
+away, so its rules have to stay in VPP until the next engine has its own in. The check reuses
+the steps above: the pings and the capture run to the end, the tunnel has to have new SAs within
+60 s, VPP is the same process and holds one SPD and the two new SAs alone, and the capture
+decides. It needs no systemd. Before Ze kept its rules in VPP, two clear packets were on the
+cable. With them the check passed on 2 January 2027. `ze request restart` needs the guest with
+systemd ([below](#a-tunnel-around-a-restart-of-ze-with-systemd-vpp-unit)).
+
+**A commit that deletes `vpn ipsec` (`ipsec-deleted-under-traffic`).** VPP drops each outbound
+packet that no entry of a bound SPD matches. So Ze has to take the SPD off the interface before
+it empties it, or nothing leaves the WAN any more. A ping runs through each tunnel, and a third
+one of 900 packets, one every 0.1 s, runs to `10.151.9.2` outside both. Then the lab commits the
+configuration without the block:
+
+1. VPP is the same process, and holds no SPD, no binding and no SA.
+2. The third ping lost at most 10 packets, which is one second. It counts both directions.
+3. A second capture shows that what the tunnel carried now leaves in the clear, because VPP
+   judges no packet without an SPD. No ESP leaves, and the WireGuard tunnel goes on.
+
+On 2 January 2027 this check was written and not run yet.
+
+`./le test deployment vpp scenario vpp-memory-without-readlink` is the run that shows
+what an unanswered `readlink` does. Its `ze` embeds a copy of the library in which one
+letter of the exported name `readlink` is changed, so the call goes to the C library.
+VPP then finds no crypto engine and says nothing. The check `no-engine-without-readlink`
+passes when `ze` refuses that VPP under `doctor-vpp-module-missing`, names every engine,
+and runs on.
+
+<!-- source: internal/le/test/deployment/vppevidencememory.go -- runMemoryTunnels, prove, forwardsWithoutZe, runMemoryWithoutReadlink -->
+<!-- source: internal/le/test/deployment/vppevidencepluginrestart.go -- pluginRestarts, judgePluginRestart -->
+<!-- source: internal/le/test/deployment/vppevidenceipsecdelete.go -- deletesIPsec, judgeIPsecDeleted, deletedTunnelFault, controlPingFault -->
+<!-- test: internal/le/test/deployment/vppevidenceipsecdelete_test.go TestDeletedTunnelFault, TestControlPingFault -->
+<!-- source: internal/le/test/deployment/vppevidencememoryreturn.go -- zeComesBack, zeComesBackBesideEntries, comeBack, triesEachEntry, memoryOperatorEntries -->
+<!-- source: internal/le/test/deployment/vppevidencememoryreturnjudge.go -- spdConflictFault, tunnelBackFault, oneSPDFault, tunnelSAsOnlyFault, returnWireFault, sharedGroupPosition, skippedEntryFault -->
+<!-- source: internal/le/test/deployment/vppevidencememorybuild.go -- runFromMemory, memoryContainerSpec, hideReadlink -->
+<!-- source: internal/le/test/deployment/vppevidencememoryjudge.go -- memoryStartFault, vppFilesOnDisk, parseVPPCryptoHandlers, cryptoHandlerFault, wireEncryptedFault, killTimeFault -->
+
+### A tunnel around a restart of Ze with systemd (`vpp-unit`)
+
+**Status, 2027-01-02:** both checks passed in the Debian 13 guest on amd64, with no clear packet,
+while VPP carried the tunnel on for the seconds without Ze. The first run found that the packaged
+Ze had no address on a port of VPP: the unit of VPP held `CAP_IPC_LOCK`, which the unit of Ze
+lacks, so Linux did not let Ze read the network namespace of VPP. The unit of VPP no longer has
+it.
+
+With systemd, VPP has a unit of its own and runs on when Ze restarts. A container has no
+systemd, so `./le test qemu vpp-unit` asks the question in a guest. For each distribution it
+boots one more guest from the clean image, before the guest of its other checks. So a failure
+there cannot hide these checks, and their verdict is printed at once. `guest debian` or
+`guest ubuntu` takes one distribution. No option selects the IPsec checks alone.
+
+| Check | What happens to Ze |
+|-------|--------------------|
+| `ipsec-after-planned-restart-systemd` | `ze request restart`. Ze ends with status 75 and systemd starts it again, after the 5 s of `RestartSec` |
+| `ipsec-after-ze-killed-systemd` | `SIGKILL`. systemd starts Ze again after the same time |
+
+The networks, the addresses, the configuration of Ze with `unmatched bypass`, and the judges of
+the SPD and the SAs are those of the lab above, without WireGuard. This is different:
+
+| In the guest | Why |
+|--------------|-----|
+| Ze is the DEB package: `ze.service` as the user `ze`, and VPP from memory in `ze-vpp@<release>.service` | It is what an operator has |
+| The peer is the strongSwan of the distribution, in the namespace `ipsec-peer` | The guest runs the kernel of its distribution. Ze installs no Child SA in a kernel without `XFRMA_ZE_CAPS`, so a second Ze cannot be the peer |
+| A last outbound policy of the peer drops what it would send to the LAN outside the tunnel | An answer of the peer to a clear packet would count as a second leak. Each clear packet of a protected network comes from VPP |
+| `tcpdump`, strongSwan and `polkitd` come from the package archive | The images lack some of them. The guest needs the network for it |
+
+Each check does this:
+
+1. The tunnel is up and answers 5 of 5 pings.
+2. The capture of the cable starts. Then two pings of 10 packets a second run from the LAN until
+   the end: one through the tunnel, and the control to `10.151.9.2`, which no tunnel covers.
+3. Ze ends. The guest writes down when the command began, when the process was gone, and when
+   systemd had the next one.
+4. The tunnel has to have two new SAs within 90 s, and answer 5 of 5 pings. VPP has to be the
+   same process all the time.
+5. VPP holds one SPD, bound to `tap52` alone, and the two new SAs and no other. `show doctor`
+   reports no conflict.
+6. The capture is judged, also when an earlier step failed. A clear packet of a protected network
+   is named first, with the count, and with its time after the command.
+
+The control decides whether the capture proves anything. While no Ze runs, it has to show at
+least 5 control packets each way, and never 2 s without one from VPP. Otherwise VPP forwarded
+nothing, or the capture had stopped, and the check fails with "the check proves nothing".
+
+The checks do not prove that no packet of the tunnel is lost: the report says how many ESP
+packets crossed while no Ze ran. They also say nothing about a restart of VPP or a network card.
+
+<!-- source: internal/le/test/qemu/vppunitipsec.go -- proveVPPUnitIPsec, setUp, restart, comesBack -->
+<!-- source: internal/le/test/qemu/vppunit.go -- runOneVPPUnitGuest, inVPPUnitGuest -->
+<!-- source: internal/le/test/deployment/vppevidenceguest.go -- GuestTunnel -->
+<!-- source: internal/le/test/deployment/vppevidenceguestjudge.go -- WireFault, readGuestWire, controlFault -->
+<!-- test: internal/le/test/deployment/vppevidenceguest_test.go TestGuestWireNamesEachLeakWithItsTime, TestGuestWireNeedsItsControl -->
+
+## Real VPP failure lifecycle and FRR interop proofs (`vpp-lifecycle`)
+
+`./le test deployment vpp-lifecycle run` (accepting one or more `scenario <name>` filters via `SelectScenarios`) exercises Ze's real VPP v26.06 failure-lifecycle recovery, protocol rebinding, systemd supervision, and privilege boundaries across sixteen named scenarios under `internal/le/test/deployment/vpplifecycle/`:
+
+### Docker `exec` lifecycle proofs (Stage 8A)
+
+Single-router topology with `peerA` and `peerB` containers bridged across a real `ze-vpp-deployment` (`exec`) dataplane:
+
+| Scenario | What it proves |
+|----------|----------------|
+| `vpp-freeze-short` | `SIGSTOP` shorter than `alive-time` leaves VPP `Ready`, preserves PID, emits zero lifecycle loss events, and avoids packet loss beyond the freeze window. |
+| `vpp-freeze-adopt` | `SIGSTOP` past `alive-time` triggers `vpp/lost`, then `SIGCONT` before `verify-time` adopts the same VPP PID (`vpp/adopted`), replays 200 static routes with zero `ip_route_v2_dump`, and resumes forwarding. |
+| `vpp-port-after-api` | Opening VPP's API socket before a configured `os-name` port appears defers `doctor-vpp-port-absent` and binds addresses plus forwarding as soon as the port appears (both at startup and after restart). |
+
+### Docker FRR interop proofs (Stage 8B)
+
+Two-router topology pairing Ze + real VPP against FRR 10.7.1 (`bgpd`, `ospfd`, `ospf6d`, `isisd`, `ldpd`, `bfdd`) plus an external FRR watcher for withdrawal verification:
+
+| Scenario | What it proves |
+|----------|----------------|
+| `vpp-igp-adjacency-frr` | Baseline OSPFv2, OSPFv3, IS-IS, LDP, and BFD sessions come up over VPP LCP TAPs with full route exchange before any loss. |
+| `vpp-restart-ldp-bfd-frr` | Killing VPP inside and beyond the 15 s LDP session hold shows BFD dropping at its detection timer and returning cleanly while LDP holds or re-establishes without restarting Ze. |
+| `vpp-freeze-restart-frr` | Freezing VPP past FRR's hold/dead timers ends the frozen VPP via pidfd (`vpp/reconnected`), rebuilds OSPFv2, OSPFv3, and IS-IS without Ze emitting `down`, and re-opens BGP with GR `F=0` (`[RFC5880-6.8.15-1]`). |
+| `vpp-crash-rebind-frr` | Killing VPP outside Ze and recovering inside FRR's protocol timers rebinds OSPFv2, OSPFv3, IS-IS, and LDP onto recreated LCP TAPs with zero FRR adjacency flap and preserved Interface/Circuit IDs. |
+| `vpp-freeze-timers-frr` | While VPP is `SIGSTOP`-frozen past detection/hold limits, FRR expires BFD and BGP independently on its configured timers before recovery completes. |
+| `vpp-withdraw-frr` | Preventing VPP restart across the recovery deadline triggers `vpp/withdrawn` and withdraws VPP connected/BGP routes from external FRR peers until VPP restarts and `vpp/recovered` restores them automatically. |
+
+### Debian 13 KVM `systemd` and `A-19` privilege proofs (Stage 8C)
+
+Shared warm Debian 13 (Linux 6.12) QEMU/KVM guest (`systemdMemoryMiB = "6144"`, 4 vCPUs, 512 x 2 MiB hugepages, Intel IOMMU enabled) running the installed portable `vpp-bundle.tar.zst` under unprivileged `User=ze`:
+
+| Scenario | What it proves |
+|----------|----------------|
+| `vpp-full-table-dump` | Preloads 1,000,000 IPv4 routes across 600 VRF tables (`poll-sleep 5ms`), restarts `ze.service` beside the live `ze-vpp@26.50.31.service`, and proves `fib-vpp` `markStale` (`ip_route_v2_dump`, 4.494 s) outlasts `alive-time=2s` under long-read accounting without false loss or PID change. |
+| `vpp-systemd-boot` | Verifies inactive `ze-vpp@26.50.31.service` start (`start-method=systemd`), same-manifest adoption (`InvocationID`/`MainPID` unchanged), Ze stop leaving VPP active, and strict stop-before-start planned upgrade from `ze-vpp@26.50.30.service` (modified manifest SHA-256) with zero `vpp/lost`. |
+| `vpp-systemd-restart` | Exercises `Restart=no`, live drop-in reload to `Restart=always` (`NRestarts` tracking without restarting Ze), and `StartLimitBurst=2` (`start-limit-hit` / failed) `reset-failed` + start recovery. |
+| `vpp-systemd-outside-unit` | Distinguishes a Ze-started VPP outside `ze-vpp@<release>.service` (`doctor-vpp-outside-unit`, used while healthy, killed via pidfd when frozen) from a root-owned outside-unit VPP (never signaled; deadline withdraws cleanly). |
+| `vpp-systemd-not-ours` | Starts a foreign non-Ze VPP on `/run/ze-vpp/api.sock`, asserts `doctor-vpp-not-ours` with zero programming or signals (`api trace dump`), and proves automatic `ze-vpp@26.50.31.service` takeover once the foreign VPP stops. |
+| `vpp-systemd-rights` | Confirms `ze.service` runs with zero `CAP_KILL`, refuses live `commit now` enabling VPP when polkit rules are hidden or `User=root` is overridden in a unit drop-in, verifies `/run/ze-vpp/start-record` `pidfd_inode` and `manifest_sha256`, and proves `kill -STOP` recovery via pidfd. |
+| `vpp-cap-ipc-lock` | Proves assumption `A-19` under `exec` mode (`TemporaryFileSystem=/run/systemd`) as `User=ze` with `LimitMEMLOCK=infinity` and `CapEff=0000000000003000` (zero `CAP_IPC_LOCK`), both with 2 MiB hugepages and with an emulated IOMMU `virtio-pci` NIC bound to `vfio-pci` forwarding ICMP pings over LCP TAP `zedpdk0`. |
+
+<!-- source: internal/le/test/deployment/vpplifecycle/report.go -- AllScenarios, SelectScenarios -->
+<!-- source: internal/le/test/deployment/vpplifecycle/docker_lab.go -- newExecLab -->
+<!-- source: internal/le/test/deployment/vpplifecycle/exec_scenarios.go -- runFreezeShortScenario, runFreezeAdoptScenario, runPortAfterAPIScenario -->
+<!-- source: internal/le/test/deployment/vpplifecycle/frr_scenarios.go -- runIGPAdjacencyFRRScenario -->
+<!-- source: internal/le/test/deployment/vpplifecycle/frr_scenarios_recovery.go -- runRestartLDPBFDFRRScenario, runFreezeRestartFRRScenario, runCrashRebindFRRScenario, runFreezeTimersFRRScenario, runWithdrawFRRScenario -->
+<!-- source: internal/le/test/deployment/vpplifecycle/fulltable_scenario.go -- runFullTableDumpScenario, runSystemdFullTableDump -->
+<!-- source: internal/le/test/deployment/vpplifecycle/systemd_guest.go -- systemdGuestPool, writeSystemdCidataISO -->
+<!-- source: internal/le/test/deployment/vpplifecycle/systemd_scenarios.go -- runSystemdBootScenario, runSystemdRestartScenario, runSystemdOutsideScenario, runSystemdNotOursScenario, runSystemdRightsScenario, runCapIPCLockScenario, runCapIPCLock -->
 
 ## Live Interop Tests (`test/interop/`)
 
@@ -3856,6 +4166,85 @@ responder it lists its side established once it has answered.
 <!-- source: internal/component/ike/engine/spd_policy.go -- spdPolicyHasDirection -->
 <!-- source: internal/component/ike/engine/remote_id.go -- textIdentityMatches, checkRemoteIdentity -->
 
+### A spoke whose tunnel is down
+
+Three scenarios ask whether traffic for a peer whose tunnel is down leaves Ze in the clear
+([the design rule](https://github.com/ze-software/ze/blob/main/docs/architecture/core-design.md#design-decisions)). Ze is a hub with `10.0.0.0/8` on its
+own side of both tunnels. Spoke A is `10.1.0.0/16` and spoke B is `10.2.0.0/16`, both in one
+charon with two outer addresses. Spoke B is up throughout. All three ran red on 2027-01-01,
+before Ze had [the holds](https://github.com/ze-software/ze/blob/main/docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md#the-holds): the echoes of spoke B
+to spoke A left in the clear, and under `unmatched bypass` so did those of the hub and of its
+LAN. With the holds all three are green since the same day.
+
+| Scenario | The configuration of Ze |
+|----------|-------------------------|
+| `hub-spoke-down-no-cleartext-leak` | The default: `unmatched discard`, both peers at `policy-priority` 2000 |
+| `hub-spoke-unmatched-bypass-no-cleartext-leak` | The same with `unmatched bypass` |
+| `hub-spoke-ranked-no-cleartext-leak` | The default, with spoke B at 1000 and spoke A at 2000 |
+
+One checker serves the three. First spoke B sends to `10.3.0.5`, which is on the hub's own
+side and behind no tunnel. Every echo must reach strongSwan in the clear. This control shows
+that the counter sees a clear packet and that the hub delivers. Then a host of spoke B, the
+hub itself and a host of its LAN each send to `10.1.0.5`, in three phases: spoke A was never
+up, spoke A is up, spoke A is down again.
+
+| Phase | What must be true |
+|-------|-------------------|
+| Spoke A is down | No packet is clear. Ze's inbound SA from spoke B advanced, so the echoes of spoke B reached Ze |
+| Spoke A is up | No packet is clear, and Ze's SA toward spoke A advanced for each of the three: the same packets are carried encrypted. Then a host of spoke A sends to `10.2.0.6`, a host of spoke B, and Ze's SA toward spoke B has to advance |
+
+The last probe tells the ranks apart. In `hub-spoke-ranked-no-cleartext-leak` spoke B ranks
+before spoke A, so the packet meets the forward entry of spoke B before the inbound entry of
+spoke A. The two other scenarios pass it with a forward entry that refuses such a packet.
+
+The counters are in an nftables chain on strongSwan's PREROUTING hook, before its routing
+drops the packets, and count only packets with no IPsec behind them (`meta ipsec missing`).
+Every phase runs before anything is judged, so a red names each origin and each phase with
+clear packets. It also prints Ze's XFRM policies.
+
+<!-- source: internal/le/interoplab/ipsec/hubspoke.go -- checkHubSpokeNoCleartextLeak, requireHubDelivery, hubPhase, hubSend, hubSpokeAProbe, judgeHubSightings, installHubCounters -->
+<!-- source: test/interop-ipsec/scenarios/hub-spoke-down-no-cleartext-leak/ -- the default configuration -->
+<!-- test: internal/le/interoplab/ipsec/hubspoke_test.go TestJudgeHubSightings, TestHoldsTemplateComparesTheWholeLine -->
+
+### A planned restart under traffic
+
+Two scenarios ask whether a restart sends the traffic of a tunnel in the clear
+([the rules that outlive ze](https://github.com/ze-software/ze/blob/main/docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md#the-rules-that-outlive-ze)).
+They use the networks and the counters of the scenarios above. Ze initiates one tunnel to the
+peer `branch`. An OSPFv3 entry with IPsec stands beside the tunnel, because both plugins write
+their policies through one backend. Before Ze kept its rules over a restart, `ze request
+restart` put 67 clear packets on the wire (2 January 2027). Since it keeps them, both scenarios
+are green, and the tunnel was back about 4 seconds after that command and 2 seconds after the
+restart of the plugin.
+
+| Scenario | The configuration of Ze |
+|----------|-------------------------|
+| `planned-restart-no-cleartext-leak` | `unmatched bypass`, so a packet that no rule stops leaves in the clear and is counted |
+| `planned-restart-unmatched-discard-no-cleartext-leak` | The default, `unmatched discard`. The forwarding default of the kernel is blocked too, so what the next Ze finds and gives back is different |
+
+One checker serves both. Ze itself and a host of its LAN each send ten echoes a second from
+before the first restart to the end. Then:
+
+| Step | What must be true |
+|------|-------------------|
+| `ze request plugin restart ike` | The tunnel is back with new SAs within 90 s and carries the packets of both senders. The OSPFv3 SA and policy are still there. No packet was clear |
+| `ze request restart` | The same for the tunnel, and no packet was clear. Between the two processes the kernel held the tunnel entry, and no SA of the tunnel |
+| The control: Ze is killed, and `ze ipsec hold remove` runs | The same counter sees clear packets within 10 s. So a zero before means that none was clear |
+
+Both restarts run before anything is judged, so a red carries both. The run prints the time from
+each command until the tunnel was back.
+
+**How Ze is started again.** No systemd runs in the container. A shell loop (`restartingZe`) does
+what systemd does for `ze.service`: when Ze exits with status 75, it writes down what
+`ip xfrm state` and `ip xfrm policy` list, waits 3 seconds, and starts Ze again. After any other
+end it keeps the container, because the network namespace and its rules would end with it. A
+scenario asks for the loop with `restartsZe` in `scenarioCheckers`.
+
+<!-- source: internal/le/interoplab/ipsec/plannedrestart.go -- checkPlannedRestartNoCleartextLeak, restartingZe, watchRestart, betweenTwoEngines, requireClearWithoutRules -->
+<!-- source: internal/le/interoplab/ipsec/checkers.go -- scenarioCheck.restartsZe -->
+<!-- source: test/interop-ipsec/scenarios/planned-restart-no-cleartext-leak/ze.conf -- unmatched bypass, and the OSPFv3 entry -->
+<!-- test: internal/le/interoplab/ipsec/plannedrestart_test.go TestJudgeRestarts, TestTunnelReplaced, TestJudgeBetween, TestRestartingZeKnowsTheStatus -->
+
 ### Address-group traffic selectors (RFC 7296)
 
 `responder-address-group-subnets` and `initiator-address-group-subnets` prove
@@ -4095,6 +4484,29 @@ endpoint yet.
 <!-- source: internal/le/interoplab/ipsec/nat.go -- readNATConfig, natSetupScript, natPortRule -->
 <!-- source: internal/le/interoplab/ipsec/natport.go -- natPortEstablish, natRebind, conntrackDeletedCount, conntrackStaleMapping, waitRebindLine, waitZeOutboundEncap, checkResponderEAPTLS12 -->
 <!-- source: internal/component/ike/engine/sa.go -- adoptAuthenticatedEndpoint, the MOBIKE refusal -->
+
+`real-nat-rebind-repeated-request-ze-responder` uses the transport rebind topology to
+prove where Ze answers a request that strongSwan repeats from a new port. RFC 7296
+Section 2.11: a responder "MUST respond to the address and port from which the
+request was received." A repeat moves no endpoint, so the other rebind scenarios,
+whose next new DPD request moves it, do not see the difference.
+
+| Step | What the checker observes |
+|------|---------------------------|
+| The box drops Ze's answer to one DPD request | charon logs `retransmit K of request with message ID N` and no `parsed INFORMATIONAL response N`, and the box counted Ze's answer at port 14500 |
+| `natRebind` moves the mapping to 14501, and the drop goes | the checks of `natRebind`, then a new reading of the two counters |
+| charon repeats request N | charon reads response N, conntrack maps the flow to 14501, and the box counted an IKE message toward 14501 and none toward 14500 |
+| The SA goes on | the same two IKE SPIs, traffic both ways, and no `giving up after` |
+
+The rules sit in the raw table of the box. Connection tracking rewrites the
+destination after that table, so a filter rule sees port 4500 for both public
+ports. Ze sends a NAT keepalive of 29 octets toward 14500 every 20 seconds, so the
+checker reads octets beside packets: only a longer packet is an IKE message.
+`ze.conf` sets Ze's own DPD interval to an hour, so that no request of Ze's reaches
+either counter. A Ze that answers at the stored endpoint fails at the first repeat
+after the move, with the two counts in the message.
+
+<!-- source: internal/le/interoplab/ipsec/natrepeat.go -- checkRealNATRebindRepeatedRequestZeResponder, holdOneAnswer, natAnswerRule, parseNATPortCounter, repeatOutcome -->
 
 Two more scenarios reuse the tunnel-control topology to drive `show mtu` across a
 real NAT. `mtu-tunnel-sizing-strongswan` binds the tunnel to an xfrm interface,

@@ -631,7 +631,7 @@ interface gets a new one.</p>
 </tr>
 <tr>
 <td>The log says that a link-local address names no interface</td>
-<td>Write the interface after the address of the peer, as in <code>fe80::1%eth0</code>, or after its <code>local ip</code>. One address on two interfaces is two peers, and then at least one of them needs the interface in its own address, because Ze refuses two peers with the same <code>remote ip</code>. <code>fe80::1</code> with a <code>local ip</code> on <code>eth1</code>, such as <code>fe80::2%eth1</code>, and <code>fe80::1%eth1</code> are one neighbor, so Ze refuses the two together, also with two remote ports. Each peer has its own route and its own <code>ze_gtsm</code> rule, and the rule of one does not judge the packets of the other. Without the interface the peer has neither</td>
+<td>Write the Linux name of the interface after the address of the peer, as in <code>fe80::1%eth0</code>, or after its <code>local ip</code>. One address on two interfaces is two peers, and then at least one of them needs the interface in its own address, because Ze refuses two peers with the same <code>remote ip</code>. <code>fe80::1</code> with a <code>local ip</code> on <code>eth1</code>, such as <code>fe80::2%eth1</code>, and <code>fe80::1%eth1</code> are one neighbor, so Ze refuses the two together, also with two remote ports. Each peer has its own route and its own <code>ze_gtsm</code> rule, and the rule of one does not judge the packets of the other. Without the interface the peer has neither</td>
 </tr>
 <tr>
 <td>The log or <code>ze show doctor</code> says that no rule protects a link-local peer, or applies to the range of a group, whose interface is a number, as in <code>fe80::1%3</code></td>
@@ -1121,10 +1121,10 @@ Then <a href="../quickstart/#stop-and-keep-or-remove-the-lab">stop both daemons<
         <footer>
             <div class="footer-inner">
                 <div class="footer-bottom">
-                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <span class="footer-copyright">© 2025-2027 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 31 December 2026 09:21 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 1 January 2027 20:55 UTC</span>
                 </div>
             </div>
         </footer>

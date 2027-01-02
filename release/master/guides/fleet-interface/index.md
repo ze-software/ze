@@ -166,6 +166,30 @@ devices leave the estate when removed from hub configuration.
 <!-- test: internal/component/web/fleetui/handler_devices_test.go TestPushConfigTargetsOneStagedGroup, TestDevicesTableHasNoRemoveAction, TestBulkActionsHiddenWithoutRight -->
 <!-- test: internal/component/web/fleetui/estate/estate_test.go TestEstatePartAnswersStagedGroups -->
 
+## Run a Diagnostic
+
+Select one or more rows in the estate or group **Devices** table and choose
+**More -> Run diagnostic** (or open a device's row or side-panel menu and choose
+**Run diagnostic** for that device alone). The confirmation dialog lets you pick
+one registered read-only diagnostic tool (`system-version`, `system-health`, and
+BGP inspection tools when the hub is built with BGP) and shows the command it
+will run without offering any free-text command input.
+
+Confirming a bulk selection starts one hub diagnostic task covering up to 200
+devices, displays a success toast linking directly to the task, and clears the
+table selection; any refusal leaves the rows ticked. Selections over 200
+devices are refused with the `request fleet command label <label> run "<line>"`
+hint, and devices whose names contain whitespace (requiring shell quoting) are
+skipped and named with the `request fleet command device <name> run "<line>"`
+hint. Controls and tools are shown only when at least one tool applies and your
+local profile grants `request fleet tool id <tool> run`, the relay read class,
+and the tool's relayed command on at least one device of the table; every posted
+start is re-checked and accounted on the dispatcher path.
+<!-- source: internal/component/web/fleetui/handler_devices_action.go -- devicesDiagnosticToast, devicesSingleDiagnosticAction -->
+<!-- source: internal/component/web/fleetui/activity/source.go -- Part.DiagnosticTools, Part.RunDiagnostic -->
+<!-- test: internal/component/web/fleetui/activity_test.go TestRunDiagnosticStartsOneTask, TestTaskControlsHiddenWithoutRight -->
+<!-- test: test/web/fleet-run-diagnostic.wb -->
+
 ## Dashboards and charts
 
 The estate, group-node, and device dashboards share the **1 hour**, **1 day**,
@@ -194,12 +218,25 @@ as dots, charts on a page request their JSON one after another so at most one
 chart request is open at a time, live updates swapping dashboard cards keep each
 chart's held data and refresh timer (at least 60 seconds when sampling is
 enabled) without re-querying, and a refused or failed refresh preserves the
-existing plot with a status note below it. Group nodes filtered by `state`,
+existing plot with a status note below it until a refresh is answered. When the
+period no longer holds a sample, the plot goes and the chart reads **No samples
+were reported in this period**. A chart whose devices never sent a sample reads
+**No samples have been reported yet** and says when the first is expected. Group nodes filtered by `state`,
 configuration `group`, or missing `version` (or by a level whose backing part
 gave no answer) display why the hub cannot chart them without sending a history
 query. When the hub answers that it is busy with other history queries, the card
 states that it is asking again in the hub's retry delay (`10` seconds on a live
-hub) and retries automatically until drawn.
+hub) and retries automatically until drawn. A chart whose samples could not be
+loaded says why and offers **Retry this card**, and so does a chart that waits
+for a busy hub. Press it to ask again. The message goes when the chart is drawn.
+
+**Administration -> History** shows how much the hub's history holds. To an
+account that sees the whole hub it shows the size against the cap and says that
+the figures are of the whole hub. To an account that can read only some devices
+it shows the size and the oldest sample of those devices, without the cap, and
+says so. A history with no sample reads **No sample yet**.
+<!-- source: internal/component/web/fleetui/handler_admin.go -- adminHistoryContent -->
+<!-- test: test/web/fleet-history-usage.wb -->
 
 On the estate and group **Devices** card, every display-state count (`Healthy`,
 `Degraded`, `Down`, `Offline`, `Diverged`, `Unknown`) links to `state:<value>`.
@@ -230,15 +267,16 @@ charts.
 <!-- source: internal/component/web/fleetui/page_dashboard.templ -- dashboardBusiest, DashboardBusyView -->
 <!-- source: internal/component/web/fleetui/component_card.templ -- ChartCard, ChartCardView -->
 <!-- source: internal/component/web/fleetui/component_gallery.go -- galleryCharts -->
-<!-- source: internal/component/web/fleetui/assets/fleet-chart.js -- partialPeriodIndices, updatePartialLegend, drawPartialBands, enqueueLoad, drainQueue, runLoad, formatCoverage, showLatest, showCursor, loneSampleIndices, countGaps, scan -->
+<!-- source: internal/component/web/fleetui/assets/fleet-chart.js -- partialPeriodIndices, updatePartialLegend, drawPartialBands, offersRetry, onRetry, enqueueLoad, drainQueue, runLoad, formatCoverage, showLatest, showCursor, loneSampleIndices, countGaps, scan -->
 <!-- source: internal/component/web/fleetui/sample/source.go -- estate.SetSeries -->
 <!-- source: internal/component/web/fleetui/sample/history.go -- reported, sampleHistoryBusyError -->
 <!-- test: internal/component/web/fleetui/history/history_test.go TestHistoryPartSelectsASet, TestHistoryPartEndsASetAtAWholeSlot, TestHistoryPartShowsABusyHub -->
-<!-- test: internal/component/web/fleetui/dashboard_test.go TestDashboardChartsOfAGroupNode, TestDashboardChartRefreshFloorAndMaximum, TestDashboardChartBusyCustomRetryAndTotalAttr, TestDashboardEstatePageRendersEveryCard, TestLatestFigureShowsItsAge, TestChartWithoutSamplesNamesTheSetting, TestDevicesCardCountsDegraded, TestDashboardDonutCountsEqualTheirRows, TestDashboardFailingCardKeepsThePage -->
+<!-- test: internal/component/web/fleetui/dashboard_test.go TestDashboardChartsOfAGroupNode, TestDashboardChartRefreshFloorAndMaximum, TestDashboardChartBusyCustomRetryAndTotalAttr, TestDashboardEstatePageRendersEveryCard, TestLatestFigureShowsItsAge, TestDashboardChartWithoutSamplesInThePeriod, TestChartWithoutSamplesNamesTheSetting, TestDevicesCardCountsDegraded, TestDashboardDonutCountsEqualTheirRows, TestDashboardFailingCardKeepsThePage -->
 <!-- test: cmd/ze/hub/fleet_ui_health_test.go TestDevicesCardAgreesWithFleetHealth -->
 <!-- test: internal/component/web/fleetui/sample/estate_test.go TestSampleHistoryHoldsALoneSample, TestSampleHistoryBusyOnceOnVersion139 -->
 <!-- test: test/web/fleet-dashboard-history.wb -->
 <!-- test: test/web/fleet-dashboard-charts.wb -->
+<!-- test: internal/component/web/testing/fleet_pages_integration_test.go TestFleetPagesNarrowAndKeyboard -->
 <!-- test: test/web/fleet-dashboard-offline.wb -->
 
 ## Tasks and Notifications
@@ -258,8 +296,10 @@ per-device answers on demand; long device lists paginate inside the row. Open a
 task's side panel to **Cancel** an active task or **Retry** a task that failed or
 partly failed, when your profile permits it. A retry covers only the devices that
 failed or whose result is not known, and leaves out a device that a newer retry
-already covers. A configuration push and a divergence decision cannot be canceled,
-and the retry of a relayed command sends nothing yet: see
+already covers. A configuration push and a divergence decision cannot be canceled.
+Retrying a diagnostic tool task re-runs that registered tool's command, and retrying
+a relayed label command task re-runs its saved line when it was neither masked nor
+cut at 1,024 bytes; both are bounded to 200 devices. See
 [Fleet Tasks](../fleet-config/index.md#fleet-tasks). A task dot in the header marks
 whether any task ended failed or partly failed since you last opened the **Tasks**
 drawer on this hub; an incomplete or trimmed task store shows a warning banner at
@@ -268,12 +308,18 @@ every task view even when zero tasks are listed.
 The **Alarms** tab of an estate, group, or device lists open alarms (linked directly
 from each device's dashboard card and the **Devices** table). Shown alarms appear
 by default, with a summary link (`has:cause`) to view alarms hidden behind a root
-cause; hub-wide alarms appear on the estate pages under `This hub`. When the hub's
-alarm list is incomplete, a warning banner and warning mark appear on the Alarms
-card, table summary, tab, object header, and tree counts even at zero alarms.
-<!-- source: internal/component/web/fleetui/handler_alarms.go -- alarmsContent, alarmSummaryView, alarmSidePanel -->
+cause; hub-wide alarms appear on the estate pages under `This hub`. A cause
+alarm's side panel and a device's **Open alarms** list the alarms hidden behind
+each cause, a hidden alarm's panel links back to its cause, and alarm history
+marks whether past occurrences were hidden behind a cause (or unknown) as well
+as incomplete or trimmed history. When the hub's alarm list is incomplete, a
+warning banner and warning mark appear on the Alarms card, table summary, tab,
+object header, and tree counts even at zero alarms.
+<!-- source: internal/component/web/fleetui/handler_alarms.go -- alarmsContent, alarmSummaryView, alarmSidePanel, alarmHiddenChildrenCard -->
 <!-- test: internal/component/web/fleetui/links_test.go TestAlarmCountsMatchTheirRows -->
+<!-- test: internal/component/web/fleetui/activity_live_test.go TestHiddenAlarmLeavesOnlyHistory -->
 <!-- test: test/web/fleet-alarm-pages.wb -->
+<!-- test: test/web/fleet-alarm-cause.wb -->
 <!-- source: internal/component/web/fleetui/handler_live_notifications.go -- notificationsFragment, notificationInPageScope -->
 <!-- source: internal/component/managed/hub/managed_changes.go -- RecordAlarmChange, RecordTaskEnded, transitionVisible -->
 <!-- source: internal/component/managed/hub/managed_tasks.go -- defaultTaskKinds, IsRetryable -->

@@ -118,6 +118,9 @@ The RIB restores only eligible history: source incarnation,
 received path and revision, native NLRI identity, and the captured Initial
 replay session must remain valid. It does not overwrite a route already
 accepted on the new session.</p>
+<p>When the RIB had no room to keep the attributes of a sent route, it cannot send that
+route again. Ze logs how many routes it left out of the replay. A route that a command
+announced is then missing at the peer until it is announced again.</p>
 <p>This is not durable storage across daemon or RIB plugin restarts. Config-static
 routes come from the current configuration instead of old sent history.
 Operators migrating from the removed <code>bgp-persist</code> plugin must remove its
@@ -197,10 +200,10 @@ attempts finished, not that every historical route was delivered.</p>
         <footer>
             <div class="footer-inner">
                 <div class="footer-bottom">
-                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <span class="footer-copyright">© 2025-2027 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 31 December 2026 09:21 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 2 January 2027 09:00 UTC</span>
                 </div>
             </div>
         </footer>

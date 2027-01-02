@@ -437,7 +437,7 @@ addresses, or report-bus warnings.</p>
 </tr>
 <tr>
 <td></td>
-<td>DHCPv4 and DHCPv6 on a VLAN unit: the client, the leased address and the default route are on the VLAN (<code>eth0.100</code>), not on its parent</td>
+<td>DHCPv4 and DHCPv6 on a VLAN unit: the client, the leased address and the default route are on the VLAN (<code>uplink.100</code>), not on its parent</td>
 <td>have</td>
 <td></td>
 </tr>
@@ -1053,7 +1053,8 @@ partial device behind, and the undo deletes only the devices the apply created.<
 <p>Ze manages bond and IEEE 802.3ad Link Aggregation Control Protocol (LACP)
 interfaces under <code>interface bond &lt;name&gt;</code>. The kernel backend, config
 verification, and Phase 2a apply logic are implemented. The <code>ze doctor</code> checks
-and Prometheus gauges are also implemented. Unit tests,
+are also implemented, and so are the <a href="../../guides/monitoring/#bond-metrics">Prometheus metrics</a>:
+the state of each bond, and its configured and active members. Unit tests,
 <code>internal/plugins/iface/netlink/bond_integration_linux_test.go</code>, and seven
 <code>test/plugin/iface-bond-*.ci</code> tests cover the kernel path on <code>7.3.0-ze</code>
 (<code>CONFIG_BONDING=y</code>) in QEMU. The VPP backend (<code>backend vpp</code>,
@@ -1227,13 +1228,13 @@ retains the original address. A corrupt or unreadable snapshot logs a warning
 and never prevents <code>ze start</code>.</p>
 <h3 id="restoring-the-original-mtu">Restoring the original MTU</h3>
 <p>Deleting <code>mtu</code>, or the entry that carries it, puts back the MTU the device had
-before Ze first changed it. For example, an <code>ethernet eth0</code> that came up at 1500:</p>
+before Ze first changed it. For example, an <code>ethernet uplink</code> that came up at 1500:</p>
 <table>
 <thead>
 <tr>
 <th>Commit</th>
-<th><code>eth0</code></th>
-<th>VLAN <code>eth0.100</code></th>
+<th><code>uplink</code></th>
+<th>VLAN <code>uplink.100</code></th>
 </tr>
 </thead>
 <tbody>
@@ -1272,7 +1273,7 @@ so nothing is restored.</p>
 subnet of its own (Cisco <code>ip unnumbered</code>, Junos <code>unnumbered-address</code>):</p>
 <pre><code class="language-ze">interface {
 	loopback { unit 0 { ipv4 { address [ 192.0.2.1/32 ]; } } }
-	ethernet eth0 { unit 0 { ipv4 { unnumbered loopback; } } }
+	ethernet uplink { mac { match 00:00:5e:00:53:01; } unit 0 { ipv4 { unnumbered loopback; } } }
 }
 </code></pre>
 <p>The value names the donor, any interface in the config, or <code>loopback</code> for the
@@ -1431,6 +1432,14 @@ matched on is its own: a VLAN inherits its parent's, and a bridge or bond wears 
 member's, so neither is a candidate. <code>ResolveDevice</code> draws the same line for the by-name
 dispatch ops: a name with no selector passes through unchanged, and a name WITH a
 selector that fails to resolve returns an error rather than the name.</p>
+<p>The <strong>metrics</strong> join a listing of each second with the configuration by the same rules,
+through one index by name and one by MAC. So the traffic of an aliased card counts under the
+name in the configuration, a unit with a <code>vlan-id</code> counts its own device, and an interface
+whose selector finds no single device is <code>missing</code>. The objects come with the apply and go
+with the end of the reload: see <a href="../../guides/monitoring/#interface-traffic-metrics">Interface Traffic Metrics</a>.
+The link of the card and its link events count under that name too: see
+<a href="../../guides/monitoring/#interface-link-metrics">Interface Link Metrics</a>.</p>
+<!-- test: internal/component/iface/metric_traffic_test.go -- TestListingFindsTheDeviceOfTheApply -->
 <p>The two settings that name a SECOND interface resolve through the same map: a bridge
 member is enslaved by the kernel device its entry selects, and a mirror sends its copy
 to the capture port's kernel device. A mirror's <code>ingress</code> or <code>egress</code> must name an
@@ -1518,6 +1527,22 @@ configured and then dropped is removed. The kernel's own 127.0.0.1/8 and ::1/128
 loopback device always stay, because every service on localhost binds them: a plugin
 that puts an address on <code>lo</code>, as AS112 does, makes it an interface the reconcile visits.</li>
 </ul>
+<p>An interface that asks for its address by DHCP and has none is a fault. A lease that runs
+out or that the server takes back is reported at once, and so is a leased address that Ze
+could not put on the interface. An interface that never got a lease is reported by the
+first attempt that fails after a minute, so an ordinary start raises nothing.
+<code>ze show doctor</code> and <code>ze show warnings</code> list the fault under
+<code>doctor-iface-dhcp-no-address</code>, <code>ze show health</code> reports <code>dhcp-client</code> as degraded, and a
+lost address gives one warning in the log. The message names the interface and the
+address family, says since when, and gives the reason that Ze can see: the interface is
+turned off, its link is down, its network card is not there, its PPPoE session is down, or
+no server answers. On VPP a pulled cable reads as a server that does not answer. The fault
+ends when an address arrives, or when DHCP is removed from the interface. IPv4 and IPv6
+are separate faults. A server that only ever leases an IPv6 prefix raises none, but a
+prefix does not hide the loss of an address. The metric <code>ze_iface_dhcp_address_held</code> shows
+the same state (<a href="../../guides/monitoring/#dhcp-client-address-metric">monitoring</a>). Both
+follow the lease: an address that another program removes from the interface is not seen.</p>
+<!-- test: internal/plugins/iface/dhcp/dhcp_address_fault_linux_test.go -->
 <p>The DHCPv6 client follows RFC 9915. It acquires a lease with Solicit, Advertise,
 Request and Reply, or with a Rapid Commit Reply. It extends the lease with Renew to
 the leasing server at the earliest T1 of its IAs and with Rebind to any server at
@@ -2459,7 +2484,8 @@ prefix advertises something the operator did not write.</p>
 router:</p>
 <pre><code class="language-ze">interface {
     backend kernel;
-    ethernet eth0 {
+    ethernet lan {
+        mac { match 00:00:5e:00:53:02; }
         unit 0 {
             ipv6 {
                 address [ 2001:db8:1::1/64 ];
@@ -2581,7 +2607,7 @@ stays the total.</p>
 <h2 id="plugin-owned-devices-macvlan">Plugin-Owned Devices (Macvlan)</h2>
 <p>Beyond the plugin-owned <strong>address</strong> registry (a plugin declares addresses ze
 should keep on an interface), iface offers a plugin-owned <strong>device</strong> registry
-for bridge-mode macvlan devices. A same-process plugin asks iface to maintain a
+for macvlan devices. A same-process plugin asks iface to maintain a
 macvlan carrying a caller-chosen unicast MAC on a parent interface; iface
 creates it, keeps it reconciled, and deletes it on release or after a crash. The
 one consumer today is VRRP (one macvlan per group carrying the RFC virtual MAC),
@@ -2594,8 +2620,10 @@ owner installs whatever IPv6 address the device needs.</p>
 <p>The API is a small value struct plus three calls (mirroring the address
 registry):</p>
 <ul>
-<li><code>MacvlanSpec{Name, Parent, MAC}</code> -- <code>Parent</code> is the parent's OS device name;
-mode is always bridge (no field).</li>
+<li><code>MacvlanSpec{Name, Parent, MAC, Mode}</code> -- <code>Parent</code> is the parent's OS device name.
+The owner chooses the mode, <code>MacvlanModeBridge</code> (the zero value) or
+<code>MacvlanModePrivate</code>. VRRP uses private mode, because in bridge mode the parent can
+answer ARP for the virtual address with its own MAC.</li>
 <li><code>ComposeOwnedDeviceName(prefix, parentIfindex, id)</code> -- builds a deterministic,
 collision-free name <code>&lt;prefix&gt;-&lt;parentIfindex&gt;-&lt;id&gt;</code> that fits the 15-char
 IFNAMSIZ budget, rejecting (never truncating) an over-budget candidate.</li>
@@ -2620,18 +2648,56 @@ macvlan. The pass leaves that registration alone until its owner registers or un
 name again, which it does when its own config is back.</p>
 <!-- test: internal/component/iface/name_takeover_test.go TestARevertTakesTheNameOfAnOwnedMacvlan -->
 <p><strong>Reconcile ordering.</strong> The device pass runs inside the same reconcile as
-addresses, BEFORE the address loops: registered devices are created (or
-re-asserted on MAC/parent/MTU drift by delete + recreate) first, so a VIP
-registered on the device name via the address registry lands on an existing
-device in the same pass. Then the orphan scan deletes any macvlan, bridge or
-veth carrying the <code>ze:owned:</code> alias that no registration or link record names;
-deletion requires BOTH one of those owned kinds AND the alias, so an operator's
+addresses, BEFORE the address loops, in this order:</p>
+<ol>
+<li>The macvlans with the <code>ze:owned:</code> alias that nobody registers are deleted. They go before
+any macvlan is made, because two of them can have one MAC address. VRRP gives the macvlan
+of a group another name when the group moves to another network card, with the same virtual
+MAC address, and Linux refuses to bring the second one up while the first is on that card
+(<a href="https://github.com/ze-software/ze/blob/main/docs/architecture/iface/management.md#facts" target="_blank" rel="noopener">the fact</a>).</li>
+<li>The registered macvlans are created, or re-asserted on MAC, parent or mode drift by
+delete + recreate. A VIP registered on the device name via the address registry so lands
+on an existing device in the same pass, also on one that was made again. Another MTU is set
+in place: Linux lowers a macvlan with its parent and does not raise it again, and a macvlan
+that is made again takes the sockets of its owner away. Owned bridges follow.</li>
+<li>The bridges and veths with the alias that no registration or link record names are deleted.</li>
+</ol>
+<p>Each deletion requires BOTH one of those owned kinds AND the alias, so an operator's
 own device, and a marked device of any other kind, is never touched. Macvlans are not
 in the Phase 4 prune set (<code>zeManageable</code>) -- they are alias-guarded, not
-YANG-managed. A registered device whose parent is absent is retried when the
-parent appears (monitor <code>interface/created</code> / <code>interface/up</code> re-triggers the
-pass). Non-kernel backends (VPP, non-Linux) reject <code>CreateMacvlanDevice</code>
-fail-closed (exact-or-reject).</p>
+YANG-managed.</p>
+<p><strong>What the pass leaves out.</strong> Two things keep a registered macvlan from being made, and
+neither fails the pass or refuses the commit that runs it:</p>
+<table>
+<thead>
+<tr>
+<th>Cause</th>
+<th>What ends it</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Its parent is not there: a missing network card, or a bridge that the same commit deleted</td>
+<td>The parent appears: the monitor events <code>interface/created</code> and <code>interface/up</code> start the pass again</td>
+</tr>
+<tr>
+<td>The interface backend makes no macvlan. VPP and the systems other than Linux refuse <code>CreateMacvlanDevice</code> with <code>ErrMacvlanUnsupported</code></td>
+<td>The owner takes its registration back, as VRRP does when a commit to VPP is accepted</td>
+</tr>
+</tbody>
+</table>
+<p>The addresses registered on that macvlan wait with it. Its owner reports that it has no
+device: VRRP does with <code>doctor-vrrp-group-waiting</code>. Any other refusal still fails the pass.</p>
+<!-- test: internal/component/iface/owned_macvlan_test.go -- TestOwnedPassDeletesBeforeItMakes, TestOwnedMacvlanWaitsForItsParent, TestOwnedPassOnABackendWithoutMacvlans -->
+<p><strong>When the interface backend changes.</strong> A commit that leaves the kernel backend deletes the
+macvlans with the <code>ze:owned:</code> alias first, because VPP does not see the devices of Linux. One that stayed
+would hold the virtual address in Linux beside the group that VPP runs. When the new backend
+does not load, or the commit is refused later, the macvlans are made again, and VRRP opens its
+sockets on the new ones. A group is away meanwhile
+(<a href="https://github.com/ze-software/ze/blob/main/docs/architecture/vrrp/vrrp-first-hop-redundancy.md#a-commit-that-moves-the-interfaces-between-the-kernel-and-vpp-interrupts-a-group" target="_blank" rel="noopener">what VRRP does</a>).
+Ze watches the links of the backend that is active after the switch, or after its undo. When it cannot, <code>ze doctor</code> reports <code>doctor-iface-monitor</code>.</p>
+<!-- test: internal/component/iface/owned_macvlan_test.go -- TestABackendIsLeftWithoutOwnedMacvlans -->
+<!-- test: internal/component/iface/backend_watch_test.go -- TestBackendOfACommitIsWatched -->
 <p>A <code>ze doctor</code> check (<code>doctor-iface-macvlan</code>) probes kernel macvlan capability
 (create + delete a throwaway device pair), and the gauge
 <code>ze_iface_owned_devices{owner}</code> tracks the registry.</p>
@@ -2832,7 +2898,11 @@ table it announced each address in, and a removal names that table.</p>
 keeps its addresses. The monitor learns it from the link message, and announces
 each address it holds as removed from the old table and added to the new one. A
 link message can be older than the last lookup, so one that disagrees with a held
-address is checked against the kernel first.</p>
+address is checked against the kernel first. The message of the new master can also be
+read before the message of an address that was removed ahead of it, as when a refused
+commit takes a member out of its instance. So the monitor asks the kernel which addresses
+the interface still has, and moves only those. One that is gone is withdrawn from its old
+table when its removal is read, and is never announced in the new one.</p>
 <!-- test: internal/plugins/iface/netlink/monitor_instance_linux_test.go TestAddressEventsOfMember -->
 <p>A lookup can also fail because the kernel did not answer. An address of an
 interface the monitor knows is then announced all the same, in the instance the
@@ -3638,7 +3708,7 @@ named VPP API error, and runnable fix command while rolling back earlier steps.<
 routes, stats, counter reset, neighbour table, mirrors, and STP are the
 main gaps against feature parity.</p>
 <p>Across VPP failure-lifecycle events (<code>docs/guide/vpp.md</code>,
-<code>plan/release/fixes/spec-vpp-failure-lifecycle.md</code>):</p>
+<code>docs/research/vpp-deployment-reference.md</code>):</p>
 <ul>
 <li>On <code>vpp/withdrawn</code>, the monitor publishes sorted <code>addr-removed</code> /
 <code>instance-addr-removed</code> followed by sorted <code>down</code> events while retaining
@@ -3728,10 +3798,10 @@ available through ordinary interface discovery without gaining this lease.</p>
         <footer>
             <div class="footer-inner">
                 <div class="footer-bottom">
-                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <span class="footer-copyright">© 2025-2027 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 31 December 2026 22:15 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 2 January 2027 09:04 UTC</span>
                 </div>
             </div>
         </footer>

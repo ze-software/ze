@@ -497,14 +497,14 @@ the class of the rewrite.</p>
 <tr>
 <td><code>inbound-interface name &lt;i&gt;</code>, <code>outbound-interface name &lt;i&gt;</code></td>
 <td><code>input-interface &lt;i&gt;</code>, <code>output-interface &lt;i&gt;</code></td>
-<td>a PPPoE client is matched by its configured name, as VyOS does. An ethernet is matched only while its kernel name is the configured name</td>
-<td>conditional</td>
+<td>the rule follows the card of the interface, whatever Linux calls it</td>
+<td>equivalent</td>
 </tr>
 <tr>
 <td><code>firewall group interface-group &lt;g&gt; interface &lt;i&gt;</code></td>
 <td><code>policy interface-group &lt;g&gt; interface [ &lt;i&gt; ... ]</code>; the term writes <code>input-interface @&lt;g&gt;</code> or <code>output-interface @&lt;g&gt;</code></td>
-<td>defined once under <code>policy</code> and shared across tables; matches the same kernel-name condition as a literal interface match: an ethernet matches only while its kernel name is <code>&lt;i&gt;</code></td>
-<td>conditional</td>
+<td>defined once under <code>policy</code> and shared across tables; follows the card of each interface, as a literal match does</td>
+<td>equivalent</td>
 </tr>
 <tr>
 <td><code>firewall ipv6 ... rule &lt;N&gt; hop-limit eq &lt;M&gt;</code></td>
@@ -815,8 +815,8 @@ without the option is not changed.</p>
 </tr>
 <tr>
 <td><code>site-to-site peer &lt;p&gt; vti bind &lt;v&gt;</code></td>
-<td><code>vti bind &lt;v&gt;</code>, plus two <code>traffic-selector</code> entries, <code>0.0.0.0/0</code> to <code>0.0.0.0/0</code> and <code>::/0</code> to <code>::/0</code></td>
-<td>without the IPv6 selector a VTI over IPv4 carries IPv4 only</td>
+<td><code>vti bind &lt;v&gt;</code>, plus two <code>traffic-selector</code> entries, <code>0.0.0.0/0</code> to <code>0.0.0.0/0</code> and <code>::/0</code> to <code>::/0</code>, and <code>vpn ipsec unmatched bypass</code></td>
+<td>without the IPv6 selector a VTI over IPv4 carries IPv4 only. Without <code>unmatched bypass</code> Ze drops what no IPsec entry names, which VyOS passes, and today also the answers for the LAN (<a href="../ipsec/#route-based-tunnels-under-discard">known defect</a>)</td>
 <td>not read</td>
 </tr>
 </tbody>
@@ -1192,7 +1192,7 @@ set policy prefix-list UNUSED rule 10 prefix '0.0.0.0/0'
 these differences: each secret holds its placeholder, the user has
 <code>plaintext-password "&lt;&lt;SECRET:user-admin-password&gt;&gt;"</code> in place of the bcrypt
 <code>password</code>, and the gRPC <code>tls-cert</code> and <code>tls-key</code> paths name files the owner
-installs. The blocks below are an excerpt. They omit other rules of that file,
+installs. The Ze side keeps the VyOS names of the interfaces. The blocks below are an excerpt. They omit other rules of that file,
 such as <code>eth0 { mac { match 02:00:5e:10:00:01; } }</code>, which carries the <code>hw-id</code>
 line of <code>eth0</code>:</p>
 <pre><code class="language-ze-guide-migration">interface {
@@ -1460,10 +1460,10 @@ system {
         <footer>
             <div class="footer-inner">
                 <div class="footer-bottom">
-                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <span class="footer-copyright">© 2025-2027 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 31 December 2026 09:21 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 2 January 2027 09:00 UTC</span>
                 </div>
             </div>
         </footer>

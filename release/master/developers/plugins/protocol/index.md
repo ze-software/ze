@@ -951,6 +951,15 @@ that delivers them. What that means for your handler:
   without stopping its event delivery.
 <!-- source: pkg/plugin/sdk/sdk_source_policy.go -- SourcePolicyHandler, sourcePolicyWorker, sourcePolicyQueueDepth -->
 
+A `StoredRoute` carries wire bytes: `attr`, `next-hop` and `nlri` in JSON, each
+base64, and `Attr`, `NextHop` and `NLRI` (`[]byte`) in Go. Leave `attr` and
+`next-hop` out when they are empty. `nlri` is always required. In the Go SDK,
+keep the slices unchanged until `RelayStoredRoute` or `SelectRoutes` returns. A
+route you return from a callback must own its bytes. The
+[process protocol](https://github.com/ze-software/ze/blob/main/docs/architecture/api/process-protocol.md) says what each
+member holds.
+<!-- source: pkg/plugin/rpc/types.go -- StoredRoute -->
+
 Retained/replayed received routes MUST preserve their original
 `StoredRoute.SourcePolicyEpoch` (`source-policy-epoch`), never stamp the current
 epoch onto old work. Zero is unrecorded, independently of session generation.
@@ -1361,7 +1370,7 @@ Plugins call the engine during runtime through these SDK methods:
 | `ze-plugin-engine:route-metrics` | `RouteMetrics`, `RouteMetricsInInstance`, `RouteMetricsProspective`, `RouteMetricsProspectiveInInstance` | `RouteMetricsInput` (mandatory `table-id`: `254` or `1000..1999`) | `RouteMetricsOutput` | Query recursive next-hop distances and Loc-RIB revision for the named `table-id` |
 | `ze-plugin-engine:inject-wire-route` | `InjectWireRoute`, `InjectWireRouteInInstance` | `InjectWireRouteInput` (mandatory `table-id`: `254` or `1000..1999`) | None | Inject a raw BGP UPDATE into the named `table-id` (VRF-pinned external endpoints are restricted to their pinned instance's table) |
 | `ze-plugin-engine:batch-validate` | `BatchValidate` | `BatchValidateInput` | `BatchValidateResult` | Submit route validation decisions |
-| `ze-plugin-engine:metrics-publish` | `MetricsRegistry`, `SetMetricsInterval`, `FlushMetrics` | `MetricsPublishInput` | `MetricsPublishOutput` | Declare metrics and publish their changes, at the plugin's interval (`docs/plugin-development/metrics.md`) |
+| `ze-plugin-engine:metrics-publish` | `DeclareSubject`, `MetricsRegistry`, `SetMetricsInterval`, `FlushMetrics` | `MetricsPublishInput` | `MetricsPublishOutput` | Declare metrics and publish their changes, at the plugin's interval (`docs/plugin-development/metrics.md`). A new metric is a subject: `about`, `states` and `complete` carry it (`docs/architecture/api/process-protocol.md`, "Plugin metrics") |
 | `ze-plugin-engine:report-issue` | `RaiseIssue`, `ClearIssue` | `ReportIssueInput` | None | Raise or clear a problem on the daemon's report bus, where `show doctor` reads it (`docs/architecture/api/process-protocol.md`, "Plugin problems") |
 | `ze-plugin-engine:dispatch-command` | `DispatchCommand` | `DispatchCommandInput` | `DispatchCommandOutput` | Dispatch a command string |
 | `ze-plugin-engine:dispatch-command-args` | `DispatchCommandArgs` | `DispatchCommandArgsInput` | `DispatchCommandOutput` | Dispatch a command and pre-tokenized arguments |
@@ -1888,10 +1897,21 @@ an optional `*rpc.VerifyOrigin` and return optional `[]rpc.VerifyWarning` rows
 (`code`, `severity`, `subject`, `message`, `fix`). `composeCapabilityVerify`
 preserves `Warnings` alongside candidate `Capabilities`. Legacy `OnConfigVerify`
 handlers remain compatible and emit zero warnings. Warnings with severity
-`"risk"` hold a plain remote `commit now` behind `commit confirmed <seconds>` or
-`commit now force`; direct ACL and VRF lockouts checked by
+`"risk"` hold a plain remote `commit now` behind `commit confirmed <seconds>`,
+`commit monitored <seconds>` or `commit now force`; direct ACL and VRF lockouts checked by
 `sourceaccess.CheckCommitLockout` remain hard-gated on `commit confirmed`.
 Unknown severities are normalized to `"info"` and logged.
+
+`route-protocol` of `session-route` is the protocol that owns the route, such as
+`static`. When it is absent, the owner is unknown, and a check judges the change as if
+the route were its own. `vrf` names the network instance that holds the route, and is
+absent for the default one. In Go, `VerifyOrigin.SessionRouteFor(<protocol>)` applies the
+first rule. When `egress-interface`, `next-hop` or `route-prefix` is absent, it is unknown
+too: judge everything that can carry the session, and say in the warning that it may.
+`SessionRouteFor` answers whether the protocol can own the route now. A plugin that can add a
+better route checks that too, whatever protocol owns the route, as static does. Never put a
+configured value in a warning, because it can be a secret.
+<!-- source: pkg/plugin/rpc/session_route.go -- VerifyOrigin.SessionRouteFor -->
 <!-- source: pkg/plugin/sdk/sdk_callbacks.go -- OnConfigVerify, OnConfigApply, initCallbackDefaults, configVerifyCallback, refuseConfigApply -->
 <!-- source: pkg/plugin/sdk/config_verify_context.go -- OnConfigVerifyWithContext, OnConfigOperationVerifyWithContext -->
 <!-- source: pkg/plugin/rpc/types.go -- VerifyOrigin, SessionRoute, VerifyWarning -->

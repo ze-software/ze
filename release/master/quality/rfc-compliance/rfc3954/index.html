@@ -132,7 +132,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <article class="rfc-card rfc-ok"><span>One polarity plus reason</span><strong>2</strong><b>of 15 mandatory requirements</b><p>the requirement admits no counter-case, so one polarity plus a recorded reason supplies the complete test coverage required</p></article>
 <article class="rfc-card rfc-ok"><span>One polarity, unexcused</span><strong>0</strong><b>of 15 mandatory requirements</b><p>one direction is tested, the other is neither tested nor excused, and nothing states which</p></article>
 <article class="rfc-card rfc-ok"><span>Partial test coverage</span><strong>0</strong><b>of 15 mandatory requirements</b><p>scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit</p></article>
-<article class="rfc-card rfc-ok"><span>Tests shown to detect a fault</span><strong>20</strong><b>20 of 20 tests linked to requirements</b><p>each test was observed to fail when the code it checks was deliberately broken. The test and its stated claim are checked against the saved record for changes (changing the implementation code alone does not invalidate the record); the deliberate fault is not run again. A requirement Ze&#39;s own code performs counts as Ze verified once at least one linked test covering it has a current fault-detection record (while the compliance gate still requires both positive and negative tests unless annotated), unless the Linux kernel or a library Ze uses performs the behavior</p></article>
+<article class="rfc-card rfc-ok"><span>Tests shown to detect a fault</span><strong>17</strong><b>17 of 17 tests linked to requirements</b><p>each test was observed to fail when the code it checks was deliberately broken. The test and its stated claim are checked against the saved record for changes (changing the implementation code alone does not invalidate the record); the deliberate fault is not run again. A requirement Ze&#39;s own code performs counts as Ze verified once at least one linked test covering it has a current fault-detection record (while the compliance gate still requires both positive and negative tests unless annotated), unless the Linux kernel or a library Ze uses performs the behavior</p></article>
 </div>
 <h3>Negative</h3>
 <p>what Ze owes</p>
@@ -250,16 +250,16 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>0</td>
 </tr>
 <tr><td>Test tags</td>
-<td>20</td>
+<td>17</td>
 </tr>
 <tr><td>Tests linked to requirements</td>
-<td>20</td>
+<td>17</td>
 </tr>
 <tr><td>Recorded audit verdicts</td>
 <td>4</td>
 </tr>
 <tr><td>Fault test records</td>
-<td>20</td>
+<td>17</td>
 </tr>
 <tr><td>Summary</td>
 <td><code>standards/rfc/short/rfc3954.md</code></td>
@@ -434,8 +434,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>7</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC3954-x-1">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/netflow9/rfc3954_test.go#L187" title="internal/plugins/flowexport/netflow9/rfc3954_test.go" target="_blank" rel="noopener"><code>TestRFC3954RestartedEncodersSendTemplateBeforeData</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/netflow9/rfc3954_test.go#L241" title="internal/plugins/flowexport/netflow9/rfc3954_test.go" target="_blank" rel="noopener"><code>TestRFC3954TemplateFlowSetPrecedesItsDataInOnePacket</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/netflow9/rfc3954_encoder_test.go#L69" title="internal/plugins/flowexport/netflow9/rfc3954_encoder_test.go" target="_blank" rel="noopener"><code>TestWriteExportPacketWithTemplate</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/netflow9/rfc3954_test.go#L244" title="internal/plugins/flowexport/netflow9/rfc3954_test.go" target="_blank" rel="noopener"><code>TestRFC3954TemplateFlowSetPrecedesItsDataInOnePacket</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/rfc3954_exporter_lifecycle_test.go#L62" title="internal/plugins/flowexport/rfc3954_exporter_lifecycle_test.go" target="_blank" rel="noopener"><code>TestExporterTemplateFailureRetriesBeforeData</code></a></span></div>
 </div></td>
 </tr>
@@ -515,8 +514,6 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>7</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC3954-x-9">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/netflow9/rfc3954_flow_template_test.go#L8" title="internal/plugins/flowexport/netflow9/rfc3954_flow_template_test.go" target="_blank" rel="noopener"><code>TestNetflow9FlowTemplate</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/netflow9/rfc3954_template_test.go#L8" title="internal/plugins/flowexport/netflow9/rfc3954_template_test.go" target="_blank" rel="noopener"><code>TestNetflow9Template</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/netflow9/rfc3954_test.go#L80" title="internal/plugins/flowexport/netflow9/rfc3954_test.go" target="_blank" rel="noopener"><code>TestRFC3954TemplateIDsConstantAcrossRefresh</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
 </div><p class="rfc-mark"><strong>{single-polarity}:</strong> ze&#39;s NetFlow v9 template IDs are compile-time constants (CounterTemplateID=256 in internal/plugins/flowexport/netflow9/template.go, FlowTemplateID=257 and FlowTemplateID6=258 in flow_template.go) that are never reassigned for the life of the process, so there is no ID-change code path to test negatively</p></td>
@@ -740,7 +737,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <p>A test reads not verified when no record shows it failing after a deliberate fault. Until then, the test has not been shown to detect a fault in the required behavior. A requirement the Linux kernel or a library Ze uses performs needs no such record.</p>
 <h3><a href="#rfc3954-x-1"><code>RFC3954-x-1</code></a></h3>
 <p>After a NetFlow process restarts, the Exporter MUST NOT send any Data FlowSet without sending the corresponding Template FlowSet and the required Options Template FlowSet in a previous packet or including it in the same Export Packet. (§7)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Re-judged 2026-12-24 after commit be76d27791 passed explicit SourceAddress &#34;auto&#34; in TestExporterTemplateFailureRetriesBeforeData and newLoopbackEncoderTarget; zero assertions or ordering logic changed. RFC 3954 Section 7: &#34;After a NetFlow process restarts, the Exporter MUST NOT send any Data FlowSet without sending the corresponding Template FlowSet and the required Options Template FlowSet in a previous packet or including it in the same Export Packet.&#34; Exporter ordering: TestExporterTemplateFailureRetriesBeforeData (counter and flow subtests) drives real exporter.notifySnapshot and exporter.exportFlows, proving no data leaves after a failed template and retry transmits template(s) before data with exact sequence/byte/datagram/metric checks. Per-ID Template ordering: TestRFC3954RestartedEncodersSendTemplateBeforeData drives fresh CounterEncoder and FlowEncoder over loopback UDP and requires every Data FlowSet 256/257/258 to follow a packet whose Template FlowSet defines that exact ID, with all three IDs seen. TestRFC3954TemplateFlowSetPrecedesItsDataInOnePacket pins same-packet Template-before-Data ordering for counter ID 256. Options Template clause is vacuous because Ze emits no Options Data. TestWriteExportPacketWithTemplate remains a count-only floor and does not carry ordering proof alone.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Re-judged 2027-01-01 after the tag left TestWriteExportPacketWithTemplate, which read a count and no order. RFC 3954 Section 7: after a restart &#39;the Exporter MUST NOT send any Data FlowSet without sending the corresponding Template FlowSet ... in a previous packet or including it in the same Export Packet.&#39; The exporter&#39;s order: TestExporterTemplateFailureRetriesBeforeData drives newExporter, notifySnapshot and exportFlows over UDP; a failed Template sends no data, and the retry sends the Template first, for counters and flows. What the real encoders send: TestRFC3954RestartedEncodersSendTemplateBeforeData requires each Data FlowSet 256, 257 and 258 to follow a Template FlowSet defining that ID, with all three seen, so an EncodeTemplate that sends nothing or defines another ID goes red. TestRFC3954TemplateFlowSetPrecedesItsDataInOnePacket reads the order inside one packet. Limits: the exporter test uses a fake encoder and the encoder test picks its own call order, so the chain is proven in two halves. Ze sends no Options Data, so that clause has no case.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -751,17 +748,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/netflow9/rfc3954_encoder_test.go#L69" title="internal/plugins/flowexport/netflow9/rfc3954_encoder_test.go" target="_blank" rel="noopener"><code>TestWriteExportPacketWithTemplate</code></a></td>
-<td>unit/verify</td>
-<td>mutant, verified</td>
-</tr>
-<tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/netflow9/rfc3954_test.go#L187" title="internal/plugins/flowexport/netflow9/rfc3954_test.go" target="_blank" rel="noopener"><code>TestRFC3954RestartedEncodersSendTemplateBeforeData</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/netflow9/rfc3954_test.go#L241" title="internal/plugins/flowexport/netflow9/rfc3954_test.go" target="_blank" rel="noopener"><code>TestRFC3954TemplateFlowSetPrecedesItsDataInOnePacket</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/netflow9/rfc3954_test.go#L244" title="internal/plugins/flowexport/netflow9/rfc3954_test.go" target="_blank" rel="noopener"><code>TestRFC3954TemplateFlowSetPrecedesItsDataInOnePacket</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -865,21 +857,11 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc3954-x-9"><code>RFC3954-x-9</code></a></h3>
 <p>The Template IDs must remain constant for the life of the NetFlow process on the Exporter. (§7)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Single-polarity row. TestRFC3954TemplateIDsConstantAcrossRefresh sends two full rounds and requires Templates 256, 257, 258 unchanged in round two and the Data FlowSets to name 256 and 257, so a refresh that reassigns an ID goes red (recorded, BuildFlowTemplate6). The IPv6 Template 258 is now asserted.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Re-judged 2027-01-01 after the tags left TestNetflow9Template and TestNetflow9FlowTemplate, which read one built Template and no constancy. RFC 3954 Section 7: &#39;The Template IDs must remain constant for the life of the NetFlow process on the Exporter.&#39; TestRFC3954TemplateIDsConstantAcrossRefresh sends two full rounds over UDP and requires the literal IDs 256, 257 and 258 in the Templates of both and 256 and 257 in the Data FlowSets of both, so an ID that changes at a refresh goes red. The claim now says that no IPv6 flow is sent there. The single-polarity reason holds: the three IDs are constants and no code assigns one, so no input can ask for a change. Limit: a reload that builds a new exporter in the same process is not driven; it reads the same constants.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
-<tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/netflow9/rfc3954_flow_template_test.go#L8" title="internal/plugins/flowexport/netflow9/rfc3954_flow_template_test.go" target="_blank" rel="noopener"><code>TestNetflow9FlowTemplate</code></a></td>
-<td>unit/verify</td>
-<td>mutant, verified</td>
-</tr>
-<tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/netflow9/rfc3954_template_test.go#L8" title="internal/plugins/flowexport/netflow9/rfc3954_template_test.go" target="_blank" rel="noopener"><code>TestNetflow9Template</code></a></td>
-<td>unit/verify</td>
-<td>mutant, verified</td>
-</tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/flowexport/netflow9/rfc3954_test.go#L80" title="internal/plugins/flowexport/netflow9/rfc3954_test.go" target="_blank" rel="noopener"><code>TestRFC3954TemplateIDsConstantAcrossRefresh</code></a></td>
 <td>unit/verify</td>
@@ -1260,10 +1242,10 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
         <footer>
             <div class="footer-inner">
                 <div class="footer-bottom">
-                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <span class="footer-copyright">© 2025-2027 Thomas Mangin.</span>
                     <a href="../../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 2 December 2026 15:19 UTC · Updated 29 December 2026 18:32 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 15:19 UTC · Updated 1 January 2027 20:55 UTC</span>
                 </div>
             </div>
         </footer>

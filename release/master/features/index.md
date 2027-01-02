@@ -190,6 +190,7 @@ Try VPP forwarding on a lab router with a separate data plane.
 
 [Configure and use](https://ze-software.net/release/master/guides/vpp/)
 - [Shared maturity and evidence for Route Installation](https://ze-software.net/release/master/reference/feature-status/#feature-route-installation)
+- [VPP Failure Lifecycle evidence](https://ze-software.net/release/master/reference/feature-status/#feature-vpp-failure-lifecycle)
 - [VPP Firewall Backend evidence](https://ze-software.net/release/master/reference/feature-status/#feature-vpp-firewall-backend)
 - [VPP Traffic Control Backend evidence](https://ze-software.net/release/master/reference/feature-status/#feature-vpp-traffic-control-backend)
 

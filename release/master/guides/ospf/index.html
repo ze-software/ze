@@ -244,15 +244,17 @@ Section 8.1 asks; <code>TestOSPFRefusesDeviceWithoutRouterAddress</code> shows a
 with no IPv4 address at all opens no OSPF interface.</p>
 <h2 id="interface-cost">Interface cost</h2>
 <p>The cost an interface advertises in its Router-LSA link is the <code>cost</code> leaf when the interface sets one. An interface that sets none is priced by the auto-cost convention: <code>reference-bandwidth</code> divided by the speed of the link, both in Mbit/s. Under the default reference bandwidth of 100000 a 10 Gbit/s link costs 10, a 1 Gbit/s link costs 100 and a 100 Mbit/s link costs 1000, so a faster path wins with no per-interface configuration. Raise <code>reference-bandwidth</code> to spread the costs of a fast network further apart; lower it to compress them.</p>
+<p>Declare each interface that an example on this page names under <code>interface</code>, with the
+<a href="../configuration-model/#binding-by-hardware-mac-macmatch">card to bind</a>.</p>
 <pre><code class="language-ze">ospf {
     router-id 10.0.0.1
     reference-bandwidth 400000
     areas { area 0.0.0.0 { area-type normal; } }
     interfaces {
-        interface eth0 {
+        interface core {
             area 0.0.0.0
         }
-        interface eth1 {
+        interface branch {
             area 0.0.0.0
             cost 5
         }
@@ -390,8 +392,8 @@ settings do not compare VPN domains or generate VPN-IPv4 metadata.</p>
 <pre><code class="language-ze">ospf {
     router-id 10.0.0.1
     interfaces {
-        interface eth0 { area 0.0.0.0; }
-        interface eth1 { area 0.0.0.1; }
+        interface core { area 0.0.0.0; }
+        interface branch { area 0.0.0.1; }
     }
     areas {
         area 0.0.0.0 { area-type normal; }
@@ -431,7 +433,7 @@ a transit cost change updates the existing interface without restarting it.</p>
     router-address 10.0.0.1
     areas { area 0.0.0.0 { area-type normal; } }
     interfaces {
-        interface eth0 {
+        interface core {
             area 0.0.0.0
             network-type point-to-point
             cost 10
@@ -454,7 +456,7 @@ a transit cost change updates the existing interface without restarting it.</p>
     router-address 10.0.0.1
     areas { area 0.0.0.0 { area-type normal; } }
     interfaces {
-        interface eth0 {
+        interface peering {
             area 0.0.0.0
             network-type point-to-point
             cost 10
@@ -589,7 +591,7 @@ absent state from unavailable or corrupt state.</p>
 	router-id 10.0.0.1
 	areas { area 0.0.0.0 { area-type normal; } }
 	interfaces {
-		interface eth0 {
+		interface core {
 			area 0.0.0.0
 			instance-id 0
 			instance-id 5
@@ -647,7 +649,7 @@ authentication key chain on the same interface.</p>
         ipv6 {
             areas { area 0.0.0.0 { area-type normal; } }
             interfaces {
-                interface eth1 {
+                interface core {
                     area 0.0.0.0
                     ipsec {
                         protocol ah
@@ -760,16 +762,16 @@ select the interface instead. The short form of <code>show ospf neighbor</code> 
 a router ID, and the short form of <code>show ospf interface</code> takes a name.</p>
 <pre><code class="language-text">show ospf neighbor 192.0.2.1
 show ospf neighbor | limit router-id 192.0.2.1
-show ospf neighbor | limit interface eth0
-show ospf interface eth0
-show ospf interface | limit name eth0
+show ospf neighbor | limit interface core
+show ospf interface core
+show ospf interface | limit name core
 </code></pre>
 <p>On OSPFv3 the short form still selects an address family. The router ID
 uses dotted decimal even for IPv6 neighbors. Combine the filters in
 either order to inspect one family on a link.</p>
 <pre><code class="language-text">show ospf ipv6 neighbor | limit router-id 192.0.2.1
-show ospf ipv6 neighbor | limit interface eth0 | limit address-family ipv6-unicast
-show ospf ipv6 interface | limit address-family ipv6-unicast | limit name eth0
+show ospf ipv6 neighbor | limit interface core | limit address-family ipv6-unicast
+show ospf ipv6 interface | limit address-family ipv6-unicast | limit name core
 </code></pre>
 <p><code>show ospf database | limit type opaque-link</code>, <code>| limit type opaque-area</code> and <code>| limit type opaque-as</code> filter the LSDB to the RFC 5250 opaque LSAs of Type 9 (link), Type 10 (area), and Type 11 (AS) respectively. <code>show ospf database router-information</code> decodes the RFC 7770 Router Information LSAs of both address families (see Router Information above). <code>show ospf te-database</code> renders the RFC 3630 / RFC 5392 Traffic Engineering Database (see Traffic Engineering above).</p>
 <p><code>show ospf</code> is the process summary (router-id, ABR/ASBR status, areas, and the active stub-router / max-metric state). <code>show ospf database</code> lists every LSA; the per-type subviews filter to one LS Type (1/2/3/4/5/7). <code>show ospf spf</code> reports per-area last run, duration, node count, pending state, and current throttle delay. <code>show ospf border-routers</code> reports reachable ABRs and ASBRs with their area, metric, and next-hop set.</p>
@@ -809,7 +811,8 @@ instances stay isolated.</p>
 }
 interface {
     backend kernel;
-    ethernet eth1 {
+    ethernet branch {
+        mac { match 00:00:5e:00:53:01; }
         unit 0 {
             ipv4 {
                 address [ 192.0.2.1/24 ];
@@ -823,7 +826,7 @@ interface {
 network {
     instance red {
         table 1001;
-        interface [ eth1 ];
+        interface [ branch ];
         static {
             route 198.51.100.0/24 {
                 blackhole { }
@@ -834,7 +837,7 @@ network {
                 area 0.0.0.0 { }
             }
             interfaces {
-                interface eth1 {
+                interface branch {
                     area 0.0.0.0;
                     network-type point-to-point;
                     bfd {
@@ -848,7 +851,7 @@ network {
                         area 0.0.0.0 { }
                     }
                     interfaces {
-                        interface eth1 {
+                        interface branch {
                             area 0.0.0.0;
                             network-type point-to-point;
                             bfd {
@@ -1040,10 +1043,10 @@ $ ze-demo card topic-ospf recap</code></pre>
         <footer>
             <div class="footer-inner">
                 <div class="footer-bottom">
-                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <span class="footer-copyright">© 2025-2027 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 31 December 2026 09:21 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 1 January 2027 20:55 UTC</span>
                 </div>
             </div>
         </footer>

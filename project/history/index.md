@@ -8,6 +8,12 @@ ExaBGP remained deliberately focused on BGP and process integration. Over time, 
 
 Ze keeps the programmable event model and builds those surrounding responsibilities into one system. Its native BGP engine, YANG configuration, plugin registry, CLI, web interface, APIs, MCP server, Looking Glass, telemetry, and optional dataplane integrations share the same runtime state and command dispatcher.
 
+## How to read the Ze logo
+
+The [Ze logo](https://github.com/ze-software/ze/blob/main/docs/logo/ze.svg) spells **Ze** with two letters drawn on top of each other. Cover the short stroke at the top and you can see the **Z**. Uncover it and that stroke becomes the top bar of a stylised **E**. The two horizontal strokes of the Z now double as the middle and bottom bars of the E.
+
+To see how the letters fit together, draw the Z in one brushstroke. Start at the upper left, sweep right, turn diagonally down to the left and sweep right again. Lift the brush, then paint the separate bar above the Z from left to right. The Z stays visible as the E appears.
+
 ## The first development period
 
 The first tracked development week began in December 2025 with the BGP wire engine, capability negotiation, path attributes, address families, RIB work, session state, and ExaBGP interop. The project then expanded through configuration and plugin architecture, route server and reflector paths, policy, operator surfaces, interfaces, FIB backends, routing protocols, access services, security, diagnostics, packaging, and interoperability.

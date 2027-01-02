@@ -97,11 +97,12 @@ the operator chooses one via the <code>backend</code> leaf.</p>
 <p>Ze loads VPP's policer plugin for the VPP backend, so the commit that selects <code>backend vpp</code> can restart a
 VPP that Ze started, and VPP forwards nothing until it is ready again
 (<a href="../vpp/#plugins-loaded-for-the-firewall-and-tunnels">VPP guide</a>).</p>
-<p>Selection (matching the default <code>interface backend kernel</code>):</p>
+<p>Selection (matching the default <code>interface backend kernel</code>). <code>uplink</code> is an interface that you
+declare under the top-level <code>interface</code> block:</p>
 <pre><code class="language-ze">traffic {
     control {
         backend kernel;
-        interface eth0 {
+        interface uplink {
             qdisc {
                 type htb;
                 class fast {
@@ -171,7 +172,7 @@ invented class:</p>
 <pre><code class="language-ze">traffic {
     control {
         backend kernel
-        interface eth0 {
+        interface uplink {
             qdisc {
                 type tbf
                 rate 10mbit
@@ -204,7 +205,7 @@ class rate.</p>
 <li><strong>The kernel's own qdisc.</strong> An interface that nobody configured has one, such as <code>noqueue</code> on a virtual interface or <code>mq</code> on a multi-queue card. Ze deletes its own root, and the kernel makes its default again. This needs no step from you. If you changed the sysctl <code>net.core.default_qdisc</code> in between, the interface gets the new default.</li>
 <li><strong>A qdisc you installed</strong>, for example with <code>tc qdisc add</code> or <code>tc qdisc replace</code>. Ze installs it again with the same handle and parameters. Ze refuses one that it cannot make again: a kind it does not know in full, such as <code>mq</code> or <code>cake</code>, a classful one that has classes, which a <code>prio</code> always has, and one with another qdisc below it.</li>
 </ul>
-<p>Ze also refuses either one when it has filters, because the filters would be lost. The commit then fails and names the command that gives the interface a qdisc Ze can restore, for example <code>tc qdisc replace dev eth0 root handle 2: fq</code>. That command removes the classes and filters that are there.</p>
+<p>Ze also refuses either one when it has filters, because the filters would be lost. The commit then fails and names the command that gives the interface a qdisc Ze can restore, for example <code>tc qdisc replace dev eth0 root handle 2: fq</code>. In the <code>tc</code> commands on this page, <code>eth0</code> is the Linux name of the card. That command removes the classes and filters that are there.</p>
 <p>If you changed a parameter of the kernel's own qdisc in place, with <code>tc qdisc change</code>, Ze does not keep that change.</p>
 <p><strong>If you put another root qdisc in the place of Ze's</strong>, it stays until the next commit that changes traffic control and keeps the entry of that interface. That commit records your qdisc and installs Ze's again, or fails when Ze could not restore yours. When you remove traffic control from the interface, you get yours back. If you remove it before such a commit, Ze leaves your qdisc there and removes only its own upload limit.</p>
 <p>The upload limit of an L2TP or PPPoE session is an ingress filter with priority 200. Ze never deletes a filter that it did not install there. When another filter has that priority, whatever its kind or protocol, Ze refuses the limits of that interface before it changes anything there, and names the command that removes the filter, for example <code>tc filter del dev ppp0 ingress prio 200</code>.</p>
@@ -241,7 +242,7 @@ interfaces, and <code>ze doctor</code> lists each one it left out:</p>
 <tr>
 <td><code>doctor-traffic-interface-missing</code></td>
 <td>does not exist</td>
-<td>delete its entry if it is gone for good, for example <code>delete traffic control interface eth1</code>, and commit</td>
+<td>delete its entry if it is gone for good, for example <code>delete traffic control interface office</code>, and commit</td>
 </tr>
 <tr>
 <td><code>doctor-traffic-interface-refused</code></td>
@@ -298,8 +299,8 @@ interface back.</p>
 <h2 id="live-qdisc-and-class-statistics">Live Qdisc and Class Statistics</h2>
 <p>Ze reads live queueing discipline and per-class runtime statistics (<code>bytes</code>, <code>packets</code>, <code>qlen</code>, <code>backlog</code>, <code>drops</code>, <code>overlimits</code>, and <code>requeues</code>) from the Linux kernel via netlink (<code>RTM_GETQDISC</code> and <code>RTM_GETTCLASS</code>):</p>
 <pre><code>ze show traffic control                      # Summary across all interfaces
-ze cli -c "show traffic control | limit name eth0 | json"   # Root stats and per-class stats for eth0
-ze traffic control show interface eth0       # Offline human-readable QoS + stats view
+ze cli -c "show traffic control | limit name uplink | json" # Root stats and per-class stats for uplink
+ze traffic control show interface uplink     # Offline human-readable QoS + stats view
 </code></pre>
 <ul>
 <li><strong>Works without <code>traffic { control { } }</code> on Linux.</strong> The <code>kernel</code> backend registers a stateless read-only <code>QdiscReader</code> at startup. Even without <code>traffic { control { } }</code> or <code>interface { }</code>, <code>show traffic control</code> reports every Linux interface with its real kernel qdisc kind and live counters.</li>
@@ -579,10 +580,10 @@ default and range.</p>
         <footer>
             <div class="footer-inner">
                 <div class="footer-bottom">
-                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <span class="footer-copyright">© 2025-2027 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 31 December 2026 09:21 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 1 January 2027 20:55 UTC</span>
                 </div>
             </div>
         </footer>

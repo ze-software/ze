@@ -8,23 +8,23 @@ Figures as of the last build, read from [data/rfc/profiles/ikev2-ipsec.json](../
 
 ## Figures
 
-- **MUST bar**: Ze verified 440, OS verified 72, Not assessed 25, Not built 170
-- **Overview bar**: Ze MUST verified 440, OS verified 73, SHOULD verified 11, Tests awaiting verification 2, Not assessed 276, Not built 171
+- **MUST bar**: Ze verified 439, OS verified 72, Not assessed 25, Not built 172
+- **Overview bar**: Ze MUST verified 439, OS verified 73, SHOULD verified 11, Tests awaiting verification 2, Not assessed 276, Not built 173
 
 | Figure | Rows |
 |---|---|
 | RFCs | 21 |
 | Requirements not reviewed | 0 |
 | Mandatory requirements complete | not complete |
-| MUST rows | 707 |
-| MUST rows kept (the MUST bar) | 707 |
-| Ze verified | 440 |
+| MUST rows | 708 |
+| MUST rows kept (the MUST bar) | 708 |
+| Ze verified | 439 |
 | OS verified | 72 |
 | Tests awaiting verification | 0 |
 | OS testing gap | 0 |
 | Exclusion unchecked | 0 |
 | Not assessed | 25 |
-| Not built | 170 |
+| Not built | 172 |
 | MUST rows not owed | 0 |
 | MUST not owed: feature-declined | 0 |
 | MUST not owed: linux-limit | 0 |
@@ -73,7 +73,7 @@ The RFCs are listed with the standards they build on first. An RFC appears one l
 |---|---|---|---|
 | [RFC 3948](../../rfc3948/) (cycle with rfc3602, rfc4106, rfc4301, rfc4302, rfc4303, rfc4309, rfc5282, rfc7296, rfc8247) | UDP Encapsulation of IPsec ESP Packets | Ze verified 9, Not built 2 | Ze MUST verified 9, SHOULD verified 2, Not assessed 3, Not built 2 |
 | [RFC 4106](../../rfc4106/) (cycle with rfc3602, rfc3948, rfc4301, rfc4302, rfc4303, rfc4309, rfc5282, rfc7296, rfc8247) | The Use of Galois/Counter Mode (GCM) in IPsec Encapsulating Security Payload (ESP) | Ze verified 5, OS verified 3 | Ze MUST verified 5, OS verified 3, Not assessed 5 |
-| [RFC 4301](../../rfc4301/) (cycle with rfc3602, rfc3948, rfc4106, rfc4302, rfc4303, rfc4309, rfc5282, rfc7296, rfc8247) | Security Architecture for the Internet Protocol | Ze verified 66, OS verified 3, Not built 32 | Ze MUST verified 66, OS verified 4, SHOULD verified 1, Not assessed 1, Not built 32 |
+| [RFC 4301](../../rfc4301/) (cycle with rfc3602, rfc3948, rfc4106, rfc4302, rfc4303, rfc4309, rfc5282, rfc7296, rfc8247) | Security Architecture for the Internet Protocol | Ze verified 65, OS verified 3, Not built 34 | Ze MUST verified 65, OS verified 4, SHOULD verified 1, Not assessed 1, Not built 34 |
 | [RFC 4302](../../rfc4302/) (cycle with rfc3602, rfc3948, rfc4106, rfc4301, rfc4303, rfc4309, rfc5282, rfc7296, rfc8247) | IP Authentication Header | Ze verified 8, OS verified 17, Not built 7 | Ze MUST verified 8, OS verified 17, Not assessed 10, Not built 7 |
 | [RFC 4303](../../rfc4303/) (cycle with rfc3602, rfc3948, rfc4106, rfc4301, rfc4302, rfc4309, rfc5282, rfc7296, rfc8247) | IP Encapsulating Security Payload (ESP) | Ze verified 8, OS verified 1, Not built 14 | Ze MUST verified 8, OS verified 1, SHOULD verified 1, Not assessed 2, Not built 15 |
 | [RFC 5282](../../rfc5282/) (cycle with rfc3602, rfc3948, rfc4106, rfc4301, rfc4302, rfc4303, rfc4309, rfc7296, rfc8247) | Using Authenticated Encryption Algorithms with the Encrypted Payload of the Internet Key Exchange version 2 (IKEv2) Protocol | Ze verified 19 | Ze MUST verified 19, Not assessed 11 |

@@ -31,7 +31,8 @@
     "not-owed-by-kind": {}
   },
   "proven-by-kind": {
-    "unit": 5
+    "functional": 2,
+    "unit": 3
   },
   "unmet": []
 }

@@ -55,6 +55,7 @@
 <ol>
 <li><a href="#modes">Modes</a></li>
 <li><a href="#ssh-idle-timeout">SSH idle timeout</a></li>
+<li><a href="#ssh-heartbeat">SSH heartbeat</a></li>
 <li><a href="#ssh-login-mode">SSH login mode</a></li>
 <li><a href="#the-attached-console">The attached console</a></li>
 </ol></li>
@@ -153,6 +154,74 @@ before ze starts, overrides the configured value. Setting <code>ZE_SSH_IDLE_TIME
 disables the idle timeout. A negative, overflowing, or unparsable value is
 ignored in favor of the configured leaf (or 600 seconds) and reported by
 <code>ze doctor</code> under <code>doctor-env-invalid-value</code>.</p>
+<h3 id="ssh-heartbeat">SSH heartbeat</h3>
+<p><a href="../config-editor/#commit-monitored"><code>commit monitored</code></a> uses these settings. It rolls a
+change back when your client misses too many heartbeats of the router in a row.</p>
+<p>When you work over a slow or unreliable connection, you can ask for more time on
+your own machine. The router has the same two settings
+(<a href="../configuration-model/#ssh-heartbeat">SSH heartbeat</a>). Ze uses the two values of one
+side, yours or the router's, and never mixes them: it takes the side whose interval
+times loss limit is longer. A setting that you leave out counts as its default, 1 or 3.
+If both times are equal, or you set neither, the router's values apply. So a higher
+loss limit of your own changes something only when it makes your time the longer one:
+with 2 and 10 on the router, which is 20 seconds, a loss limit of 15 changes nothing.</p>
+<p>The period that you type must be longer than that time. With a loss limit of 20, Ze
+refuses <code>commit monitored 15</code>, applies nothing and names the shortest period that works
+(<a href="../config-editor/#how-long-the-period-must-be">How long the period must be</a>).</p>
+<table>
+<thead>
+<tr>
+<th>Setting</th>
+<th>Option</th>
+<th>Variable</th>
+<th>Range</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Seconds between two heartbeats</td>
+<td><code>--system-ssh-heartbeat-interval</code></td>
+<td><code>ze.system.ssh.heartbeat.interval</code></td>
+<td>1 to 60</td>
+</tr>
+<tr>
+<td>Losses in a row that roll a change back</td>
+<td><code>--system-ssh-heartbeat-loss-limit</code></td>
+<td><code>ze.system.ssh.heartbeat.loss-limit</code></td>
+<td>1 to 60</td>
+</tr>
+</tbody>
+</table>
+<p>Type an option before the command:</p>
+<pre><code class="language-bash">ze --system-ssh-heartbeat-loss-limit 20 cli
+</code></pre>
+<p>To keep a value for every session, write it in the <code>ze.conf</code> of your own machine:</p>
+<pre><code class="language-ze">system {
+    ssh {
+        heartbeat {
+            loss-limit 20;
+        }
+    }
+}
+</code></pre>
+<p>An option wins over a variable, and a variable wins over <code>ze.conf</code>. <code>ze cli</code>, <code>ze ssh</code> and <code>ze config edit</code>
+all read these settings.</p>
+<p>Ze refuses an option out of range before it connects. A variable out of range, or
+a <code>ze.conf</code> that Ze cannot read, does not stop the session. It opens with a
+warning that names the variable or the file, why Ze cannot use it, and the command that
+shows or repairs it. Ze does not use that value. In place
+of a refused variable it uses the value in your <code>ze.conf</code>, when there is one.
+<code>ze ssh</code> prints the warning before the session takes the screen, so you see it
+again when you leave.</p>
+<p>On a router, the default <code>ze.conf</code> is the router's own configuration. When your account
+has no right to read it, Ze uses no heartbeat setting from it and gives no warning,
+because there is nothing for you to repair. To use settings of your own there, write them
+in a file and name it:</p>
+<pre><code class="language-bash">ze --config-file "$HOME/ze.conf" cli
+</code></pre>
+<p>A file or a folder that you name yourself, with <code>--config-file</code>, <code>--config-dir</code> or their
+variables, always gives a warning when Ze cannot read it. A file that does not exist gives none.</p>
+<!-- test: internal/component/cli/sshclient/heartbeat_warning_test.go TestUnreadableConfigWarning -->
 <h3 id="ssh-login-mode">SSH login mode</h3>
 <p>A plain <code>ssh</code> login to the daemon opens on the operational prompt (<code>ze&gt;</code>).
 To open logins in the configuration editor (<code>ze#</code>) instead, set:</p>
@@ -1296,10 +1365,10 @@ none says so.</p>
         <footer>
             <div class="footer-inner">
                 <div class="footer-bottom">
-                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <span class="footer-copyright">© 2025-2027 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 31 December 2026 22:30 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 2 January 2027 09:00 UTC</span>
                 </div>
             </div>
         </footer>

@@ -130,7 +130,8 @@ Ze's released targets are 64-bit, where the full uint32 range is available.</p>
 <p>Write the routes of a <a href="../network-instances/">network instance</a> in a <code>static</code> block
 inside the instance. There is no <code>table</code> around them, because the instance has one:</p>
 <pre><code class="language-ze">interface {
-    ethernet eth1 {
+    ethernet customer {
+        mac { match 00:00:5e:00:53:01; }
         unit 0 {
             ipv4 {
                 address [ 192.0.2.1/24 ]
@@ -141,7 +142,7 @@ inside the instance. There is no <code>table</code> around them, because the ins
 network {
     instance red {
         table 1001
-        interface [ eth1 ]
+        interface [ customer ]
         static {
             route 0.0.0.0/0 {
                 next hop 192.0.2.254
@@ -150,7 +151,7 @@ network {
     }
 }
 </code></pre>
-<p>Packets that arrive on <code>eth1</code> now have a default route. Ze looks up the next hop in
+<p>Packets that arrive on <code>customer</code> now have a default route. Ze looks up the next hop in
 the instance too, so it must be on a network of the instance. You do not need a
 top-level <code>static</code> block. A next-hop <code>bfd</code> block opens a single-hop BFD session
 in the route's own network instance, using a profile from the top-level <code>bfd</code>
@@ -420,7 +421,7 @@ configuring it under <code>interface { backend vpp; }</code> is refused at
 </ul>
 <h3 id="ipv6">IPv6</h3>
 <p>IPv6 routes work the same way. For link-local next-hops, specify the
-outgoing interface:</p>
+outgoing interface, which you declare under <code>interface</code>:</p>
 <pre><code class="language-ze">static {
     table default {
         route 2001:db8::/32 {
@@ -429,7 +430,7 @@ outgoing interface:</p>
         route 2001:db8:1::/48 {
             next {
                 hop fe80::1 {
-                    interface eth0
+                    interface uplink
                 }
             }
         }
@@ -644,10 +645,10 @@ import it into BGP or OSPF, and the more specific routes keep forwarding.</p>
         <footer>
             <div class="footer-inner">
                 <div class="footer-bottom">
-                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <span class="footer-copyright">© 2025-2027 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 31 December 2026 09:21 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 1 January 2027 20:55 UTC</span>
                 </div>
             </div>
         </footer>

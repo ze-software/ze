@@ -132,7 +132,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <article class="rfc-card rfc-ok"><span>One polarity plus reason</span><strong>0</strong><b>of 25 mandatory requirements</b><p>the requirement admits no counter-case, so one polarity plus a recorded reason supplies the complete test coverage required</p></article>
 <article class="rfc-card rfc-ok"><span>One polarity, unexcused</span><strong>0</strong><b>of 25 mandatory requirements</b><p>one direction is tested, the other is neither tested nor excused, and nothing states which</p></article>
 <article class="rfc-card rfc-ok"><span>Partial test coverage</span><strong>0</strong><b>of 25 mandatory requirements</b><p>scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit</p></article>
-<article class="rfc-card rfc-ok"><span>Tests shown to detect a fault</span><strong>159</strong><b>159 of 161 tests linked to requirements, 2 with no fault record, 0 with a recorded reason for having no fault test and 0 with outdated fault tests</b><p>each test was observed to fail when the code it checks was deliberately broken. The test and its stated claim are checked against the saved record for changes (changing the implementation code alone does not invalidate the record); the deliberate fault is not run again. A requirement Ze&#39;s own code performs counts as Ze verified once at least one linked test covering it has a current fault-detection record (while the compliance gate still requires both positive and negative tests unless annotated), unless the Linux kernel or a library Ze uses performs the behavior</p></article>
+<article class="rfc-card rfc-ok"><span>Tests shown to detect a fault</span><strong>160</strong><b>160 of 162 tests linked to requirements, 2 with no fault record, 0 with a recorded reason for having no fault test and 0 with outdated fault tests</b><p>each test was observed to fail when the code it checks was deliberately broken. The test and its stated claim are checked against the saved record for changes (changing the implementation code alone does not invalidate the record); the deliberate fault is not run again. A requirement Ze&#39;s own code performs counts as Ze verified once at least one linked test covering it has a current fault-detection record (while the compliance gate still requires both positive and negative tests unless annotated), unless the Linux kernel or a library Ze uses performs the behavior</p></article>
 </div>
 <h3>Negative</h3>
 <p>what Ze owes</p>
@@ -250,16 +250,16 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>0</td>
 </tr>
 <tr><td>Test tags</td>
-<td>161</td>
+<td>162</td>
 </tr>
 <tr><td>Tests linked to requirements</td>
-<td>161</td>
+<td>162</td>
 </tr>
 <tr><td>Recorded audit verdicts</td>
 <td>21</td>
 </tr>
 <tr><td>Fault test records</td>
-<td>159</td>
+<td>160</td>
 </tr>
 <tr><td>Summary</td>
 <td><code>standards/rfc/short/rfc9494.md</code></td>
@@ -503,11 +503,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>4.2</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC9494-4.2-3">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc9494_llgr_expiry_test.go#L27" title="internal/component/bgp/plugins/rib/rfc9494_llgr_expiry_test.go" target="_blank" rel="noopener"><code>TestLLGRExpiryBeforeOutputJoin</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/gr/gr_state_test.go#L664" title="internal/component/bgp/plugins/gr/gr_state_test.go" target="_blank" rel="noopener"><code>TestLLSTTimerExpiry_SingleFamily</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/gr/rfc9494_llgr_consecutive_rib_test.go#L171" title="internal/component/bgp/plugins/gr/rfc9494_llgr_consecutive_rib_test.go" target="_blank" rel="noopener"><code>TestRFC9494ConsecutiveRestartExpiryDeletesEveryConnectionsRoutes</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/gr/rfc9494_llgr_consecutive_rib_test.go#L176" title="internal/component/bgp/plugins/gr/rfc9494_llgr_consecutive_rib_test.go" target="_blank" rel="noopener"><code>TestRFC9494ConsecutiveRestartExpiryDeletesEveryConnectionsRoutes</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/gr/rfc9494_llgr_entry_test.go#L181" title="internal/component/bgp/plugins/gr/rfc9494_llgr_entry_test.go" target="_blank" rel="noopener"><code>TestRFC9494DelayedDownPreservesLLSTDeadlines</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/gr/rfc4724_retention_test.go#L207" title="internal/component/bgp/plugins/gr/rfc4724_retention_test.go" target="_blank" rel="noopener"><code>TestRFC9494LLSTExpiryDeletesTheFamilysStaleRoutes</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/gr/rfc9494_llgr_consecutive_rib_test.go#L172" title="internal/component/bgp/plugins/gr/rfc9494_llgr_consecutive_rib_test.go" target="_blank" rel="noopener"><code>TestRFC9494ConsecutiveRestartExpiryDeletesEveryConnectionsRoutes</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/gr/rfc9494_llgr_consecutive_rib_test.go#L177" title="internal/component/bgp/plugins/gr/rfc9494_llgr_consecutive_rib_test.go" target="_blank" rel="noopener"><code>TestRFC9494ConsecutiveRestartExpiryDeletesEveryConnectionsRoutes</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/gr/rfc9494_llgr_entry_test.go#L182" title="internal/component/bgp/plugins/gr/rfc9494_llgr_entry_test.go" target="_blank" rel="noopener"><code>TestRFC9494DelayedDownPreservesLLSTDeadlines</code></a></span></div>
 </div></td>
 </tr>
@@ -516,14 +517,14 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>4.2</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC9494-4.2-4">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc9494_rib_gr_test.go#L640" title="internal/component/bgp/plugins/rib/rfc9494_rib_gr_test.go" target="_blank" rel="noopener"><code>TestAttachCommunity</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc9494_rib_gr_test.go#L639" title="internal/component/bgp/plugins/rib/rfc9494_rib_gr_test.go" target="_blank" rel="noopener"><code>TestAttachCommunity</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/gr/rfc9494_level_attach_test.go#L34" title="internal/component/bgp/plugins/gr/rfc9494_level_attach_test.go" target="_blank" rel="noopener"><code>TestLLGREgressAttachesLLGRStaleFromLevel</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/gr/rfc9494_llgr_consecutive_rib_test.go#L151" title="internal/component/bgp/plugins/gr/rfc9494_llgr_consecutive_rib_test.go" target="_blank" rel="noopener"><code>TestRFC9494ConsecutiveRestartMarksTheLaterConnectionsRoutes</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/gr/rfc9494_llgr_consecutive_rib_test.go#L153" title="internal/component/bgp/plugins/gr/rfc9494_llgr_consecutive_rib_test.go" target="_blank" rel="noopener"><code>TestRFC9494ConsecutiveRestartMarksTheLaterConnectionsRoutes</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/gr/rfc9494_llgr_reconnect_entry_test.go#L109" title="internal/component/bgp/plugins/gr/rfc9494_llgr_reconnect_entry_test.go" target="_blank" rel="noopener"><code>TestRFC9494ReconnectDuringLLGREntryStillAttachesLLGRStale</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/gr/rfc9494_llgr_entry_test.go#L68" title="internal/component/bgp/plugins/gr/rfc9494_llgr_entry_test.go" target="_blank" rel="noopener"><code>TestRFC9494ZeroRestartTimeRetainsThroughTheLLGRPeriod</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/gr/rfc9494_level_attach_test.go#L35" title="internal/component/bgp/plugins/gr/rfc9494_level_attach_test.go" target="_blank" rel="noopener"><code>TestLLGREgressAttachesLLGRStaleFromLevel</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/gr/rfc9494_llgr_reconnect_entry_test.go#L152" title="internal/component/bgp/plugins/gr/rfc9494_llgr_reconnect_entry_test.go" target="_blank" rel="noopener"><code>TestRFC9494ReconnectDuringLLGREntryLeavesTheNewConnectionsRouteFresh</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc9494_test.go#L34" title="internal/component/bgp/plugins/rib/rfc9494_test.go" target="_blank" rel="noopener"><code>TestRFC9494_FreshRoutesDoNotGetLLGRStale</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc9494_test.go#L33" title="internal/component/bgp/plugins/rib/rfc9494_test.go" target="_blank" rel="noopener"><code>TestRFC9494_FreshRoutesDoNotGetLLGRStale</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc9494-4.2-5">RFC9494-4.2-5</code></td><td colspan="3"><span class="rfc-subject">* If any of the routes from the peer have been marked with the NO_LLGR community, either as sent by the peer or as the result of a configured policy, they MUST NOT be retained and MUST be removed as per the normal operation of [RFC4271]. (§4.2)</span></td></tr>
@@ -531,12 +532,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST NOT</td>
 <td>4.2</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC9494-4.2-5">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc9494_rib_gr_test.go#L677" title="internal/component/bgp/plugins/rib/rfc9494_rib_gr_test.go" target="_blank" rel="noopener"><code>TestDeleteWithCommunity</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc9494_rib_gr_test.go#L676" title="internal/component/bgp/plugins/rib/rfc9494_rib_gr_test.go" target="_blank" rel="noopener"><code>TestDeleteWithCommunity</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc9494_no_llgr_withdraw_test.go#L80" title="internal/component/bgp/plugins/rib/rfc9494_no_llgr_withdraw_test.go" target="_blank" rel="noopener"><code>TestRFC9494NoLLGRSweepWithdrawsTheBestPath</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/gr/rfc9494_llgr_reconnect_entry_test.go#L132" title="internal/component/bgp/plugins/gr/rfc9494_llgr_reconnect_entry_test.go" target="_blank" rel="noopener"><code>TestRFC9494ReconnectDuringLLGREntryStillRemovesNoLLGRRoutes</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/gr/rfc9494_llgr_entry_test.go#L69" title="internal/component/bgp/plugins/gr/rfc9494_llgr_entry_test.go" target="_blank" rel="noopener"><code>TestRFC9494ZeroRestartTimeRetainsThroughTheLLGRPeriod</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc9494_no_llgr_withdraw_test.go#L100" title="internal/component/bgp/plugins/rib/rfc9494_no_llgr_withdraw_test.go" target="_blank" rel="noopener"><code>TestRFC9494SweepKeepsTheBestPathWithoutNoLLGR</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc9494_test.go#L63" title="internal/component/bgp/plugins/rib/rfc9494_test.go" target="_blank" rel="noopener"><code>TestRFC9494_StaleRouteWithoutNoLLGRRetained</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc9494_test.go#L62" title="internal/component/bgp/plugins/rib/rfc9494_test.go" target="_blank" rel="noopener"><code>TestRFC9494_StaleRouteWithoutNoLLGRRetained</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>functional/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/test/plugin/llgr-import-no-llgr.ci#L6" title="test/plugin/llgr-import-no-llgr.ci" target="_blank" rel="noopener"><code>llgr-import-no-llgr.ci</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>functional/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/test/plugin/llgr-import-no-llgr.ci#L7" title="test/plugin/llgr-import-no-llgr.ci" target="_blank" rel="noopener"><code>llgr-import-no-llgr.ci</code></a></span></div>
 </div></td>
@@ -548,10 +549,10 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC9494-4.2-6">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc9494_attach_community_level_test.go#L150" title="internal/component/bgp/plugins/rib/rfc9494_attach_community_level_test.go" target="_blank" rel="noopener"><code>TestAttachCommunityDepreferencesOnlyLLGRStale</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/gr/rfc9494_retained_source_test.go#L159" title="internal/component/bgp/plugins/gr/rfc9494_retained_source_test.go" target="_blank" rel="noopener"><code>TestLLGREgressRecoversLevelOfRetainedSource</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc9494_test.go#L137" title="internal/component/bgp/plugins/rib/rfc9494_test.go" target="_blank" rel="noopener"><code>TestRFC9494_LLGRStaleRouteIsLeastPreferred</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc9494_test.go#L136" title="internal/component/bgp/plugins/rib/rfc9494_test.go" target="_blank" rel="noopener"><code>TestRFC9494_LLGRStaleRouteIsLeastPreferred</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc9494_attach_community_level_test.go#L151" title="internal/component/bgp/plugins/rib/rfc9494_attach_community_level_test.go" target="_blank" rel="noopener"><code>TestAttachCommunityDepreferencesOnlyLLGRStale</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/gr/rfc9494_retained_source_test.go#L160" title="internal/component/bgp/plugins/gr/rfc9494_retained_source_test.go" target="_blank" rel="noopener"><code>TestLLGREgressRecoversLevelOfRetainedSource</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc9494_test.go#L175" title="internal/component/bgp/plugins/rib/rfc9494_test.go" target="_blank" rel="noopener"><code>TestRFC9494_RouteWithoutLLGRStaleNotLeastPreferred</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc9494_test.go#L174" title="internal/component/bgp/plugins/rib/rfc9494_test.go" target="_blank" rel="noopener"><code>TestRFC9494_RouteWithoutLLGRStaleNotLeastPreferred</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>functional/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/test/plugin/llgr-stale-kept-under-send-none.ci#L19" title="test/plugin/llgr-stale-kept-under-send-none.ci" target="_blank" rel="noopener"><code>llgr-stale-kept-under-send-none.ci</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>functional/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/test/plugin/llgr-stale-kept-under-send-none.ci#L20" title="test/plugin/llgr-stale-kept-under-send-none.ci" target="_blank" rel="noopener"><code>llgr-stale-kept-under-send-none.ci</code></a></span></div>
 </div></td>
@@ -561,7 +562,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST NOT</td>
 <td>4.2</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC9494-4.2-7">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/gr/rfc9494_llgr_consecutive_rib_test.go#L128" title="internal/component/bgp/plugins/gr/rfc9494_llgr_consecutive_rib_test.go" target="_blank" rel="noopener"><code>TestRFC9494ConsecutiveRestartKeepsTheEarlierConnectionsStaleRoute</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/gr/rfc9494_llgr_consecutive_rib_test.go#L130" title="internal/component/bgp/plugins/gr/rfc9494_llgr_consecutive_rib_test.go" target="_blank" rel="noopener"><code>TestRFC9494ConsecutiveRestartKeepsTheEarlierConnectionsStaleRoute</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/gr/rfc9494_llgr_consecutive_test.go#L32" title="internal/component/bgp/plugins/gr/rfc9494_llgr_consecutive_test.go" target="_blank" rel="noopener"><code>TestRFC9494ConsecutiveRestartPreservesLLGRStaleRoutes</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/gr/rfc9494_llgr_consecutive_test.go#L36" title="internal/component/bgp/plugins/gr/rfc9494_llgr_consecutive_test.go" target="_blank" rel="noopener"><code>TestRFC9494ConsecutiveRestartPreservesLLGRStaleRoutes</code></a></span></div>
 </div></td>
@@ -597,7 +598,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>4.3</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC9494-4.3-1">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc9494_attach_community_level_test.go#L149" title="internal/component/bgp/plugins/rib/rfc9494_attach_community_level_test.go" target="_blank" rel="noopener"><code>TestAttachCommunityDepreferencesOnlyLLGRStale</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/bestpath_test.go#L820" title="internal/component/bgp/plugins/rib/bestpath_test.go" target="_blank" rel="noopener"><code>TestComparePair_LLGRStale</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/bestpath_test.go#L821" title="internal/component/bgp/plugins/rib/bestpath_test.go" target="_blank" rel="noopener"><code>TestComparePair_LLGRStale</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/gr/rfc9494_gr_ingress_test.go#L72" title="internal/component/bgp/plugins/gr/rfc9494_gr_ingress_test.go" target="_blank" rel="noopener"><code>TestLLGRIngressFilter_MarksReceivedStale</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc9494_llgr_least_preferred_test.go#L37" title="internal/component/bgp/plugins/rib/rfc9494_llgr_least_preferred_test.go" target="_blank" rel="noopener"><code>TestRFC9494LLGRStaleLosesEveryLaterTieBreak</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9494_llgr_trigger_test.go#L46" title="internal/component/bgp/reactor/rfc9494_llgr_trigger_test.go" target="_blank" rel="noopener"><code>TestRFC9494NegotiateWithKeysOnAdvertisedLLGR</code></a></span></div>
@@ -605,7 +606,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc9494_llgr_received_stale_test.go#L125" title="internal/component/bgp/plugins/rib/rfc9494_llgr_received_stale_test.go" target="_blank" rel="noopener"><code>TestRFC9494ReceivedLLGRStaleIsLeastPreferred</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc9494_llgr_self_attach_test.go#L95" title="internal/component/bgp/plugins/rib/rfc9494_llgr_self_attach_test.go" target="_blank" rel="noopener"><code>TestRFC9494SelfAttachedLLGRStaleIsLeastPreferred</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc9494_attach_community_level_test.go#L148" title="internal/component/bgp/plugins/rib/rfc9494_attach_community_level_test.go" target="_blank" rel="noopener"><code>TestAttachCommunityDepreferencesOnlyLLGRStale</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/bestpath_test.go#L856" title="internal/component/bgp/plugins/rib/bestpath_test.go" target="_blank" rel="noopener"><code>TestComparePair_GRStaleCompetesNormally</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/bestpath_test.go#L857" title="internal/component/bgp/plugins/rib/bestpath_test.go" target="_blank" rel="noopener"><code>TestComparePair_GRStaleCompetesNormally</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/gr/rfc9494_gr_ingress_test.go#L91" title="internal/component/bgp/plugins/gr/rfc9494_gr_ingress_test.go" target="_blank" rel="noopener"><code>TestLLGRIngressFilter_NoLLGRSentLeavesFresh</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9494_llgr_trigger_test.go#L48" title="internal/component/bgp/reactor/rfc9494_llgr_trigger_test.go" target="_blank" rel="noopener"><code>TestRFC9494NegotiateWithKeysOnAdvertisedLLGR</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9494_llgr_ingress_meta_test.go#L117" title="internal/component/bgp/reactor/rfc9494_llgr_ingress_meta_test.go" target="_blank" rel="noopener"><code>TestRFC9494ReceivedEventNoLLGRSessionStaysFresh</code></a></span></div>
@@ -646,8 +647,8 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC9494-4.4-1">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc9494_replay_election_test.go#L90" title="internal/component/bgp/reactor/rfc9494_replay_election_test.go" target="_blank" rel="noopener"><code>TestLongLivedResendIsLeftToElection</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc4724_election_retained_test.go#L54" title="internal/component/bgp/plugins/rib/rfc4724_election_retained_test.go" target="_blank" rel="noopener"><code>TestRFC4724ElectionRanksRetainedRoute</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/bestpath_test.go#L755" title="internal/component/bgp/plugins/rib/bestpath_test.go" target="_blank" rel="noopener"><code>TestSelectBest_LLGRStaleDepreference</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/bestpath_test.go#L783" title="internal/component/bgp/plugins/rib/bestpath_test.go" target="_blank" rel="noopener"><code>TestSelectBest_BothLLGRStale</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/bestpath_test.go#L756" title="internal/component/bgp/plugins/rib/bestpath_test.go" target="_blank" rel="noopener"><code>TestSelectBest_LLGRStaleDepreference</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/bestpath_test.go#L784" title="internal/component/bgp/plugins/rib/bestpath_test.go" target="_blank" rel="noopener"><code>TestSelectBest_BothLLGRStale</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc9494-4.5-1">RFC9494-4.5-1</code></td><td colspan="3"><span class="rfc-subject">If the LLGR Capability is received without an accompanying GR Capability, the LLGR Capability MUST be ignored, that is, the implementation MUST behave as though no LLGR Capability has been received. (§4.5)</span></td></tr>
@@ -1086,13 +1087,13 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc9494-4.2-3"><code>RFC9494-4.2-3</code></a></h3>
 <p>If the timer for the Long-Lived Stale Time for a given AFI/SAFI expires before the session is re-established, the helper MUST delete all stale routes of that AFI/SAFI from the neighbor that it is retaining. (§4.2)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Independent re-judgement 2026-12-30 of the working tree, by reading; no test was run. RFC 9494 Section 4.2: at expiry before the session is back, all stale routes of the family from the neighbor are deleted. The change to newWiredStateManager is in its entry callback; the expiry callback still sends purge-stale to every connection the cycle retains. Two tests read the real RIB one nanosecond before each deadline and at it: TestRFC9494DelayedDownPreservesLLSTDeadlines per family on both event paths, and TestRFC9494ConsecutiveRestartExpiryDeletesEveryConnectionsRoutes for the routes of two connections. A purge that is lost, early, or sent to one connection or the wrong family makes them red.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Independent rejudgment 2027-01-02 by reading the tree, no test and no break run by the auditor. RFC 9494 Section 4.2: &#39;If the timer for the Long-Lived Stale Time for a given AFI/SAFI expires before the session is re-established, the helper MUST delete all stale routes of that AFI/SAFI from the neighbor that it is retaining.&#39; Two pieces of code decide this, and each has its own proof now. (1) The GR plugin: the tests of plugins/gr, unchanged since the last verdict, cover a single connection, a delayed DOWN and consecutive restarts, with the negative one nanosecond before the deadline. (2) The timer of bgp-rib, which was the gap: TestLLGRExpiryBeforeOutputJoin (plugins/rib/rfc9494_llgr_expiry_test.go, moved with the same body) has no GR plugin. It requires three stale routes, then only the IPv6 one at two seconds, so the IPv4 routes of both connections are gone, and none at three seconds. Its record makes expirePhysicalFamily select no stale route. KNOWN REST: restalePreservedLLGR, which sends the purge again when the timer ran out during a second DOWN, has no test; a named network instance runs the same code; the new test does not read the routes just before the deadline.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/gr/rfc9494_llgr_consecutive_rib_test.go#L172" title="internal/component/bgp/plugins/gr/rfc9494_llgr_consecutive_rib_test.go" target="_blank" rel="noopener"><code>TestRFC9494ConsecutiveRestartExpiryDeletesEveryConnectionsRoutes</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/gr/rfc9494_llgr_consecutive_rib_test.go#L177" title="internal/component/bgp/plugins/gr/rfc9494_llgr_consecutive_rib_test.go" target="_blank" rel="noopener"><code>TestRFC9494ConsecutiveRestartExpiryDeletesEveryConnectionsRoutes</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -1112,7 +1113,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/gr/rfc9494_llgr_consecutive_rib_test.go#L171" title="internal/component/bgp/plugins/gr/rfc9494_llgr_consecutive_rib_test.go" target="_blank" rel="noopener"><code>TestRFC9494ConsecutiveRestartExpiryDeletesEveryConnectionsRoutes</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/gr/rfc9494_llgr_consecutive_rib_test.go#L176" title="internal/component/bgp/plugins/gr/rfc9494_llgr_consecutive_rib_test.go" target="_blank" rel="noopener"><code>TestRFC9494ConsecutiveRestartExpiryDeletesEveryConnectionsRoutes</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -1121,12 +1122,17 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc9494_llgr_expiry_test.go#L27" title="internal/component/bgp/plugins/rib/rfc9494_llgr_expiry_test.go" target="_blank" rel="noopener"><code>TestLLGRExpiryBeforeOutputJoin</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
 </tbody>
 </table>
 </div>
 <h3><a href="#rfc9494-4.2-4"><code>RFC9494-4.2-4</code></a></h3>
 <p>* The helper router MUST attach the LLGR_STALE community to the stale routes being retained. (§4.2)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Independent re-judgement 2026-12-30 of the working tree, by reading; no test was run. RFC 9494 Section 4.2: the helper attaches LLGR_STALE to the stale routes it retains. The verdict rests on the real-RIB entry tests that start from bgp-gr&#39;s own session events: 0xffff0006 and level 2 with a Restart Time of zero, for the routes of the later connection after a consecutive restart, and when a reconnect overtakes the entry; the negative is the route that the new connection sent again, which has neither. attachCommunity now gives the changed attribute set a new fingerprint in place of zero (NoteAttachedCommunity), so a fresh UPDATE with the received bytes still replaces it, and restalePreservedLLGR sends the readvertisement per connection. TestLLGREgressAttachesLLGRStaleFromLevel is given the level and TestAttachCommunity drives the operator form. Limit: no tag of this row reads the readvertisement at a neighbor; llgr-stale-kept-under-send-none.ci does, under RFC9494-4.2-6.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), shifted: internal/component/bgp/plugins/gr/rfc9494_llgr_consecutive_rib_test.go::TestRFC9494ConsecutiveRestartMarksTheLaterConnectionsRoutes moved. Independent re-judgement 2027-01-02 after 742a1f4155, 5708888273 and 8493513473 (attribute tables), by reading; no test was run. RFC 9494 Section 4.2: &#34;The helper router MUST attach the LLGR_STALE community to the stale routes being retained.&#34; attachCommunity moved: it writes the old octets and the new community through RouteEntry.ReplaceCommunities, which changes this route alone and leaves it as it was on an error, and still gives the set a new fingerprint. The tests start from session events of bgp-gr and read the real RIB: 0xffff0006 with a Restart Time of zero, for the routes of the later connection after a consecutive restart, and when a reconnect overtakes the entry. The negative is the route that the new connection sent again, which has no level and no community. TestAttachCommunity and TestRFC9494_FreshRoutesDoNotGetLLGRStale changed only how they read the stored attributes. Limits: a route whose new community set a full table refuses keeps its old set; the command answers an error, mark-stale still raises the route to level 2, and llgr-egress adds the community on egress from that level. No tag of this row reads the readvertisement at a neighbor; llgr-stale-kept-under-send-none.ci does, under RFC9494-4.2-6.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -1142,7 +1148,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc9494_test.go#L34" title="internal/component/bgp/plugins/rib/rfc9494_test.go" target="_blank" rel="noopener"><code>TestRFC9494_FreshRoutesDoNotGetLLGRStale</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc9494_test.go#L33" title="internal/component/bgp/plugins/rib/rfc9494_test.go" target="_blank" rel="noopener"><code>TestRFC9494_FreshRoutesDoNotGetLLGRStale</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -1152,7 +1158,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/gr/rfc9494_llgr_consecutive_rib_test.go#L151" title="internal/component/bgp/plugins/gr/rfc9494_llgr_consecutive_rib_test.go" target="_blank" rel="noopener"><code>TestRFC9494ConsecutiveRestartMarksTheLaterConnectionsRoutes</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/gr/rfc9494_llgr_consecutive_rib_test.go#L153" title="internal/component/bgp/plugins/gr/rfc9494_llgr_consecutive_rib_test.go" target="_blank" rel="noopener"><code>TestRFC9494ConsecutiveRestartMarksTheLaterConnectionsRoutes</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -1167,7 +1173,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc9494_rib_gr_test.go#L640" title="internal/component/bgp/plugins/rib/rfc9494_rib_gr_test.go" target="_blank" rel="noopener"><code>TestAttachCommunity</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc9494_rib_gr_test.go#L639" title="internal/component/bgp/plugins/rib/rfc9494_rib_gr_test.go" target="_blank" rel="noopener"><code>TestAttachCommunity</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -1176,7 +1182,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc9494-4.2-5"><code>RFC9494-4.2-5</code></a></h3>
 <p>* If any of the routes from the peer have been marked with the NO_LLGR community, either as sent by the peer or as the result of a configured policy, they MUST NOT be retained and MUST be removed as per the normal operation of [RFC4271]. (§4.2)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Independent re-judgement 2026-12-30 of the working tree, by reading; no test was run. RFC 9494 Section 4.2: routes marked NO_LLGR, by the peer or by policy, are not retained and are removed as in RFC 4271. removeNoLLGR is still the first command of the entry and is sent for each retained connection on a consecutive restart; the change around it is the readvertisement that follows. The entry tests read the real RIB: the NO_LLGR route is gone and its sibling stays, also when a reconnect comes while the deletion is held. TestRFC9494NoLLGRSweepWithdrawsTheBestPath requires the one Withdraw of the best path, and its pair none. llgr-import-no-llgr.ci adds the community by import policy and loses a real TCP session, with an unmarked control route that stays.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Independent re-judgement 2027-01-02 after 742a1f4155, 5708888273 and 8493513473 (attribute tables), by reading; no test was run. RFC 9494 Section 4.2: routes marked NO_LLGR &#34;MUST NOT be retained and MUST be removed as per the normal operation of [RFC4271].&#34; deletePhysicalSourceCommunityCommand moved only in how it reads COMMUNITIES. A route whose attributes cannot be read counts as one that carries the attribute, so the command answers an error for it and does not say that it is clean. The entry tests start from session events of bgp-gr and read the real RIB: the NO_LLGR route is gone and its sibling stays, also when a reconnect comes while the deletion is held. TestRFC9494NoLLGRSweepWithdrawsTheBestPath requires exactly one Withdraw of the best path, and its pair requires none. llgr-import-no-llgr.ci adds the community by import policy and loses a real TCP session, with an unmarked route that stays and carries LLGR_STALE. The other tagged tests drive the operator form of the command.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -1187,7 +1193,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc9494_test.go#L63" title="internal/component/bgp/plugins/rib/rfc9494_test.go" target="_blank" rel="noopener"><code>TestRFC9494_StaleRouteWithoutNoLLGRRetained</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc9494_test.go#L62" title="internal/component/bgp/plugins/rib/rfc9494_test.go" target="_blank" rel="noopener"><code>TestRFC9494_StaleRouteWithoutNoLLGRRetained</code></a></td>
 <td>unit/verify</td>
 <td>not verified</td>
 </tr>
@@ -1212,7 +1218,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc9494_rib_gr_test.go#L677" title="internal/component/bgp/plugins/rib/rfc9494_rib_gr_test.go" target="_blank" rel="noopener"><code>TestDeleteWithCommunity</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc9494_rib_gr_test.go#L676" title="internal/component/bgp/plugins/rib/rfc9494_rib_gr_test.go" target="_blank" rel="noopener"><code>TestDeleteWithCommunity</code></a></td>
 <td>unit/verify</td>
 <td>not verified</td>
 </tr>
@@ -1226,7 +1232,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc9494-4.2-6"><code>RFC9494-4.2-6</code></a></h3>
 <p>* The helper router MUST perform the procedures listed in Section 4.3. (§4.2, §4.3)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Independent re-judgement 2026-12-30 of the working tree, by reading; no test was run. RFC 9494 Section 4.2: &#34;The helper router MUST perform the procedures listed in Section 4.3.&#34; Depreference: the source form of attach-community, the command that bgp-gr sends, takes a LOCAL_PREF 200 route to level 2 and it loses to a fresh LOCAL_PREF 100 route at BestStepStale; another community leaves it at level 1 and it wins. Withholding: TestLLGREgressRecoversLevelOfRetainedSource opens the period with session events and reads a withdrawal toward an external neighbor without LLGR, and an accept before the period, in conventional GR and for a newer connection. Keeping: llgr-stale-kept-under-send-none.ci reads 0xFFFF0006 at two clients with send none; the client that is connected when the period begins may no longer get a route twice, the late one may. Limits: no tag runs from session events to best-path selection, and internal neighbors are proved under RFC9494-4.3-3.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Independent re-judgement 2027-01-02 after 742a1f4155, 5708888273 and 8493513473 (attribute tables), by reading; no test was run. RFC 9494 Section 4.2: &#34;The helper router MUST perform the procedures listed in Section 4.3.&#34; extractCandidateInto moved: readCandidateAttributes, now in the code map, reads the stored attributes, and still gives the candidate the higher of the retention level and the received LLGR_STALE. Depreference: TestAttachCommunityDepreferencesOnlyLLGRStale runs the command that bgp-gr sends. A LOCAL_PREF 200 route goes to level 2 and loses to a fresh LOCAL_PREF 100 route at BestStepStale, and with another community it stays at level 1 and wins. Without the level in the candidate the first case fails. Withholding: TestLLGREgressRecoversLevelOfRetainedSource opens the period with session events and requires a withdrawal toward an external neighbor without LLGR, and an accept before the period and for a newer connection. Keeping: llgr-stale-kept-under-send-none.ci reads 0xFFFF0006 at two clients with send none. Limits: TestRFC9494_LLGRStaleRouteIsLeastPreferred builds its candidates by hand, so it does not prove the extraction; no tag runs from session events to best-path selection; internal neighbors are under RFC9494-4.3-3.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -1242,7 +1248,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc9494_test.go#L175" title="internal/component/bgp/plugins/rib/rfc9494_test.go" target="_blank" rel="noopener"><code>TestRFC9494_RouteWithoutLLGRStaleNotLeastPreferred</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc9494_test.go#L174" title="internal/component/bgp/plugins/rib/rfc9494_test.go" target="_blank" rel="noopener"><code>TestRFC9494_RouteWithoutLLGRStaleNotLeastPreferred</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -1262,7 +1268,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc9494_test.go#L137" title="internal/component/bgp/plugins/rib/rfc9494_test.go" target="_blank" rel="noopener"><code>TestRFC9494_LLGRStaleRouteIsLeastPreferred</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/rfc9494_test.go#L136" title="internal/component/bgp/plugins/rib/rfc9494_test.go" target="_blank" rel="noopener"><code>TestRFC9494_LLGRStaleRouteIsLeastPreferred</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -1287,7 +1293,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/gr/rfc9494_llgr_consecutive_rib_test.go#L128" title="internal/component/bgp/plugins/gr/rfc9494_llgr_consecutive_rib_test.go" target="_blank" rel="noopener"><code>TestRFC9494ConsecutiveRestartKeepsTheEarlierConnectionsStaleRoute</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/gr/rfc9494_llgr_consecutive_rib_test.go#L130" title="internal/component/bgp/plugins/gr/rfc9494_llgr_consecutive_rib_test.go" target="_blank" rel="noopener"><code>TestRFC9494ConsecutiveRestartKeepsTheEarlierConnectionsStaleRoute</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -1387,7 +1393,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/bestpath_test.go#L856" title="internal/component/bgp/plugins/rib/bestpath_test.go" target="_blank" rel="noopener"><code>TestComparePair_GRStaleCompetesNormally</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/bestpath_test.go#L857" title="internal/component/bgp/plugins/rib/bestpath_test.go" target="_blank" rel="noopener"><code>TestComparePair_GRStaleCompetesNormally</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -1432,7 +1438,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/bestpath_test.go#L820" title="internal/component/bgp/plugins/rib/bestpath_test.go" target="_blank" rel="noopener"><code>TestComparePair_LLGRStale</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/bestpath_test.go#L821" title="internal/component/bgp/plugins/rib/bestpath_test.go" target="_blank" rel="noopener"><code>TestComparePair_LLGRStale</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -1476,7 +1482,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc9494-4.3-2"><code>RFC9494-4.3-2</code></a></h3>
 <p>The LLGR_STALE community MUST NOT be removed when the route is further advertised (§4.3)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Re-judged after commit 5b652d5f2d, by reading; no test was run. RFC 9494 Section 4.3: &#34;The LLGR_STALE community MUST NOT be removed when the route is further advertised.&#34; That commit moved the body of attachPendingSourceCommunityLocked into attachStaleCommunity, to share it with the operator command: a fresh entry is still skipped, a refused one still counted and left as it was, and the exact owner and connection still select the entries. TestPendingDesiredRestoreDuringLLGRCarriesLLGRStale reaches it through the source command and compares the restored offer with the copy that was never withdrawn; its negatives are another owner, another connection and a refreshed route. The other edits that can rewrite COMMUNITIES are asserted in both polarities: Suppress, Set and Remove, and the ingress strip (rfc9494_llgr_stale_preserve_test.go), and a raw answer on import and on export, on exact bodies (rfc9494_raw_override_test.go). An ordinary community in the same input is removed, so the exemption is not blanket. The gr/ tags start from a body without the community and assert that llgr-egress adds it, which is nearer to 4.2-4, so this verdict does not rest on them. The operator form of the attachment has untagged tests only (rfc9494_pending_desired_operator_test.go). No tag of this row reads the wire.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Independent re-judgement 2027-01-02 after 742a1f4155, 5708888273 and 8493513473 (attribute tables), by reading; no test was run. RFC 9494 Section 4.3: &#34;The LLGR_STALE community MUST NOT be removed when the route is further advertised.&#34; Only TestPendingDesiredRestoreDuringLLGRCarriesLLGRStale moved: it stores and releases its own fixture block through pool.StoreSent and pool.ReleaseSent. Every assertion on the route is the same. A route that policy withdrew is offered again at stale level 2 with attributes equal to those of the copy never withdrawn, which equal a built block that ends in LLGR_STALE, on a ROUTE-REFRESH and on clear bgp rib out-excluding-owner. The negatives are another owner, another connection and a route that the source sent again. The other edits that can rewrite COMMUNITIES are asserted in both polarities and did not move: Suppress, Set and Remove, the ingress strip, and a raw answer on import and on export. An ordinary community in the same input is removed, so the exemption is not for all. The gr/ tags assert that llgr-egress adds the community, which is nearer to 4.2-4, so this verdict does not rest on them. No tag of this row reads the wire.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -1572,12 +1578,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/bestpath_test.go#L783" title="internal/component/bgp/plugins/rib/bestpath_test.go" target="_blank" rel="noopener"><code>TestSelectBest_BothLLGRStale</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/bestpath_test.go#L784" title="internal/component/bgp/plugins/rib/bestpath_test.go" target="_blank" rel="noopener"><code>TestSelectBest_BothLLGRStale</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/bestpath_test.go#L755" title="internal/component/bgp/plugins/rib/bestpath_test.go" target="_blank" rel="noopener"><code>TestSelectBest_LLGRStaleDepreference</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/bestpath_test.go#L756" title="internal/component/bgp/plugins/rib/bestpath_test.go" target="_blank" rel="noopener"><code>TestSelectBest_LLGRStaleDepreference</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -1819,7 +1825,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc9494-4.3-3"><code>RFC9494-4.3-3</code></a></h3>
 <p>The route SHOULD NOT be advertised to any neighbor from which the Long-Lived Graceful Restart Capability has not been received. The exception is described in Section 4.6. (§4.3)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Independent re-judgement 2026-12-30 of the working tree, by reading; no test was run. RFC 9494 Section 4.3: a long-lived stale route is not advertised to a neighbor without LLGR, and is withdrawn from it, except under Section 4.6. TestRFC9494StaleWithheldFromInternalPeerWithoutLLGR reads a withdrawal for external and for internal neighbors with advertise-llgr-stale unset or disabled, and for all of them with no state loaded, on both transports; a neighbor that sent LLGR, and a route at level 1, are accepted. TestLLGREgressRecoversLevelOfRetainedSource proves it for the source&#39;s own period on rebuilt copies, in the default and a named instance. The cached-forward and route-server tests prove that level 2 reaches the export filter and that its withdrawal is written, with a stand-in filter; the replay and relay tests prove that the level or its inputs are handed on. llgr-egress-state-unloaded.ci reads the withdrawal on the wire at an internal neighbor. Not proved by a tag of this row: the wire at an external neighbor, and the new rail, request bgp rib source readvertise, whose level only the untagged TestSourceReadvertiseStatesHighestLevel asserts.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Independent re-judgement 2027-01-02 after 742a1f4155, 5708888273 and 8493513473 (attribute tables), by reading; no test was run. RFC 9494 Section 4.3: &#34;The route SHOULD NOT be advertised to any neighbor from which the Long-Lived Graceful Restart Capability has not been received.&#34; collectGroupedRibOutRoutesFiltered reads the stored blocks of a batch in readPendingGroups, and still groups by storage.AdvertisedStaleLevel and gives that level to the route. buildRelayUpdateWithScratch calls compactRelayAttrs for what it did inline: only the two MP attributes, and a NEXT_HOP that is not for IPv4 unicast, are left out, so COMMUNITIES reaches LLGREgressFilter, and the route is still marked rebuilt. The tagged tests did not move. bgp-gr: a withdrawal toward a neighbor without LLGR, external or internal, with the state loaded or not, and the route for a neighbor with LLGR or at level 1. bgp-rib: the peer-up replay, the resend and the refresh give level 2 for a copy of a route received with LLGR_STALE, and none for the other. Reactor: the cached and the route-server forward write a withdrawal. llgr-egress-state-unloaded.ci reads the withdrawal on the wire at an internal neighbor. Not proved by a tag of this row: that COMMUNITIES survives the relay rebuild, the wire at an external neighbor, and request bgp rib source readvertise. Limit: a sent route whose attributes a full table refused cannot be sent again from its record, so a replay leaves it out.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -2238,10 +2244,10 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
         <footer>
             <div class="footer-inner">
                 <div class="footer-bottom">
-                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <span class="footer-copyright">© 2025-2027 Thomas Mangin.</span>
                     <a href="../../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 19 December 2026 18:20 UTC · Updated 31 December 2026 09:53 UTC</span>
+                    <span class="footer-published">Published 19 December 2026 18:20 UTC · Updated 2 January 2027 09:00 UTC</span>
                 </div>
             </div>
         </footer>

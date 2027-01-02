@@ -1799,6 +1799,13 @@ error.
 A plugin written in another language owes the same: answer <code>source-policy</code>
 without stopping its event delivery.</li>
 </ul>
+<p>A <code>StoredRoute</code> carries wire bytes: <code>attr</code>, <code>next-hop</code> and <code>nlri</code> in JSON, each
+base64, and <code>Attr</code>, <code>NextHop</code> and <code>NLRI</code> (<code>[]byte</code>) in Go. Leave <code>attr</code> and
+<code>next-hop</code> out when they are empty. <code>nlri</code> is always required. In the Go SDK,
+keep the slices unchanged until <code>RelayStoredRoute</code> or <code>SelectRoutes</code> returns. A
+route you return from a callback must own its bytes. The
+<a href="https://github.com/ze-software/ze/blob/main/docs/architecture/api/process-protocol.md" target="_blank" rel="noopener">process protocol</a> says what each
+member holds.</p>
 <p>Retained/replayed received routes MUST preserve their original
 <code>StoredRoute.SourcePolicyEpoch</code> (<code>source-policy-epoch</code>), never stamp the current
 epoch onto old work. Zero is unrecorded, independently of session generation.</p>
@@ -2429,10 +2436,10 @@ for the numeric result fields and the separation from selected-output authority.
 </tr>
 <tr>
 <td><code>ze-plugin-engine:metrics-publish</code></td>
-<td><code>MetricsRegistry</code>, <code>SetMetricsInterval</code>, <code>FlushMetrics</code></td>
+<td><code>DeclareSubject</code>, <code>MetricsRegistry</code>, <code>SetMetricsInterval</code>, <code>FlushMetrics</code></td>
 <td><code>MetricsPublishInput</code></td>
 <td><code>MetricsPublishOutput</code></td>
-<td>Declare metrics and publish their changes, at the plugin's interval. <span class="ev-src"><span class="ev-ref"><code>docs/plugin-development/metrics.md</code></span></span></td>
+<td>Declare metrics and publish their changes, at the plugin's interval. A new metric is a subject: <code>about</code>, <code>states</code> and <code>complete</code> carry it (<code>docs/architecture/api/process-protocol.md</code>, "Plugin metrics"). <span class="ev-src"><span class="ev-ref"><code>docs/plugin-development/metrics.md</code></span></span></td>
 </tr>
 <tr>
 <td><code>ze-plugin-engine:report-issue</code></td>
@@ -3050,10 +3057,19 @@ an optional <code>*rpc.VerifyOrigin</code> and return optional <code>[]rpc.Verif
 (<code>code</code>, <code>severity</code>, <code>subject</code>, <code>message</code>, <code>fix</code>). <code>composeCapabilityVerify</code>
 preserves <code>Warnings</code> alongside candidate <code>Capabilities</code>. Legacy <code>OnConfigVerify</code>
 handlers remain compatible and emit zero warnings. Warnings with severity
-<code>"risk"</code> hold a plain remote <code>commit now</code> behind <code>commit confirmed &lt;seconds&gt;</code> or
-<code>commit now force</code>; direct ACL and VRF lockouts checked by
+<code>"risk"</code> hold a plain remote <code>commit now</code> behind <code>commit confirmed &lt;seconds&gt;</code>,
+<code>commit monitored &lt;seconds&gt;</code> or <code>commit now force</code>; direct ACL and VRF lockouts checked by
 <code>sourceaccess.CheckCommitLockout</code> remain hard-gated on <code>commit confirmed</code>.
 Unknown severities are normalized to <code>"info"</code> and logged.</p>
+<p><code>route-protocol</code> of <code>session-route</code> is the protocol that owns the route, such as
+<code>static</code>. When it is absent, the owner is unknown, and a check judges the change as if
+the route were its own. <code>vrf</code> names the network instance that holds the route, and is
+absent for the default one. In Go, <code>VerifyOrigin.SessionRouteFor(&lt;protocol&gt;)</code> applies the
+first rule. When <code>egress-interface</code>, <code>next-hop</code> or <code>route-prefix</code> is absent, it is unknown
+too: judge everything that can carry the session, and say in the warning that it may.
+<code>SessionRouteFor</code> answers whether the protocol can own the route now. A plugin that can add a
+better route checks that too, whatever protocol owns the route, as static does. Never put a
+configured value in a warning, because it can be a secret.</p>
 <h2 id="batched-event-delivery">Batched Event Delivery</h2>
 <p>Events are batched for efficiency. The engine collects pending events from a per-process
 channel, JSON-quotes each one, and sends them in a single <code>deliver-batch</code> RPC.</p>
@@ -3134,10 +3150,10 @@ source provenance before Ze can advertise origin arbitration.</p>
         <footer>
             <div class="footer-inner">
                 <div class="footer-bottom">
-                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <span class="footer-copyright">© 2025-2027 Thomas Mangin.</span>
                     <a href="../../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 31 December 2026 09:21 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 2 January 2027 09:00 UTC</span>
                 </div>
             </div>
         </footer>

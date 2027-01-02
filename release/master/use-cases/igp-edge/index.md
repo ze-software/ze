@@ -6,16 +6,16 @@ Deploy Ze as a campus or distribution router without BGP: pair OSPFv2 (with sing
 
 ```text
           Upstream core (FRR: OSPF+BFD or dual-stack IS-IS)
-                         │ eth1 (point-to-point)
+                         │ uplink (point-to-point)
                          ▼
-   Ze Router A (VRRP prio 200) ─── eth0 (VIP 172.30.0.100/24) ─── keepalived / Ze Router B (prio 100)
+   Ze Router A (VRRP prio 200) ─── access (VIP 172.30.0.100/24) ─── keepalived / Ze Router B (prio 100)
                                         │
                                   Access VLAN hosts
 ```
 
 ## Ze configuration: OSPFv2 with BFD
 
-Both the top-level `bfd { enabled true; }` container and the per-interface `bfd` block under `ospf` are required so the BFD plugin starts and registers sessions (based on `test/interop/scenarios/ospf-bfd-frr/ze.conf`):
+Both the top-level `bfd { enabled true; }` container and the per-interface `bfd` block under `ospf` are required so the BFD plugin starts and registers sessions (based on `test/interop/scenarios/ospf-bfd-frr/ze.conf`). The OSPF and IS-IS examples use the `uplink` interface that the VRRP example below declares:
 <!-- source: internal/plugins/ospf/bfd_client.go -- checkBFDOptIns, engine.startBFDSession -->
 
 ```ze
@@ -36,7 +36,7 @@ ospf {
         }
     }
     interfaces {
-        interface eth1 {
+        interface uplink {
             area 0.0.0.0;
             network-type point-to-point;
             hello-interval 10;
@@ -74,7 +74,7 @@ isis {
     level l1-l2;
     hostname ze-ds;
     interfaces {
-        interface eth1 {
+        interface uplink {
             metric 10;
             level l1-l2;
             circuit-type point-to-point;
@@ -96,7 +96,7 @@ On Linux with the kernel data plane, the same `isis {}` block can also run insid
 
 ## Ze configuration: VRRPv3 with uplink tracking
 
-VRRPv3 runs on the access-facing interface and decrements priority by `150` if uplink `eth1` goes down, triggering deterministic failover to the standby router (based on `test/interop/scenarios/vrrp-mastership-keepalived/ze.conf` and `docs/guide/vrrp.md`):
+VRRPv3 runs on the access-facing interface and decrements priority by `150` if `uplink` goes down, triggering deterministic failover to the standby router (based on `test/interop/scenarios/vrrp-mastership-keepalived/ze.conf` and `docs/guide/vrrp.md`):
 <!-- source: internal/plugins/vrrp/yang/ze-vrrp-conf.yang -- the vrrp group -->
 <!-- source: internal/plugins/vrrp/instance.go -- instance.evaluateTracking -->
 <!-- source: internal/plugins/vrrp/groups.go -- GroupSpec.EffectivePriority -->
@@ -104,7 +104,11 @@ VRRPv3 runs on the access-facing interface and decrements priority by `150` if u
 ```ze
 interface {
     backend kernel;
-    ethernet eth0 {
+    ethernet uplink {
+        mac { match 00:00:5e:00:53:01; }
+    }
+    ethernet access {
+        mac { match 00:00:5e:00:53:02; }
         unit 0 {
             ipv4 {
                 address [ 172.30.0.2/24 ];
@@ -117,7 +121,7 @@ interface {
                         checksum rfc5798-compatible;
                         advertise-interval-milliseconds 1000;
                         track {
-                            interface eth1 {
+                            interface uplink {
                                 priority-decrement 150;
                             }
                         }
@@ -130,6 +134,8 @@ interface {
 ```
 
 ## Adjacent peer configurations
+
+`eth0` and `eth1` are the Linux names of the cards on the peer.
 
 **FRR OSPFv2 + BFD (`test/interop/scenarios/ospf-bfd-frr/frr.conf`):**
 

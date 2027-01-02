@@ -360,8 +360,8 @@ Overflow uses a two-tier pool: per-peer pools (64 slots) absorb steady-state tra
 
 ### Convergent Replay
 
-When a peer reconnects, the route server replays eligible stored routes from other peers (import-filtered pre-policy entries retained for `rs-client true` peers under RFC 7947 Section 2.1 are skipped by `walkReplayRoutes`, `replayPathCommand`, and `routeEligible`, so denied routes are never selected or re-advertised):
-<!-- source: internal/component/bgp/plugins/adj_rib_in/rib.go -- walkReplayRoutes -->
+When a peer reconnects, the route server replays eligible stored routes from other peers (import-filtered pre-policy entries retained for `rs-client true` peers under RFC 7947 Section 2.1 are skipped by `walkReplayRoutesLocked`, `replayPathCommand`, and `routeEligible`, so denied routes are never selected or re-advertised):
+<!-- source: internal/component/bgp/plugins/adj_rib_in/rib.go -- walkReplayRoutesLocked -->
 <!-- source: internal/component/bgp/plugins/adj_rib_in/rib_replay_path.go -- replayPathCommand -->
 <!-- source: internal/component/bgp/plugins/adj_rib_in/rib_eligibility.go -- routeEligible -->
 

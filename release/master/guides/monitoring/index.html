@@ -69,7 +69,14 @@
 <li><a href="#http-basic-authentication">HTTP Basic Authentication</a></li>
 <li><a href="#os-metrics-netdata-compatible">OS Metrics (Netdata-compatible)</a></li>
 <li><a href="#host-inventory-metrics">Host Inventory Metrics</a></li>
+<li><a href="#dataplane-drift-metrics">Dataplane Drift Metrics</a></li>
 <li><a href="#contained-panics">Contained Panics</a></li>
+<li><a href="#interface-traffic-metrics">Interface Traffic Metrics</a></li>
+<li><a href="#interface-link-metrics">Interface Link Metrics</a></li>
+<li><a href="#bond-metrics">Bond Metrics</a></li>
+<li><a href="#network-instance-metrics">Network Instance Metrics</a></li>
+<li><a href="#interface-work-of-ze-itself">Interface Work of Ze Itself</a></li>
+<li><a href="#dhcp-client-address-metric">DHCP Client Address Metric</a></li>
 <li><a href="#pppoe-client-ipv6-metrics">PPPoE Client IPv6 Metrics</a></li>
 <li><a href="#loc-rib-import-policy-metrics">Loc-RIB Import Policy Metrics</a></li>
 <li><a href="#irr-refresh-metrics">IRR Refresh Metrics</a></li>
@@ -80,6 +87,7 @@
 <li><a href="#instance">Instance</a></li>
 <li><a href="#selected-output">Selected output</a></li>
 <li><a href="#per-peer">Per-Peer</a></li>
+<li><a href="#received-routes-refused-for-room">Received Routes Refused For Room</a></li>
 <li><a href="#session-lifecycle">Session Lifecycle</a></li>
 <li><a href="#startup-and-connection-timing">Startup and Connection Timing</a></li>
 <li><a href="#forward-pool-congestion">Forward Pool / Congestion</a></li>
@@ -328,7 +336,7 @@ the configured plugin's restart command. <code>ze_rib_view_ready</code> becomes 
 the authoritative view and its output synchronize. <code>ze_rib_view_resync_total</code>
 counts reconstruction attempts, and <code>ze_rib_view_pending_prefixes</code> shows
 prefixes held for snapshot or forwarding reconciliation.</p>
-<p>The <code>netdata</code> block only controls Netdata-compatible OS collector metrics. It does not rename Ze-native metrics such as <code>ze_bgp_*</code>, <code>ze_bfd_*</code>, or <code>ze_l2tp_*</code>.</p>
+<p>The <code>netdata</code> block only controls Netdata-compatible OS collector metrics. It does not rename Ze-native metrics such as <code>ze_bgp_*</code>, <code>ze_bfd_*</code>, or <code>ze_l2tp_*</code>. The Netdata-compatible names and labels do not change, so dashboards built for Netdata keep working. How Ze's own metrics are designed is in <a href="../../developers/plugins/metrics/#naming-policy">Plugin Metrics</a>.</p>
 <p>PPP cleanup failures remain visible in <code>show doctor</code> as <code>doctor-ppp-cleanup</code>
 and in the <code>ppp-cleanup</code> health row. Resource failures name the created interface,
 its native index and the backend error. A failed realm admission handback names
@@ -707,6 +715,131 @@ diff nd.txt ze.txt
 </tbody>
 </table>
 <p>Ze collects host metrics once when the exporter starts and again every 30 seconds. The detector caches an inventory for 60 seconds, so a value can be up to a minute old. Neither interval is configurable. Linux only; on other platforms no host metrics are registered.</p>
+<h3 id="dataplane-drift-metrics">Dataplane Drift Metrics</h3>
+<p>The <a href="../production-diagnostics/#background-checks">background drift checks</a> publish
+three metrics for each dataplane that a configured plugin checks: <code>firewall</code>,
+<code>fib-kernel</code>, <code>fib-vpp</code>, <code>interface</code> or <code>ipsec</code>. In each of them, <code>about</code> is <code>drift</code>.</p>
+<table>
+<thead>
+<tr>
+<th>Metric</th>
+<th>Type</th>
+<th>Labels</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>ze_dataplane_state</code></td>
+<td>gauge</td>
+<td><code>dataplane</code>, <code>about</code>, <code>state</code></td>
+<td>One series for each state: 1 for the one that holds, 0 for the others</td>
+</tr>
+<tr>
+<td><code>ze_dataplane_differences</code></td>
+<td>gauge</td>
+<td><code>dataplane</code>, <code>about</code></td>
+<td>Differences between what Ze programmed and what the dataplane holds, from the last check that could read it</td>
+</tr>
+<tr>
+<td><code>ze_dataplane_checks_total</code></td>
+<td>counter</td>
+<td><code>dataplane</code>, <code>about</code>, <code>result</code></td>
+<td>Background checks by result: <code>clean</code>, <code>drifted</code>, <code>unavailable</code> or <code>unreadable</code></td>
+</tr>
+</tbody>
+</table>
+<pre><code>ze_dataplane_state{dataplane="fib-vpp",about="drift",state="drifted"} 1
+ze_dataplane_state{dataplane="fib-vpp",about="drift",state="clean"} 0
+ze_dataplane_differences{dataplane="fib-vpp",about="drift"} 3
+ze_dataplane_checks_total{dataplane="fib-vpp",about="drift",result="drifted"} 1
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>State</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>clean</code></td>
+<td>The last check found no difference</td>
+</tr>
+<tr>
+<td><code>drifted</code></td>
+<td>The last check found differences</td>
+</tr>
+<tr>
+<td><code>unreadable</code></td>
+<td>The last check failed, or the plugin did not answer or is not running</td>
+</tr>
+<tr>
+<td><code>unavailable</code></td>
+<td>The dataplane cannot be checked now, for example before VPP connects. For the firewall on VPP this lasts, because Ze does not read the firewall back from VPP</td>
+</tr>
+<tr>
+<td><code>not-checked</code></td>
+<td>The checks are on, and none has run since Ze started or since the plugin came back</td>
+</tr>
+<tr>
+<td><code>not-configured</code></td>
+<td><code>system diagnostics drift-interval</code> is 0, so the checks are off</td>
+</tr>
+</tbody>
+</table>
+<p>The series are there as soon as the plugin runs, before the first check. A check that
+cannot read the dataplane changes the state and leaves <code>ze_dataplane_differences</code> at its
+last value, so trust that number only in the states <code>clean</code> and <code>drifted</code>. With an
+interval of 0 the state stays, and the other two metrics go. They come back at 0 when you
+turn the checks on. <code>show system drift</code> changes none of them.</p>
+<p>The series stay for as long as the plugin is in the configuration:</p>
+<table>
+<thead>
+<tr>
+<th>What happens to the plugin</th>
+<th>What you see</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>It stops or crashes</td>
+<td>The state is <code>unreadable</code> at once, not at the next check. The numbers keep their values</td>
+</tr>
+<tr>
+<td>It starts again</td>
+<td>The state is <code>not-checked</code> until the next check</td>
+</tr>
+<tr>
+<td>Ze gives up on it, or it fails while it starts</td>
+<td>The state is <code>unreadable</code> until you fix the plugin or remove it. After a failed start it can be <code>not-checked</code> until the first check</td>
+</tr>
+<tr>
+<td>A reload removes it</td>
+<td>Its series go at once</td>
+</tr>
+</tbody>
+</table>
+<p>A plugin that fails before it told Ze which dataplane it checks has no series, because Ze
+does not know the name. <code>ze show doctor</code> names each plugin that is down.</p>
+<p>Alert on drift, and on a dataplane that nobody could read:</p>
+<pre><code>- alert: DataplaneDrift
+  expr: ze_dataplane_state{about="drift",state="drifted"} == 1
+- alert: DataplaneNotRead
+  expr: sum without (state) (ze_dataplane_state{about="drift",state=~"unreadable|unavailable"}) &gt;= 1
+  for: 15m
+</code></pre>
+<p>The second alert fires 15 minutes after a plugin failed for good, or up to one check
+interval later if it failed while it started, and stays until the plugin runs again or is
+removed. A plugin that only restarts does not fire it. For a check
+that fails, 15 minutes are three checks at the default interval of 300 seconds. With
+<code>firewall backend vpp</code>, add <code>dataplane!="firewall"</code> to the second alert, because that
+state does not end.</p>
+<p>A scrape that falls into a change of the state can show two states that hold, or none. The
+next scrape is right, and <code>for</code> keeps such a moment out of an alert.</p>
+<!-- test: internal/core/drift/monitor_series_test.go TestDriftSeriesArePresentBeforeTheFirstSweep, TestDriftSeriesFollowEachOutcome, TestDriftSeriesFollowTheInterval, TestDriftSeriesSurviveAPluginRestart -->
+<!-- test: internal/core/drift/monitor_configured_test.go TestDriftSeriesOutliveAPluginThatFailedForGood, TestDriftSeriesOfARestartingPluginHaveNoGap, TestDriftSeriesOfAPluginThatNeverAnswered -->
+<!-- test: internal/component/plugin/server/drift_configured_test.go TestDriftSeriesOutliveTheRespawnLimit, TestDriftSeriesGoWithAReload -->
 <h3 id="contained-panics">Contained Panics</h3>
 <table>
 <thead>
@@ -1027,10 +1160,323 @@ at zero from the moment the component has a metrics registry.</p>
 <tr>
 <td><code>config-confirm</code></td>
 <td><code>write</code></td>
-<td>One config write on the commit-confirm worker (a gNMI Set, an SSH, web or API commit, an accept, an abort, a managed push): its caller gets an error saying the write may be partly applied and naming the <code>ze show crashes</code> command; the worker serves the next write and the open window's deadline</td>
+<td>One config write on the commit-confirm worker (a gNMI Set, an SSH, web or API commit, an accept, an abort, a managed push): its caller gets an error saying the write may be partly applied and naming the <code>ze show crashes</code> command; the worker serves the next write and the open window's deadline. A <code>commit monitored</code> is rolled back at once, and its answer says so. A rollback of a <code>commit monitored</code> that itself ends this way counts here too, and is tried again</td>
+</tr>
+<tr>
+<td><code>config-confirm</code></td>
+<td><code>heartbeat</code></td>
+<td>One heartbeat of a <code>commit monitored</code>: Ze treats the connection as closed and rolls the change back; the worker serves the next write</td>
 </tr>
 </tbody>
 </table>
+<h3 id="interface-traffic-metrics">Interface Traffic Metrics</h3>
+<p>Every interface of the configuration is in the metrics, also while its network card is
+missing, and under the name that the configuration gives it. A device of the system that no
+configured interface stands for, such as <code>lo</code>, is there under its own name for as long as the
+system has it. A unit with a <code>vlan-id</code> has a device of its own, so it has its own lines with
+the label <code>unit</code>. Its traffic is in the count of the interface too, so add <code>unit=""</code> where you
+add up interfaces.</p>
+<table>
+<thead>
+<tr>
+<th>Metric</th>
+<th>Type</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>ze_interface_state{interface,unit,about="traffic",state}</code></td>
+<td>gauge</td>
+<td>1 for the state that holds and 0 for the others. <code>present</code>: Ze reads the counters. <code>missing</code>: the system has no such device. <code>disabled</code>: the configuration disables the interface or the unit. <code>unreadable</code>: Ze could not read the counters, so the numbers below are old</td>
+</tr>
+<tr>
+<td><code>ze_interface_bytes_total{interface,unit,about="traffic",direction}</code></td>
+<td>counter</td>
+<td>Bytes, <code>in</code> and <code>out</code></td>
+</tr>
+<tr>
+<td><code>ze_interface_packets_total</code></td>
+<td>counter</td>
+<td>Packets, with the same labels</td>
+</tr>
+<tr>
+<td><code>ze_interface_errors_total</code></td>
+<td>counter</td>
+<td>Errors, with the same labels</td>
+</tr>
+<tr>
+<td><code>ze_interface_drops_total</code></td>
+<td>counter</td>
+<td>Dropped packets, with the same labels. VPP has one count for both directions, and it is under <code>in</code></td>
+</tr>
+</tbody>
+</table>
+<p>The totals hold what Ze has counted since the interface is there, and not the count that
+<code>ip -s link</code> prints. They do not fall when the kernel or VPP begins again at 0.
+<code>ze show interface</code> shows the count of the system.</p>
+<p>The traffic of an interface in bytes for each second:</p>
+<pre><code>rate(ze_interface_bytes_total{interface="wan0",unit="",about="traffic",direction="in"}[5m])
+</code></pre>
+<p>An alert on a card that is gone, or that Ze cannot read:</p>
+<pre><code>- alert: InterfaceMissing
+  expr: ze_interface_state{about="traffic",state=~"missing|unreadable"} == 1
+  for: 1m
+</code></pre>
+<h3 id="interface-link-metrics">Interface Link Metrics</h3>
+<p>The same interfaces and devices have the state of their link. Exactly one state is 1:</p>
+<table>
+<thead>
+<tr>
+<th>State of <code>ze_interface_state{interface,about="link",state}</code></th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>up</code></td>
+<td>The link is up</td>
+</tr>
+<tr>
+<td><code>down</code></td>
+<td>The device is there and its link is not up: the cable is out, the other side is off, or somebody turned the device off by hand</td>
+</tr>
+<tr>
+<td><code>missing</code></td>
+<td>The system has no such device: the network card is gone</td>
+</tr>
+<tr>
+<td><code>disabled</code></td>
+<td>The configuration disables the interface</td>
+</tr>
+<tr>
+<td><code>unreadable</code></td>
+<td>Ze could not read the devices of the system, or the interface plugin died. Nobody knows what the link does</td>
+</tr>
+</tbody>
+</table>
+<p>So a pulled cable, a card that is gone, an interface that you disabled and a system that does
+not answer are four different states. While the cable is out, <code>about="traffic"</code> stays
+<code>present</code>, because Ze still reads the counters.</p>
+<p>With <code>interface backend vpp</code>, <code>up</code> says only that the interface is turned on in VPP. It stays
+<code>up</code> while the cable is out.</p>
+<!-- test: internal/component/iface/metric_link_test.go TestLinkStates -->
+<p>An alert on a link that is down:</p>
+<pre><code>- alert: InterfaceLinkDown
+  expr: ze_interface_state{interface=~"wan0|lan0",about="link",state="down"} == 1
+  for: 1m
+</code></pre>
+<p>Name the interfaces that must be up, because the devices that no configured interface stands
+for have this metric too. A card that is gone is not <code>down</code>: the alert <code>InterfaceMissing</code>
+above finds it.</p>
+<p><code>ze_interface_events_total{interface,about="link",result}</code> is a counter of what happened to
+the link events on their way. They change the metric of the default route of an interface. One
+event can count under two results, so do not add them up:</p>
+<table>
+<thead>
+<tr>
+<th><code>result</code></th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>coalesced</code></td>
+<td>A later event replaced this one before Ze acted on it. A link that flaps during a commit gives many of these, and Ze still acts on the last state</td>
+</tr>
+<tr>
+<td><code>queued-while-blocked</code></td>
+<td>The event came while a commit held it up</td>
+</tr>
+<tr>
+<td><code>worker-waited</code></td>
+<td>Ze had to wait for a commit before it could act on this event</td>
+</tr>
+<tr>
+<td><code>resolver-dropped</code></td>
+<td>A part of Ze that follows the interface, such as OSPF, was too slow and lost an older event. It still gets the last state</td>
+</tr>
+<tr>
+<td><code>route-metric-repaired</code></td>
+<td>The metric of the default route did not agree with the link, and Ze repaired it. An event was lost, or a write of the route failed</td>
+</tr>
+</tbody>
+</table>
+<p>An interface has one link, so there is no label <code>unit</code>: an event of the device of a unit with
+a <code>vlan-id</code> counts for the interface.</p>
+<p>Ze lists the devices of the system each second. A device that no configured interface stands
+for gets its lines with that listing, or before it with the first link event that names it.
+While the configuration selects any interface by its MAC address (<code>mac match</code>), such a device
+gets its lines with the next listing only, and its events before that are not counted. The
+event does not say the MAC address, so the device can be the card of that interface.</p>
+<!-- test: internal/component/iface/metric_link_test.go TestLinkEventCountsForTheInterfaceOfItsDevice -->
+<h3 id="bond-metrics">Bond Metrics</h3>
+<table>
+<thead>
+<tr>
+<th>Metric</th>
+<th>Type</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>ze_interface_state{interface,about="bond",state}</code></td>
+<td>gauge</td>
+<td>1 for the state that holds and 0 for the others. Every interface and device has it</td>
+</tr>
+<tr>
+<td><code>ze_interface_members{interface,about="bond",member}</code></td>
+<td>gauge</td>
+<td><code>configured</code>: the members that the configuration gives the bond. <code>active</code>: those that carry traffic now. Only a bond of the configuration has these two</td>
+</tr>
+</tbody>
+</table>
+<table>
+<thead>
+<tr>
+<th>State</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>not-configured</code></td>
+<td>The interface is no bond in the configuration</td>
+</tr>
+<tr>
+<td><code>disabled</code></td>
+<td>The configuration disables the bond</td>
+</tr>
+<tr>
+<td><code>present</code></td>
+<td>Ze reads the members of the bond</td>
+</tr>
+<tr>
+<td><code>missing</code></td>
+<td>The system has no such device</td>
+</tr>
+<tr>
+<td><code>unreadable</code></td>
+<td>Ze could not read the devices of the system or the members of this bond, or the interface plugin died</td>
+</tr>
+</tbody>
+</table>
+<p>With <code>802.3ad</code>, a member is active only while LACP both collects and distributes on it, so a
+cable that is in but has no LACP partner does not count. <code>active</code> is right in the state
+<code>present</code> only. In the others it can be an old value, or 0 when the bond was never read. So
+ask for that state in an alert on a bond that lost a member:</p>
+<pre><code>- alert: BondMemberLost
+  expr: |
+    ze_interface_members{about="bond",member="active"}
+      &lt; ignoring(member) ze_interface_members{about="bond",member="configured"}
+    and ignoring(state) ze_interface_state{about="bond",state="present"} == 1
+  for: 1m
+</code></pre>
+<p>A bond whose own device is gone does not fire it: <code>InterfaceMissing</code> above does.
+<code>ze show doctor</code> says which member is not active, as <code>doctor-iface-bond-degraded</code>. The mode of
+the bond is not in the metrics, because you can change it while the bond exists.</p>
+<!-- test: internal/component/iface/rate_bond_test.go TestBondMetricsGauges -->
+<!-- test: internal/component/iface/metric_link_test.go TestInterfaceObjectsHaveALinkAndABond -->
+<h3 id="network-instance-metrics">Network Instance Metrics</h3>
+<p>Each <a href="../network-instances/">network instance</a> of the configuration has these two, and so has
+<code>default</code>, which every router has:</p>
+<table>
+<thead>
+<tr>
+<th>Metric</th>
+<th>Type</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>ze_network_instance_state{network_instance,about="interfaces",state}</code></td>
+<td>gauge</td>
+<td>1 for the state that holds and 0 for the others. <code>present</code>: the VRF device of the instance is there. <code>missing</code>: the VRF device that Ze made is gone. <code>unreadable</code>: Ze could not read the devices of the system, or the interface plugin died</td>
+</tr>
+<tr>
+<td><code>ze_network_instance_interfaces{network_instance,about="interfaces"}</code></td>
+<td>gauge</td>
+<td>The interfaces that the system has in the instance</td>
+</tr>
+</tbody>
+</table>
+<p>An instance with no interface is <code>present</code> with the number 0. An instance that lost its VRF
+device is <code>missing</code> with the number 0. <code>default</code> needs no device, so it is <code>present</code> once Ze
+has read the system.</p>
+<p><code>default</code> counts every interface that is in no VRF device, also those that the configuration
+does not name, such as <code>lo</code>. A port of a bridge or a bond that is in an instance does not
+count, because the bridge or the bond counts for it.</p>
+<p>VPP has no VRF device. With <code>interface backend vpp</code> an instance is its IPv4 and its IPv6 table:
+<code>missing</code> says that one of them is gone, and the number counts the interfaces that are in both.
+An interface that is in only one of them is on its way and counts nowhere, and a port of a
+bridge counts for <code>default</code>. Ze asks VPP for the tables every five seconds, and at once after a
+commit. When VPP does not answer, every instance is <code>unreadable</code> and keeps its number.</p>
+<!-- test: internal/component/iface/instance_metric_test.go TestInstanceStateTellsGoneFromEmpty, TestDefaultInstanceCountsWhatNoInstanceHas, TestInstanceMetricFollowsTheTables -->
+<h3 id="interface-work-of-ze-itself">Interface Work of Ze Itself</h3>
+<p>Two kinds of work are about all interfaces together, so they count for Ze itself and no label
+names an interface. <code>link-resync</code> is the check that compares the routes of each interface with
+its link every second. <code>interfaces</code> is the apply of a configuration to the interfaces.</p>
+<table>
+<thead>
+<tr>
+<th>Metric</th>
+<th>Type</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>ze_daemon_state{about="link-resync",state}</code>, <code>ze_daemon_state{about="interfaces",state}</code></td>
+<td>gauge</td>
+<td><code>present</code>: the interface plugin runs. <code>unreadable</code>: it died, so the numbers below stand still</td>
+</tr>
+<tr>
+<td><code>ze_daemon_events_total{about="link-resync",result}</code></td>
+<td>counter</td>
+<td>Checks that met a commit: <code>queued-while-blocked</code> came while a commit held up the link events, and <code>worker-waited</code> had to wait for one</td>
+</tr>
+<tr>
+<td><code>ze_daemon_applies_total{about="interfaces",result="started"}</code></td>
+<td>counter</td>
+<td>Applies that began to work on the DHCP clients and the router advertisements</td>
+</tr>
+</tbody>
+</table>
+<p>When you reload a changed interface configuration and the number of applies stands still, Ze
+refused the change or did not come that far. A reload that changes nothing does not count. One
+reload can count more than once, because the undo of a refused one also starts an apply. So
+does the card of a network instance that comes back after the commit, with no reload at all.
+Nothing counts the end, so an apply that hangs looks like one that ended.</p>
+<!-- test: internal/component/iface/config_applies_test.go TestConfigAppliesCounterIsRegisteredAndCounts -->
+<h3 id="dhcp-client-address-metric">DHCP Client Address Metric</h3>
+<p>Each interface unit that asks for its address by DHCP publishes one series for each
+address family:</p>
+<table>
+<thead>
+<tr>
+<th>Metric</th>
+<th>Type</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>ze_iface_dhcp_address_held{interface,unit,family}</code></td>
+<td>gauge</td>
+<td>1 while the client holds a lease and the address is on the interface, 0 while it has none. <code>family</code> is <code>ipv4</code> or <code>ipv6</code>. For IPv6, a delegated prefix counts as long as the interface never had an address of its own</td>
+</tr>
+</tbody>
+</table>
+<p>The value is 0 from the start of the client to its first lease, so give an alert a
+short delay:</p>
+<pre><code>- alert: DHCPAddressMissing
+  expr: ze_iface_dhcp_address_held == 0
+  for: 2m
+</code></pre>
+<p>The series goes when DHCP is removed from the interface. <code>ze show doctor</code> says why there is
+no address, under <code>doctor-iface-dhcp-no-address</code>.</p>
 <h3 id="pppoe-client-ipv6-metrics">PPPoE Client IPv6 Metrics</h3>
 <p>A home CPE on a PPPoE WAN publishes whether IPv6 reached the WAN and whether
 the WAN holds a prefix for the LAN, one series per <code>pppoe-client</code> name:</p>
@@ -1489,6 +1935,43 @@ the reactor.</p>
 minute <code>ze show doctor</code> also reports it as <code>doctor-bgp-peer-awaits-filter-data</code>, with
 the reason and the command that repairs it. A peer that waits one minute for its
 local address is reported as <code>doctor-bgp-peer-awaits-address</code>.</p>
+<h4 id="received-routes-refused-for-room">Received Routes Refused For Room</h4>
+<p><code>bgp-adj-rib-in</code> keeps the routes that each peer sent. When it has no room for one, it
+does not store it, and removes the older route that it replaces. These metrics are there for
+each peer of the configuration, before its first session, and go when the peer leaves the
+configuration.</p>
+<table>
+<thead>
+<tr>
+<th>Metric</th>
+<th>Type</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>ze_bgp_peer_routes_total{bgp_peer,network_instance,about="adj-rib-in",direction="in",result="refused"}</code></td>
+<td>counter</td>
+<td>Received routes that were refused. It counts each of them, and the log line and the report come once a minute at most</td>
+</tr>
+<tr>
+<td><code>ze_bgp_peer_state{bgp_peer,network_instance,about="adj-rib-in",state}</code></td>
+<td>gauge</td>
+<td>1 for the state that holds and 0 for the other. <code>present</code>: the plugin runs. <code>unreadable</code>: it died, so the count is old</td>
+</tr>
+</tbody>
+</table>
+<p><code>bgp_peer</code> is the name that the configuration gives the peer, and not its address. The
+members of a dynamic group have no name there, so they are counted together under the name of
+the group. A peer that has the name of a dynamic group shares its count. A peer that was made
+by a command is not in the configuration, and has no count: <code>ze show doctor</code> reports its
+refused routes too.</p>
+<p>An alert on refused routes:</p>
+<pre><code>- alert: BGPRoutesRefused
+  expr: increase(ze_bgp_peer_routes_total{about="adj-rib-in",result="refused"}[5m]) &gt; 0
+</code></pre>
+<p><code>ze show doctor</code> has the reason and the fix, as <code>doctor-bgp-adj-rib-in-store-full</code>.</p>
+<!-- test: internal/component/bgp/plugins/adj_rib_in/refused_route_test.go TestRefusedRouteCounterExistsFromConfiguration -->
 <h4 id="session-lifecycle">Session Lifecycle</h4>
 <table>
 <thead>
@@ -2530,10 +3013,10 @@ runs; a stream the daemon or the connection breaks writes no file.</p>
         <footer>
             <div class="footer-inner">
                 <div class="footer-bottom">
-                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <span class="footer-copyright">© 2025-2027 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 31 December 2026 21:09 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 2 January 2027 09:00 UTC</span>
                 </div>
             </div>
         </footer>

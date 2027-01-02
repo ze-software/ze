@@ -1470,9 +1470,9 @@ message asks you to list the one to watch.</p>
 <p>With <code>flow-export conntrack</code> enabled and <code>response-level enforce</code>, the fallback
 still needs <code>traffic usage</code>. When <code>blackhole-fallback</code> is true and <code>traffic usage</code> names no victim, <code>ze doctor</code> reports
 <code>doctor-ddos-flowspec-fallback-no-victim</code>. The rules built from flow data are
-announced, and the fallback rule never is. When <code>eth0</code> is listed under <code>traffic usage interfaces</code>, these commands fix it:</p>
+announced, and the fallback rule never is. When <code>uplink</code> is listed under <code>traffic usage interfaces</code>, these commands fix it:</p>
 <pre><code class="language-ze">set traffic usage enabled true
-set traffic usage interfaces interface eth0 track-ip true
+set traffic usage interfaces interface uplink track-ip true
 </code></pre>
 <p>With no interface listed, the fix is <code>ze show interface</code>, which shows the names
 to choose from. List the interface to watch, commit, and run <code>ze doctor</code> again.</p>
@@ -1571,10 +1571,10 @@ silences it, because a disabled detector subscribes to no feed.</p>
         <footer>
             <div class="footer-inner">
                 <div class="footer-bottom">
-                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <span class="footer-copyright">© 2025-2027 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 31 December 2026 09:21 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 1 January 2027 20:55 UTC</span>
                 </div>
             </div>
         </footer>

@@ -176,6 +176,7 @@ candidate intact. See [Web interface](../web-interface/index.md#collections-and-
 | `commit now` | Save changes and notify daemon |
 | `commit now force` | Commit even though validation reports warnings (never errors) |
 | `commit confirmed <N>` | Commit with N-second auto-revert window (1-3600) |
+| `commit monitored <N>` | Commit, and roll back if the change cuts you off within N seconds ([Commit Monitored](#commit-monitored)) |
 | `commit accept` | Make a pending confirmed commit permanent |
 | `commit abort` | Roll back a pending confirmed commit immediately |
 | `commit verify` | Validate the candidate and apply nothing |
@@ -312,8 +313,8 @@ one command table, so their wording for a command is the same.
 
 `commit` always takes a subcommand: a bare `commit`, a bare `force`, or an
 unknown word is refused with the list of subcommands, so a typo never applies a
-configuration. `force` is a modifier that only follows `commit now` or
-`commit confirmed <seconds>`. While a confirmed commit is pending, `commit now`
+configuration. `force` is a modifier that only follows `commit now`,
+`commit confirmed <seconds>` or `commit monitored <seconds>`. While a confirmed commit is pending, `commit now`
 and a second `commit confirmed` are refused: answer the window first with
 `commit accept` or `commit abort`. The SSH editor, `ze config edit` and the web
 terminal share this grammar.
@@ -362,12 +363,30 @@ When a remote plain `commit now` triggers any plugin warning with severity
 `"risk"` (for example, a BGP, OSPF, IS-IS, static, interface, firewall, or policy-route
 change that affects the committing session's egress path), Ze stops before apply
 and lists each warning and fix (`commit confirmed <seconds>` or
-`commit now force`). `force` overrides plugin `"risk"` warnings only; direct
+`commit now force`). Ze looks for the route of your session in the network instance you
+connected to. When it cannot tell which protocol owns that route, each of them warns
+about a change that could affect it. When it cannot find the route at all, OSPF, IS-IS and
+BGP warn about a change to any interface or peer that could carry your session, and the
+warning says that it may. `force` overrides plugin `"risk"` warnings only; direct
 service ACL and interface-VRF lockouts remain hard-gated on `commit confirmed`.
 Local console commits proceed and still report the warnings.
+
+For BGP, the warning covers the peer that gave the route, its group, and the settings of the
+`bgp` level. Any change there counts, unless it is known to be harmless, such as a new
+description or one more route to announce. A new static route gives a warning too, when it
+covers your address and would take over from the route you use now.
+
+No warning is not a promise that you stay connected. Ze gives none when you change the route
+that leads to the next hop of your route, the content of a filter that the peer names, a
+`bgp healthcheck`, or the value of a TCP MD5 password. It gives none when you correct a static
+route that did not work before, for the first static route of a router that had none, or for a
+change in another network instance from which your route is leaked.
+When you are not sure, use `commit monitored` or `commit confirmed`.
 <!-- source: internal/component/cli/verify_live.go -- FormatVerifyWarning, FormatVerifyWarnings -->
 <!-- source: cmd/ze/hub/verify_hook.go -- newLiveVerifyHook, newReloadWithOriginFunc -->
 <!-- source: cmd/ze/hub/verify_origin.go -- VerifyCandidateConfig, resolveVerifyOrigin -->
+<!-- source: internal/component/iface/verify_risk.go -- ResolveSessionRoute -->
+<!-- source: pkg/plugin/rpc/session_route.go -- VerifyOrigin.SessionRouteFor -->
 They judge the configuration the daemon loads, without its
 deactivated entries: a deactivated peer beside an active one at the same
 remote address is no duplicate, and a list entry written beside a deactivated
@@ -1752,7 +1771,7 @@ configuration.
 <!-- source: internal/component/config/confirm/confirm.go -- defaultRevertRetry, deadlineRevert -->
 
 An interface or an address can be on the router before a commit names it, for
-example the management address that the installer gave `eth0`. When the
+example the management address that the installer gave the management card. When the
 configuration reverts, Ze leaves that interface and that address in place, so your
 connection stays. Ze removes what the unconfirmed commits added, and gives back the
 addresses and the routes of the system that they removed. This is also so when Ze
@@ -1798,7 +1817,8 @@ that write only: its caller gets an error saying the write may be partly
 applied and naming the `ze show crashes` record, and the worker serves the
 next write and keeps the open window's deadline. A `commit confirmed` whose
 apply met the defect still opens its window, so its deadline, or `commit
-abort`, reverts whatever part of it applied. The panic is counted in
+abort`, reverts whatever part of it applied. A `commit monitored` is rolled
+back before its caller gets the answer. The panic is counted in
 `ze_task_panics_total{component="config-confirm",task="write"}`
 ([Monitoring](../monitoring/index.md), "Contained Panics").
 <!-- source: internal/component/config/confirm/panic_guard.go -- Window.write, writeEndedByPanic -->
@@ -1837,8 +1857,13 @@ session". In an SSH session these lines, like every notice of the two-second
 check for changes by other sessions, take the status line and never replace a
 command's answer on screen: a conflict list, a `show` or an error with its fix
 stays until your next command or Esc, and the configuration view drawn then
-holds the configuration the window left.
+holds the configuration the window left. How a window ended is shown over the
+error of an earlier command, in `ze cli` and in `ze ssh`: that error moves to
+the line below, and a newer one appears there too. The line stays until you enter
+the next line.
 <!-- source: internal/component/cli/model.go -- handleDraftPoll -->
+<!-- source: internal/component/cli/model_commit_window.go -- showWindowOutcome, outcomeCompanion -->
+<!-- test: internal/component/cli/model_window_outcome_test.go TestWindowOutcomeOverAnEarlierError, TestWindowOutcomeOverAnEarlierErrorInLocalClient -->
 
 A web user with a page open sees the same lines in the
 notification bar, refreshed every second over the page's live-update stream:
@@ -1877,7 +1902,7 @@ the commit answers with the store's error and says to run `commit accept` or
 `commit abort`. The SSH session editor and the web editor report such a commit
 as committed, with its countdown, and show that answer after it as one warning
 on the same line: the advice first, then the store's error.
-A commit whose apply met a Ze defect keeps the deadline it was
+A `commit confirmed` whose apply met a Ze defect keeps the deadline it was
 given before the apply began, so a part-applied commit reverts no later than
 the countdown you asked for.
 <!-- source: internal/component/config/confirm/confirm.go -- Window.applyArmed, ErrDeadlineNotRecorded -->
@@ -1992,6 +2017,186 @@ These are the authored walkthrough steps. Runtime validation and recording
 must succeed before this source is published as a recording.
 ```
 
+
+## Commit Monitored
+
+`commit monitored <seconds>` is for a change that can cut you off from a remote
+router. Ze applies it at once and then checks that you can still reach the router. It
+rolls the change back as soon as you cannot, and keeps it when you could until the end
+of the period. You type no second command.
+
+```
+commit monitored 60
+```
+
+Ze tests two things. Heartbeats on the connection that you already have show that the
+router can still be reached. One new connection shows that a new login still works, for
+example after a firewall change.
+
+| Step | What happens |
+|------|-------------|
+| The change applies | The period starts when the change has applied, as for `commit confirmed` |
+| A new login | Your client opens a new SSH connection, and closes it once the login has worked. It asks you nothing |
+| Heartbeats | The router sends a heartbeat to your client each second, on the connection of your session |
+| 3 heartbeats in a row get no answer | The router rolls back: "Connectivity lost: 3 heartbeats in a row got no answer. Configuration automatically rolled back." |
+| The new login does not work in 3 seconds | The router rolls back: "A new login did not work within 3s. Configuration automatically rolled back." |
+| The connection of your session closes | The router rolls back at once |
+| The period ends, and the last heartbeat is answered | The change is permanent: "Connectivity held for 60s: the configuration is saved permanently." |
+
+The router decides alone, so a client that is cut off has to do nothing. A heartbeat
+that is answered late sets the count of losses back to zero.
+
+A change can cut you off before the answer to the command reaches you. Your screen then
+shows nothing new, and no count of losses, because your client has not heard a heartbeat
+yet. Wait: when the router has rolled back and your connection carries data again, the
+message that says why appears.
+
+### Where it works
+
+It works in `ze cli`, `ze config edit <name>` and `ze ssh`, for the configuration that
+the daemon runs. OpenSSH, the web editor and `ze config edit -f` have no heartbeat: the
+command is refused there, nothing is applied, and the message names the commit that
+works. It is also refused for a session from the router itself, because such a session
+stays up when the router cannot be reached.
+
+A risk warning, such as a route change that can affect your session, does not stop a monitored commit. A change that would certainly lock you out,
+such as one that removes your address from `allow-from`, is refused: use `commit
+confirmed <seconds>`.
+
+### How long the period must be
+
+The period must be longer than the time that Ze needs to see that you are cut off, which is
+the interval times the loss limit. Otherwise the period could end before Ze knows. With the
+defaults that time is 3 seconds, so the lowest value is 4. The highest is 3600.
+
+Ze refuses a shorter period, or one that is equal, before it applies anything. For example,
+an interval of 5 seconds and a loss limit of 3 need 15 seconds, so `commit monitored 10`
+answers:
+
+```
+this session accepts a monitored commit of 16 to 3600 seconds, not 10
+```
+
+The message also says whether the values come from the router or from your client, and names
+the shortest command that works, here `commit monitored 16`. Your changes stay in the
+editor, so you can type it at once.
+
+The interval times the loss limit must also be shorter than the
+[SSH idle timeout](../cli/index.md#ssh-idle-timeout), 600 seconds by default. Otherwise SSH could
+close your session before Ze has decided, so Ze refuses the commit and names the setting to
+change.
+<!-- source: internal/component/ssh/heartbeat_admit.go -- refusePeriod, refuseLossTime -->
+
+### On a slow or a bad line
+
+The interval and the loss limit can be set on the router, for a bad line to that router,
+and on your side, for a bad connection of yours. One side's pair applies whole: the one
+whose interval times loss limit is longer. For example, a router at 1 second and 10 losses
+waits 10 seconds, and a client at 5 seconds and 3 losses waits 15, so 5 and 3 apply. The
+answer to the command names the values in force. They stay the same until the period ends,
+also when the change itself sets others.
+
+On the router:
+
+```ze
+set system ssh heartbeat loss-limit 10
+```
+
+On your machine:
+
+```
+ze --system-ssh-heartbeat-loss-limit 20 cli
+```
+
+Raise the loss limit when a good change needs more than about 3 seconds to work:
+
+| The change | Loss limit with an interval of 1 second |
+|------------|------------------------|
+| Your path crosses a switch with the classic spanning tree protocol | 60 |
+| Your path crosses a switch with the rapid spanning tree protocol | 10 |
+| The route to you comes from OSPF or IS-IS, and the adjacency starts again | 60 |
+
+A higher loss limit also needs a longer period: with 60, the lowest value is
+`commit monitored 61`.
+
+### During the period
+
+The message line above the prompt shows the seconds left and the heartbeat:
+
+```
+Monitored commit: 42s left, heartbeat ok
+Monitored commit: 40s left, heartbeat lost 2 of 3
+```
+
+The second form wears the warning color. While a question, an error or the answer to a
+command is on that line, the state is on the line below it. `ze cli` counts the lost
+heartbeats itself, so it goes on while the router cannot be reached. `ze ssh` keeps its
+last screen then, because the router draws it. At the end, that line says how the commit
+ended, also when an error was on it: the error is then on the line below. It stays until
+you enter the next line. When the change cuts you off before the router has answered the command, `ze cli`
+shows nothing new until the connection works again. The outcome then follows the answer.
+
+When you quit the session that started the commit, the CLI asks first, because your
+connection closes with the session and Ze then rolls the change back:
+
+| Key | What happens |
+|-----|--------------|
+| `a` | Ze runs `commit accept`, keeps the change and quits. If the accept fails, the session stays and shows the error |
+| `y` | The session ends and Ze rolls the change back. You do not see the result |
+| Any other key, Escape included | You stay |
+
+Leaving configuration mode for operational mode asks nothing and stops nothing. Another
+session of yours can quit at any time.
+
+Inside your own window, `commit monitored <seconds> force` and `commit confirmed
+<seconds> force` apply your new changes and start the period again. The newest command
+decides how the window ends, and a rollback goes back to before the first commit. A new
+monitored commit needs a new login of its own. `commit accept` keeps the change at once
+and `commit abort` rolls it back at once, from any of your sessions. For everything else
+the rules of [Commit Confirmed](#commit-confirmed) hold: other users and other writers are
+refused, and a daemon that stops during the period rolls back when it starts. Other users
+read "A monitored commit by <user> is pending: <N>s left." A defect in Ze that ends a
+heartbeat counts as a closed connection, so the change is rolled back.
+
+When a rollback fails, Ze tries again as for a confirmed commit, and a heartbeat that is
+answered meanwhile never keeps the change. When the period ended well but the store does
+not let Ze make the change permanent, the change stays in use, the status line shows the
+error and the commands that end it, and Ze tries again with the same waits. A restart in that state rolls back. In both
+cases `show doctor` reports `doctor-commit-window-stuck` until the window ends.
+
+When a defect in Ze stops the change before it is complete, Ze rolls it back at once, and
+not at the end of the period. Inside an earlier window it goes back to before the first
+commit. The answer says so, and names the command that shows the crash record. When that
+rollback fails, Ze tries again as above, and a restart also rolls back. Until then you can
+only run `commit abort`: Ze refuses `commit accept` and every new commit, because a part
+of a change is never kept.
+
+### What it does not promise
+
+- **The new login is checked once**, just after the change. A login that stops working
+  later in the period is not noticed while your session stays up.
+- **A login that cannot work twice is a failed login.** With a one-time password, or when
+  the change is your own password, use `commit confirmed`. When the authentication server
+  needs more than 3 seconds, raise the loss limit.
+- **A long output can delay a heartbeat** on a slow line, because both use one connection.
+  Raise the loss limit if that rolls back a good change.
+- **The answer can come after the period.** Without an answer to the last heartbeat, or
+  while the new login is undecided, the window stays open until that is decided. Nothing is
+  kept without proof.
+- **A rollback after a defect in Ze can be incomplete** when the defect is in the part of Ze
+  that applies a change to all of its plugins. If `ze show crashes` has a record of that
+  time and the router does not behave as before, restart Ze: it then starts from the
+  configuration that it rolled back to.
+- **With the SSH idle timeout turned off and a very long loss time**, the operating system
+  can close the connection before the loss limit is reached. Ze then rolls back at once.
+<!-- source: internal/component/config/confirm/monitored.go -- Window.Monitored, tryMonitored, judge, keep, lose -->
+<!-- source: internal/component/config/confirm/watch.go -- watch -->
+<!-- source: internal/component/cli/commit_window.go -- WindowCommit.RunMonitored -->
+<!-- source: internal/component/cli/contract/commit.go -- MonitoredFor, MonitoredPending, MonitoredQuit, MonitoredKept, MonitoredLost, MonitoredLoginFailed -->
+<!-- source: internal/component/cli/model_monitored.go -- monitoredView, quitSession, answerMonitoredQuit -->
+<!-- source: internal/component/config/confirm/panic_guard.go -- heartbeatTask -->
+<!-- test: internal/component/cli/model_monitored_test.go TestMessageLineShowsHeartbeat, TestQuitQuestionDuringMonitoredCommit -->
+<!-- test: internal/component/config/confirm/monitored_test.go TestMonitoredWindowKeepsAtEnd, TestMonitoredWindowRevertsAtLossLimit, TestMonitoredWindowNeedsNewLogin, TestMonitoredCommitStoppedByADefectIsUndoneAtOnce, TestMonitoredCommitStoppedByADefectIsNeverKept -->
 
 ## Rollback
 

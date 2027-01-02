@@ -156,7 +156,7 @@ but selecting another <code>image.arch</code> does not make a foreign kernel bui
 </tr>
 </tbody>
 </table>
-<p>When building an image, <code>./bin/ze-host appliance build</code> places Ze's pinned VPP bundle at <code>/usr/lib/ze/vpp</code> in the read-only root filesystem and sets <code>ZE_FOLDER=/usr/lib/ze</code> so Ze starts VPP directly with no external package. Before writing anything, the builder verifies that the cached bundle exists for the target architecture (refusing a cold cache with <code>./le build vpp bundle arch &lt;arch&gt;</code>) and refuses any packed root filesystem that exceeds its GPT partition capacity, naming both measured byte counts.</p>
+<p>When building an image, <code>./bin/ze-host appliance build</code> places Ze's pinned VPP bundle at <code>/usr/lib/ze/vpp</code> in the read-only root filesystem and sets <code>ZE_FOLDER=/usr/lib/ze</code> so Ze starts VPP directly with no external package. The appliance runs VPP from these files, which Ze checks before each start, and not <a href="../vpp/#how-vpp-runs-from-memory">from memory</a> as on other Linux hosts. Before writing anything, the builder verifies that the cached bundle exists for the target architecture (refusing a cold cache with <code>./le build vpp bundle arch &lt;arch&gt;</code>) and refuses any packed root filesystem that exceeds its GPT partition capacity, naming both measured byte counts.</p>
 <p>The image also includes gokrazy's optional <code>cmd/heartbeat</code> telemetry client. When passed <code>-gus_server &lt;address&gt;</code>, <code>cmd/heartbeat</code> posts machine metadata to that server every minute; Ze passes no <code>-gus_server</code> flag in <code>deploy/appliance/ze/config.json</code>, so <code>cmd/heartbeat</code> exits immediately at boot (status 125) without contacting any server or feeding a watchdog. <code>TestApplianceHeartbeatHasNoServer</code> guards against adding <code>-gus_server</code> to the appliance configuration. <!-- doc-links: ignore (cmd/heartbeat is gokrazy's upstream telemetry package, not a Ze path) --></p>
 <p>Ze owns network configuration in the appliance. The gokrazy default DHCP and
 NTP packages are excluded from the image; the shipped Ze seed template enables
@@ -971,6 +971,7 @@ artifact:</p>
 # Provision the resulting image over the network when needed.
 # Supply the two iPXE boot files in ./ipxe-boot.
 # A target disk that holds other data is refused; --reformat accept erases it.
+# eth0 is the Linux name of the card on the provisioning host.
 ZE_IMAGE='/absolute/path/from-image-ready/ze-YYYYMMDD-HHMMSS.img'
 sudo ./bin/ze-host install remote \
   --interface eth0 \
@@ -1511,10 +1512,10 @@ mode with its own <code>init</code>.</p>
         <footer>
             <div class="footer-inner">
                 <div class="footer-bottom">
-                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <span class="footer-copyright">© 2025-2027 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 31 December 2026 22:15 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 1 January 2027 20:55 UTC</span>
                 </div>
             </div>
         </footer>

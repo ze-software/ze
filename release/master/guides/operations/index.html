@@ -366,6 +366,11 @@ before trusting it. Ze refuses unknown, changed, or revoked keys and never
 enrolls a key automatically. OpenSSH hashed hosts and <code>[host]:port</code> entries
 work through the same parser. Loopback keeps its existing local trust policy;
 <code>ze.ssh.insecure</code> remains an explicit verification override.</p>
+<p>When you connect by name, Ze looks the name up before it reads the trust file.
+If no DNS server is configured, or the name does not exist, that is the error you
+see first. Settle the name first, because the trust file stores a key under the
+host you typed: a key enrolled for a name does not serve a connection by IP
+address.</p>
 <pre><code class="language-bash">ZE_SSH_KNOWN_HOSTS="$HOME/.ssh/known_hosts" ZE_SSH_PASSWORD='your-password' \
     ./ze cli --remote router.example:2222 --user operator -c "show version"
 </code></pre>
@@ -377,7 +382,10 @@ without rebinding or dropping open sessions, and a plain commit that would lock
 out your own SSH source address is refused unless you use <code>commit confirmed</code>.
 Remote commits that trigger plugin <code>"risk"</code> warnings against the committing
 session's resolved egress route also stop before apply unless you run
-<code>commit confirmed &lt;seconds&gt;</code> or <code>commit now force</code>; <code>force</code> never bypasses
+<code>commit confirmed &lt;seconds&gt;</code>, <a href="../config-editor/#commit-monitored"><code>commit monitored &lt;seconds&gt;</code></a>
+or <code>commit now force</code>. A change of the static, OSPF, IS-IS or BGP route that carries your
+session is one of them, and so is a new static route that would take it over. Some changes
+that can cut you off <a href="../config-editor/#editor-commands">give no warning</a>. Neither <code>force</code> nor <code>commit monitored</code> bypasses
 direct service ACL or interface-VRF lockouts. Run <code>commit verify</code> (SSH, Web, or
 API) to inspect live plugin warnings without applying state. Over gNMI <code>Set</code>,
 optional <code>ze-commit-force</code> metadata (<code>"true"</code> or <code>"1"</code>) overrides non-lockout
@@ -469,6 +477,12 @@ for the answers, for each plugin no longer than the budget it declared. The
 wait ends at the latest 60 s after the stop began. Only
 then does teardown start, and BGP sends Cease (Administrative Shutdown) to every
 peer. With no drain-registered plugin the stop is as fast as it was.</p>
+<p>A stop that arrives while Ze still starts its plugins, for example while VPP reserves
+its memory, waits until they have started. Ze then stops as above. A second Ctrl+C
+changes nothing until then.</p>
+<p>You can log in over SSH before every plugin has started. A commit made then waits
+until they have, however long that takes, and is applied after that. When the start
+fails, the commit is refused.</p>
 <p><code>ze start</code> exits 0 after an ordinary clean stop. An intentional in-place restart
 exits 75 after teardown: the generated systemd unit marks it successful and
 forces restart, and gokrazy's normal supervision loop starts the next process.
@@ -1381,10 +1395,10 @@ and the <a href="#daemon-wont-start">startup log</a>. If the process exited, col
         <footer>
             <div class="footer-inner">
                 <div class="footer-bottom">
-                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <span class="footer-copyright">© 2025-2027 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 31 December 2026 09:21 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 2 January 2027 09:00 UTC</span>
                 </div>
             </div>
         </footer>

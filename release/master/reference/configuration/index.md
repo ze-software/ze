@@ -3767,7 +3767,7 @@ Ze copies the ordinary environment settings in this block into environment varia
   - **pid** `string`: PID file path
     Ze writes its own process ID to this path at startup and removes the file at a clean shutdown. The create refuses an existing file, so a second daemon that names the same path stops at startup with an error. When daemon/user is set, Ze writes and removes the PID file as that user, so the parent directory must be writable by that user (for example /run/ze/ze.pid). The ze.pid.file environment variable overrides this leaf. Ze writes no PID file while the leaf is absent.
   - **user** `string`: System user for privilege drop
-    When Ze starts as root, it switches to this user before crashlog init, store open, plugin forks, engine start, and PID creation. On Linux, Ze keeps its held daemon capabilities across all threads and forked plugins. Both user names and numeric UIDs work, using the primary group unless ze.group is set. The config and PID directories must be writable by this user. On vendor kernels, run ze kernel module load beforehand. Bare ze start requires ZE_USER in the environment, and omitting this leaf keeps root.
+    When Ze starts as root, it switches to this user before crashlog init, store open, plugin forks, engine start, and PID creation. On Linux, Ze keeps its held daemon capabilities across all threads and forked plugins. Both user names and numeric UIDs work, using the primary group unless ze.group is set. The config and PID directories must be writable by this user. On vendor kernels, run ze kernel module load beforehand. Omitting this leaf keeps root. Ze reads this leaf in time only when it starts from a file or from stdin. Bare ze start opens its store first, so set ZE_USER in the environment instead. A Ze that runs as root on its store refuses a commit of this leaf, and a start that finds it stored ignores it, stays root and reports it in ze doctor.
 - **exabgp** `container`: ExaBGP compatibility settings for the migration bridge
   The bridge runs an unchanged ExaBGP API program against Ze, and the container holds the settings of the channel to that program.
   - **api** `container`: ExaBGP bridge API settings
@@ -4328,7 +4328,7 @@ Ze-managed nftables firewall tables. Table names are bare in config, and the com
   - **flowtable <name>** `list`: Hardware offload flowtable, which is nftables-specific.
     Hardware offload flowtable. The flowtable is nftables-specific. The VPP dataplane is itself the fast path, and it does not expose a flowtable surface.
     - **device** `string[]`: Devices for offload
-      Each entry is a kernel interface name. The flowtable takes flows from those interfaces alone, and a flowtable that names none takes nothing.
+      Each entry is an interface of your configuration. The flowtable takes flows from those interfaces alone, and a flowtable that names none takes nothing.
     - **hook** `chain-hook`: Hook point, which MUST be ingress.
       The leaf takes the chain-hook type, so the parser accepts every hook name. Apply refuses each one except ingress and names the value it read.
       - `egress`: Egress hook (netdev)
@@ -12045,10 +12045,10 @@ Each filter type is a list that its plugin adds through an augment and marks ze:
     - `tear-down`: Close the session with a BGP NOTIFICATION when a received UPDATE carries the family.
   - **family** `address-family`: Address family to match, for example ipv4/flowspec.
     Ze treats an UPDATE with no MP_REACH attribute and no MP_UNREACH attribute as ipv4/unicast.
-- **interface-group <name>** `list`: Name a group of exact Linux interface names.
+- **interface-group <name>** `list`: Name a group of interfaces of the configuration.
   Use @name on an interface match leaf to include the group's interfaces. You can reserve an empty group and add members later before referencing it.
-  - **interface** `interface-member[]`: List exact Linux interface names (1 to 15 bytes, no wildcard).
-    Give one exact Linux interface name (1 to 15 bytes) per entry. Wildcards with '*' are refused here. Groups cannot include other groups.
+  - **interface** `interface-member[]`: List exact names of your interfaces (1 to 15 bytes, no wildcard).
+    Give one interface name of your configuration (1 to 15 bytes) per entry. Wildcards with '*' are refused here. Groups cannot include other groups.
 - **loop-detection <name>** `list`: Named loop detection filter instance.
   The instance configures AS loop detection and cluster-list loop detection, for each peer that references it.
   - **allow-own-as** `uint8`: Own-AS occurrences permitted in AS_PATH before ze rejects the route.
@@ -13379,6 +13379,10 @@ The container holds the host and domain names, authentication and authorization,
       The capture kernel runs after the fault and needs its own memory, separate from the region holding the backtrace. The range is 64 to 1024 megabytes. It is a floor on the space estimate: the image itself is sized to RAM.
   - **reserve** `uint16`: Memory the kernel reserves to write its panic record into.
     The region is taken from RAM on every boot, so it is sized for a backtrace rather than for a memory image. The range is 4 to 256 megabytes and the default of 16 holds a full backtrace. The appliance build renders the size onto the kernel command line, so a change takes effect at the next image build.
+- **diagnostics** `container`: Background checks that Ze runs on its own state.
+  The container holds the settings of the checks that Ze runs in the background. They do not change what a show command checks when an operator asks.
+  - **drift-interval** `uint32`: Seconds between background dataplane drift checks, 0 for none (default: 300).
+    Ze compares what it programmed with what the dataplane holds, and waits this long between two such checks. A difference raises the warning doctor-dataplane-drift. 0 turns the background checks off, and show system drift still checks on demand. Overridden by ze.system.diagnostics.drift-interval and by the command-line option of the same path.
 - **dns** `container`: DNS resolver tuning and resolv.conf settings.
   The container holds the resolv.conf path, the query timeout, the cache bounds and the DNSSEC validation mode.
   - **cache-size** `uint32`: Maximum cached entries (0 disables caching).
@@ -13591,6 +13595,14 @@ The container holds the host and domain names, authentication and authorization,
       Ze reads the file with one GET, and the URL carries the scheme, the host and the path of that one file. Requires source-address when set.
     - **verify-md5** `boolean`: Verify companion .md5 checksum for this registry file (default true).
       Verify the companion .md5 checksum (<url>.md5 or <file>.md5) for transfer consistency before accepting a registry delegated-extended statistics file. Defaults to true; set false only for a trusted mirror or local import that omits companion .md5 files.
+- **ssh** `container`: SSH settings of the router.
+  The container holds the SSH settings that belong to the router. The other SSH settings are under environment ssh.
+  - **heartbeat** `container`: Heartbeats of commit monitored.
+    commit monitored sends heartbeats to the client of the operator, and rolls the change back when they are lost. The operator can set the same two values on their own side. Ze uses the two values of one side and never mixes them: those whose interval times loss-limit is longer, so neither side can shorten the time that the other asked for.
+    - **interval** `uint8`: Seconds between two heartbeats. The default is 1.
+      Ze sends one heartbeat in each interval. Raise it on a router behind a slow or unreliable line.
+    - **loss-limit** `uint8`: Losses in a row that roll a change back. The default is 3.
+      Ze rolls the change back after this many lost heartbeats in a row, or when a new login does not work within as many intervals. The interval times this limit must be shorter than the SSH idle timeout.
 - **tuning** `container`: Runtime hardware tuning applied at startup and on config commit.
   The container holds the CPU governor, the IRQ affinity list and the ethtool settings. The tuning runs on Linux, and it needs root or CAP_SYS_ADMIN.
   - **cpu** `container`: CPU frequency scaling tuning.

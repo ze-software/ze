@@ -389,9 +389,9 @@ selector (<code>request 192.0.2.9 peer ipv4/unicast refresh</code>). A line that
 selector twice is refused before authorization too.</p>
 <p>Some commands show a value between their words that is not a selector, and an entry
 is written with the value in that place. <code>create interface name &lt;name&gt; address &lt;prefix&gt;</code>
-is covered by <code>match "create interface name eth0"</code> for one interface. The <code>dummy name</code>,
+is covered by <code>match "create interface name uplink"</code> for one interface. The <code>dummy name</code>,
 <code>bridge name</code> and <code>veth name</code> forms are other commands, with entries of their own,
-such as <code>match "create interface dummy name eth0"</code>.</p>
+such as <code>match "create interface dummy name anycast"</code>.</p>
 <p>Such a value can also be typed after the command, and Ze writes a mandatory one in its
 place before it compares an entry: <code>update fleet divergence name adopt edge-01 version &lt;v&gt;</code> is matched as <code>update fleet divergence name edge-01 adopt version &lt;v&gt;</code>.
 An entry that names the value therefore covers both lines, and an entry that leaves it
@@ -1029,6 +1029,19 @@ typed (both quoted and unquoted, both on execution and on Tab completion),
 so a hub-side <code>match</code> entry compares typed words literally (for example <code>show bgp</code>
 does not match <code>show network instance red bgp</code>, and TACACS+ receives the typed
 case), whereas the device's <code>relay-profile</code> evaluates the resolved command.</li>
+<li><strong>Fleet diagnostic tools &amp; relay task answers/retries:</strong> Starting
+<code>request fleet tool id &lt;tool&gt; run &lt;devices&gt;</code> checks the caller's device scope,
+requires <code>read</code> relay class (<code>request fleet command device &lt;dev&gt; run</code>) per
+target (marking targets without <code>read</code> as Failed if at least one runnable target
+remains, or refusing the whole start if none do), and evaluates
+<code>Dispatcher.IsAuthorized</code> for <code>request fleet command device &lt;dev&gt; run "&lt;cmd&gt;"</code>
+on every runnable target (including remote TACACS+ policy) without writing extra
+accounting records. Both <code>diagnostic-run</code> and <code>relayed-command</code> tasks declare
+<code>TaskAnswerVisibilityRelayRead</code>: reading a target's stored answer in
+<code>show fleet task</code> or the web UI requires <code>read</code> relay class on that device, and
+reading a <code>relayed-command</code> task's typed command line requires <code>read</code> relay class
+on at least one visible target. <code>request fleet task id &lt;id&gt; retry</code> re-checks
+those per-device rights and preconditions at retry time.</li>
 </ul>
 <pre><code class="language-ze">system {
     authorization {
@@ -1296,10 +1309,10 @@ fix: set system authorization profile test run entry 10 match "&lt;a regular exp
         <footer>
             <div class="footer-inner">
                 <div class="footer-bottom">
-                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <span class="footer-copyright">© 2025-2027 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 31 December 2026 21:09 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 1 January 2027 20:55 UTC</span>
                 </div>
             </div>
         </footer>

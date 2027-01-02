@@ -128,17 +128,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <h3>Positive</h3>
 <p>what Ze has</p>
 <div class="rfc-card-grid reveal">
-<article class="rfc-card rfc-ok"><span>Tested both ways</span><strong>5</strong><b>of 8 mandatory requirements</b><p>a positive test checks that Ze does what the requirement demands and a negative one checks that it refuses what the requirement forbids</p></article>
-<article class="rfc-card rfc-ok"><span>One polarity plus reason</span><strong>3</strong><b>of 8 mandatory requirements</b><p>the requirement admits no counter-case, so one polarity plus a recorded reason supplies the complete test coverage required</p></article>
+<article class="rfc-card rfc-ok"><span>Tested both ways</span><strong>6</strong><b>of 8 mandatory requirements</b><p>a positive test checks that Ze does what the requirement demands and a negative one checks that it refuses what the requirement forbids</p></article>
+<article class="rfc-card rfc-ok"><span>One polarity plus reason</span><strong>2</strong><b>of 8 mandatory requirements</b><p>the requirement admits no counter-case, so one polarity plus a recorded reason supplies the complete test coverage required</p></article>
 <article class="rfc-card rfc-ok"><span>One polarity, unexcused</span><strong>0</strong><b>of 8 mandatory requirements</b><p>one direction is tested, the other is neither tested nor excused, and nothing states which</p></article>
 <article class="rfc-card rfc-ok"><span>Partial test coverage</span><strong>0</strong><b>of 8 mandatory requirements</b><p>scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit</p></article>
 <article class="rfc-card rfc-ok"><span>Declared gap or no test</span><strong>0</strong><b>of 8 mandatory requirements</b><p>the requirements the summary declares a gap for, which say what Ze does not do yet, plus the ones no test carries and no annotation excuses. The at-a-glance table lists them apart: declared gaps (at every level), and mandatory requirements with no test and no annotation</p></article>
-<article class="rfc-card rfc-ok"><span>Tests shown to detect a fault</span><strong>18</strong><b>18 of 30 tests linked to requirements, 12 with no fault record, 0 with a recorded reason for having no fault test and 0 with outdated fault tests</b><p>each test was observed to fail when the code it checks was deliberately broken. The test and its stated claim are checked against the saved record for changes (changing the implementation code alone does not invalidate the record); the deliberate fault is not run again. A requirement Ze&#39;s own code performs counts as Ze verified once at least one linked test covering it has a current fault-detection record (while the compliance gate still requires both positive and negative tests unless annotated), unless the Linux kernel or a library Ze uses performs the behavior</p></article>
-</div>
-<h3>Negative</h3>
-<p>what Ze owes</p>
-<div class="rfc-card-grid reveal">
-<article class="rfc-card rfc-bad"><span>Audit verdicts</span><strong>5</strong><b>of 8 mandatory requirements reviewed</b><p>1 weak, wrong or unimplemented, 0 no longer current. Each is named below under its own requirement id</p></article>
+<article class="rfc-card rfc-ok"><span>Tests shown to detect a fault</span><strong>19</strong><b>19 of 31 tests linked to requirements, 12 with no fault record, 0 with a recorded reason for having no fault test and 0 with outdated fault tests</b><p>each test was observed to fail when the code it checks was deliberately broken. The test and its stated claim are checked against the saved record for changes (changing the implementation code alone does not invalidate the record); the deliberate fault is not run again. A requirement Ze&#39;s own code performs counts as Ze verified once at least one linked test covering it has a current fault-detection record (while the compliance gate still requires both positive and negative tests unless annotated), unless the Linux kernel or a library Ze uses performs the behavior</p></article>
 </div>
 <h3>Neutral</h3>
 <p>measures that are neither good news nor bad</p>
@@ -206,7 +201,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>green at every value: these tests have been shown to detect a deliberate fault. This card counts individual tests separately, so its total cannot be added to the requirement counts above</td>
 </tr>
 <tr><td>Audit verdicts</td>
-<td><span class="rfc-swatch rfc-bad"></span> bad</td>
+<td><span class="rfc-swatch rfc-warn"></span> warn</td>
 <td>RED on the first weak, wrong or unimplemented verdict, amber while a verdict is no longer current or a mandatory requirement is unreviewed, green when every one is judged sound and current</td>
 </tr>
 <tr><td>Mandatory requirements (MUST level)</td>
@@ -251,16 +246,16 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>0</td>
 </tr>
 <tr><td>Test tags</td>
-<td>30</td>
+<td>31</td>
 </tr>
 <tr><td>Tests linked to requirements</td>
-<td>30</td>
+<td>31</td>
 </tr>
 <tr><td>Recorded audit verdicts</td>
 <td>5</td>
 </tr>
 <tr><td>Fault test records</td>
-<td>18</td>
+<td>19</td>
 </tr>
 <tr><td>Summary</td>
 <td><code>standards/rfc/short/rfc5549.md</code></td>
@@ -276,7 +271,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 </section>
 <section><h2>Automatic checks</h2>
-<p>Included in automatic checks: Advertising IPv4 NLRI with an IPv6 Next Hop (obsoleted by RFC 8950, which ze implements): eight MUST-level rows for seven obligations, because 4-4 repeats 4-1. RFC 8950 restates every one of them. Ze does not use this document&#39;s VPN-IPv4 next-hop form (16 or 32 octets), which RFC 8950 changed to 24 or 48. 4-1 and 4-4 (an IPv6 next hop for IPv4 or VPN-IPv4 NLRI is sent only to a peer that negotiated the pair) and 3-1 (the next-hop length selects the protocol) are tested both ways. 4-2 (use the RFC 5492 capability mechanism), 4-3 (capability code 5) and 5-1 (keep the encoding of a next hop passed along unchanged) are {single-polarity: positive}. 4-6 (the Capability Length) and 4-7 (the Capability Value format) bind through the Section 4 lead-in &#34;MUST be set as follows:&#34;. The tests are in internal/core/bgp/capability, internal/core/bgp/attribute and internal/component/bgp/reactor.</p>
+<p>Included in automatic checks: Advertising IPv4 NLRI with an IPv6 Next Hop (obsoleted by RFC 8950, which ze implements): eight MUST-level rows for seven obligations, because 4-4 repeats 4-1. RFC 8950 restates every one of them. Ze does not use this document&#39;s VPN-IPv4 next-hop form (16 or 32 octets), which RFC 8950 changed to 24 or 48. 4-1 and 4-4 (an IPv6 next hop for IPv4 or VPN-IPv4 NLRI is sent only to a peer that negotiated the pair), 4-2 (the capabilities of both speakers decide whether the peer supports a pair) and 3-1 (the next-hop length selects the protocol) are tested both ways. 4-3 (capability code 5) and 5-1 (keep the encoding of a next hop passed along unchanged) are {single-polarity: positive}. 4-6 (the Capability Length) and 4-7 (the Capability Value format) bind through the Section 4 lead-in &#34;MUST be set as follows:&#34;. The tests are in internal/core/bgp/capability, internal/core/bgp/attribute and internal/component/bgp/reactor.</p>
 </section>
 <section><h2>Published support status</h2>
 <p><strong>Area:</strong> Extended next hop for IPv4 SAFI 1, 2 and 4 (VPN-IPv4 uses the RFC 8950 encoding)</p>
@@ -291,11 +286,11 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Bucket</th><th>Count</th><th>What it counts</th></tr></thead>
 <tbody>
 <tr><td>Positive and negative tests</td>
-<td><strong>5</strong></td>
+<td><strong>6</strong></td>
 <td>one part of the mandatory requirements</td>
 </tr>
 <tr><td>Annotated (including scoped evidence)</td>
-<td><strong>3</strong></td>
+<td><strong>2</strong></td>
 <td>one part of the mandatory requirements</td>
 </tr>
 <tr><td>Only a positive or negative test</td>
@@ -322,8 +317,8 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </tbody>
 </table>
 </div>
-<p class="rfc-id-list"><strong>Positive and negative tests (5):</strong> <a href="#rfc5549-4-1"><code>RFC5549-4-1</code></a>, <a href="#rfc5549-4-6"><code>RFC5549-4-6</code></a>, <a href="#rfc5549-4-7"><code>RFC5549-4-7</code></a>, <a href="#rfc5549-3-1"><code>RFC5549-3-1</code></a>, <a href="#rfc5549-4-4"><code>RFC5549-4-4</code></a></p>
-<p class="rfc-id-list"><strong>Annotated (including scoped evidence) (3):</strong> <a href="#rfc5549-4-2"><code>RFC5549-4-2</code></a>, <a href="#rfc5549-4-3"><code>RFC5549-4-3</code></a>, <a href="#rfc5549-5-1"><code>RFC5549-5-1</code></a></p>
+<p class="rfc-id-list"><strong>Positive and negative tests (6):</strong> <a href="#rfc5549-4-1"><code>RFC5549-4-1</code></a>, <a href="#rfc5549-4-2"><code>RFC5549-4-2</code></a>, <a href="#rfc5549-4-6"><code>RFC5549-4-6</code></a>, <a href="#rfc5549-4-7"><code>RFC5549-4-7</code></a>, <a href="#rfc5549-3-1"><code>RFC5549-3-1</code></a>, <a href="#rfc5549-4-4"><code>RFC5549-4-4</code></a></p>
+<p class="rfc-id-list"><strong>Annotated (including scoped evidence) (2):</strong> <a href="#rfc5549-4-3"><code>RFC5549-4-3</code></a>, <a href="#rfc5549-5-1"><code>RFC5549-5-1</code></a></p>
 </section>
 <section><h2>Figures</h2>
 <p><strong>MUST bar</strong></p>
@@ -452,8 +447,8 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/bgp/capability/capability_test.go#L558" title="internal/core/bgp/capability/capability_test.go" target="_blank" rel="noopener"><code>TestExtendedNextHopCapability</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/bgp/capability/capability_test.go#L592" title="internal/core/bgp/capability/capability_test.go" target="_blank" rel="noopener"><code>TestExtendedNextHopRoundTrip</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/bgp/capability/rfc8950_extnh_negotiation_test.go#L62" title="internal/core/bgp/capability/rfc8950_extnh_negotiation_test.go" target="_blank" rel="noopener"><code>TestRFC8950PeerSupportDecidedPerPair</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
-</div><p class="rfc-mark"><strong>{single-polarity}:</strong> ze advertises and parses the Extended Next Hop Encoding capability exclusively through the RFC 5492 capability TLV framework (ExtendedNextHop.WriteTo and parseExtendedNextHop, internal/core/bgp/capability/capability.go). There is no non-RFC-5492 signalling path in ze, so no wrong-procedure case exists to assert as a negative; the peer-support-not-ascertained negative is covered by RFC5549-4-1</p></td>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/core/bgp/capability/rfc8950_extnh_negotiation_test.go#L76" title="internal/core/bgp/capability/rfc8950_extnh_negotiation_test.go" target="_blank" rel="noopener"><code>TestRFC8950PeerWithoutThePairGetsNoIPv6NextHop</code></a></span></div>
+</div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc5549-4-3">RFC5549-4-3</code></td><td colspan="3"><span class="rfc-subject">o The Capability Code field MUST be set to 5 (which indicates the Extended Next Hop Encoding capability). (§4)</span></td></tr>
 <tr><td></td>
@@ -500,7 +495,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST NOT</td>
 <td>5 - Operations</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC5549-5-1">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/forward_rr_test.go#L261" title="internal/component/bgp/reactor/forward_rr_test.go" target="_blank" rel="noopener"><code>TestReactorForwardRRPreservesExtendedNextHop</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/forward_rr_test.go#L269" title="internal/component/bgp/reactor/forward_rr_test.go" target="_blank" rel="noopener"><code>TestReactorForwardRRPreservesExtendedNextHop</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
 </div><p class="rfc-mark"><strong>{single-polarity}:</strong> ze never changes an unchanged next hop from one address form to another, so no input gives a negative case. fwdReencodeMPAttributes (internal/component/bgp/reactor/forward_body.go) rewrites MP_REACH_NLRI only when the NLRI framing differs, and then writes the same addresses in the same form, with a zero RD before each for SAFI 128. The link-local address is decided apart: applyEgressNextHopScope (forward_next_hop.go) adds or removes it by the common-subnet condition of RFC 2545 Section 3, so the length of the field can change. That is ze&#39;s reading of this sentence, which RFC 5549 does not settle: it binds the form of the address, not whether a link-local address follows. TestReactorForwardRRPreservesExtendedNextHop proves a 16-octet next hop reflected byte-identical</p></td>
 </tr>
@@ -606,11 +601,16 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc5549-4-2"><code>RFC5549-4-2</code></a></h3>
 <p>A BGP speaker that wishes to advertise to a BGP peer an IPv6 Next Hop for IPv4 NLRI or for VPN-IPv4 NLRI as per this specification MUST use the Capability Advertisement procedures defined in [RFC5492] with the Extended Next Hop Encoding Capability to establish whether its peer supports this for the NLRI AFI/SAFI pair(s) of interest. (§4)</p>
-<p><strong>Audit verdict:</strong> weak (the tests pass over code that does not enforce the requirement), fresh. Independent re-audit against RFC 5549 Section 4 (obsoleted and restated by RFC8950-4-2) after doc-comment period cleanup in TestExtendedNextHopRoundTrip: remains weak. None of the three tagged positive tests (TestExtendedNextHopCapability, TestExtendedNextHopRoundTrip, TestRFC8950PeerSupportDecidedPerPair) varies the peer&#39;s advertised capability: the first two exercise standalone TLV Parse/WriteTo without calling Negotiate or RFC 5492 Optional Parameter Type 2 framing (and TestExtendedNextHopRoundTrip omits checking two of the six tuple fields), while TestRFC8950PeerSupportDecidedPerPair supplies identical &lt;1,1,2&gt; and &lt;1,128,2&gt; lists for both local and remote. If internal/core/bgp/capability/negotiated.go::negotiateExtendedNextHop ignored remote and copied local tuples unconditionally, all three tagged tests would still pass (the lone mutant record only mutates SAFI to SAFIUnicast). The row&#39;s {single-polarity: positive} annotation improperly waives the peer-absence/mismatch negative that RFC8950-4-2 tests via TestRFC8950PeerWithoutThePairGetsNoIPv6NextHop and TestNegotiateExtendedNextHopMismatch.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Independent rejudgment 2027-01-02 by reading the tree, no test and no break run by the auditor. RFC 5549 Section 4: a speaker that wishes to advertise an IPv6 next hop for IPv4 or VPN-IPv4 NLRI &#39;MUST use the Capability Advertisement procedures defined in [RFC5492] with the Extended Next Hop Encoding Capability to establish whether its peer supports this for the NLRI AFI/SAFI pair(s) of interest.&#39; The gap of the last verdict was that no tagged test varied what the peer advertises. TestRFC8950PeerWithoutThePairGetsNoIPv6NextHop now carries the tag: a peer that lists one pair, another next-hop AFI or no capability leaves the uncovered pair without an IPv6 next hop, and its record makes negotiateExtendedNextHop read the local list in place of the remote one. The positive gives both pairs when both sides list them. The wrong {single-polarity} annotation is gone. The capability TLV is written and read by two more tagged tests, whose tags have no record. KNOWN REST: the Optional Parameter around the TLV in the OPEN has no test with this tag. What Ze then sends belongs to RFC5549-4-1 and 4-4.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/core/bgp/capability/rfc8950_extnh_negotiation_test.go#L76" title="internal/core/bgp/capability/rfc8950_extnh_negotiation_test.go" target="_blank" rel="noopener"><code>TestRFC8950PeerWithoutThePairGetsNoIPv6NextHop</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/core/bgp/capability/capability_test.go#L558" title="internal/core/bgp/capability/capability_test.go" target="_blank" rel="noopener"><code>TestExtendedNextHopCapability</code></a></td>
 <td>unit/verify</td>
@@ -726,13 +726,13 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc5549-5-1"><code>RFC5549-5-1</code></a></h3>
 <p>When a next hop address needs to be passed along unchanged (e.g., as a Route Reflector (RR) would do), its encoding MUST NOT be changed. (§5)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Independent re-judgment for RFC 5549 Section 5 (superseded by RFC8950-5-1). Comment-only cleanup in TestReactorForwardRRPreservesExtendedNextHop left every assertion intact: reflecting an IPv4 unicast route carrying a 16-octet IPv6 next hop in MP_REACH_NLRI from an iBGP RR client to a non-client through reactorForwardRS confirms reflection via ORIGINATOR_ID and CLUSTER_LIST injection and asserts byte-identical MP_REACH_NLRI (attrs[14]) and next-hop octets (4:20), backed by a verified mutant record on internal/component/bgp/reactor/forward_next_hop.go applyEgressNextHopScope. The {single-polarity: positive} annotation matches the producers (applyNextHopWireForBase returns on nhModeNone, fwdReencodeMPAttributes keeps next-hop address form when NLRI framing differs, applyEgressNextHopScope handles RFC 2545 Section 3 link-local scope separately, and egressNextHopLacksExtendedNextHop withholds from incapable peers instead of altering encoding); note that rrForward shares one EncodingContext so fwdReencodeMPAttributes is not exercised by this unit.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), shifted: internal/component/bgp/reactor/forward_rr_test.go::TestReactorForwardRRPreservesExtendedNextHop moved. Independent re-judgment for RFC 5549 Section 5 (superseded by RFC8950-5-1). Comment-only cleanup in TestReactorForwardRRPreservesExtendedNextHop left every assertion intact: reflecting an IPv4 unicast route carrying a 16-octet IPv6 next hop in MP_REACH_NLRI from an iBGP RR client to a non-client through reactorForwardRS confirms reflection via ORIGINATOR_ID and CLUSTER_LIST injection and asserts byte-identical MP_REACH_NLRI (attrs[14]) and next-hop octets (4:20), backed by a verified mutant record on internal/component/bgp/reactor/forward_next_hop.go applyEgressNextHopScope. The {single-polarity: positive} annotation matches the producers (applyNextHopWireForBase returns on nhModeNone, fwdReencodeMPAttributes keeps next-hop address form when NLRI framing differs, applyEgressNextHopScope handles RFC 2545 Section 3 link-local scope separately, and egressNextHopLacksExtendedNextHop withholds from incapable peers instead of altering encoding); note that rrForward shares one EncodingContext so fwdReencodeMPAttributes is not exercised by this unit.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/forward_rr_test.go#L261" title="internal/component/bgp/reactor/forward_rr_test.go" target="_blank" rel="noopener"><code>TestReactorForwardRRPreservesExtendedNextHop</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/forward_rr_test.go#L269" title="internal/component/bgp/reactor/forward_rr_test.go" target="_blank" rel="noopener"><code>TestReactorForwardRRPreservesExtendedNextHop</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -1022,10 +1022,10 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
         <footer>
             <div class="footer-inner">
                 <div class="footer-bottom">
-                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <span class="footer-copyright">© 2025-2027 Thomas Mangin.</span>
                     <a href="../../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 18 December 2026 03:56 UTC · Updated 31 December 2026 21:09 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:56 UTC · Updated 2 January 2027 09:00 UTC</span>
                 </div>
             </div>
         </footer>

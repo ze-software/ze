@@ -15,7 +15,7 @@ Vendor map last reviewed 21 December 2026.
 - Subcommands: none: this command takes no subcommand
 - Answer shape: doc
 - Address fields: none
-- Column order: interval\-seconds\, configured\-retention\-days\, effective\-retention\-seconds\, used\-bytes\, hub\-budget\-bytes\, device\-budget\-bytes\, capacity\-pressure\, oldest\-sample\, device\-count\, last\-checkpoint\-at\, last\-checkpoint\-age\-seconds\, checkpoint\-failed\, last\-checkpoint\-error\, corrupt\-shards\, rejected\-reports\, rate\-limited\-reports\, devices\; device\, used\-bytes\, latest\-bytes\, shard\-bytes\, oldest\-sample\, newest\-sample\, capacity\-pressure\, effective\-retention\-seconds
+- Column order: whole\-hub\, interval\-seconds\, configured\-retention\-days\, effective\-retention\-seconds\, used\-bytes\, hub\-budget\-bytes\, device\-budget\-bytes\, capacity\-pressure\, oldest\-sample\, device\-count\, last\-checkpoint\-at\, last\-checkpoint\-age\-seconds\, checkpoint\-failed\, last\-checkpoint\-error\, corrupt\-shards\, rejected\-reports\, rate\-limited\-reports\, devices\; device\, used\-bytes\, latest\-bytes\, shard\-bytes\, oldest\-sample\, newest\-sample\, capacity\-pressure\, effective\-retention\-seconds
 - Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, transpose\, vertical\, wide\, no\-more\, save\, status\, summary\, get\, depth\, recursive
 - Pipes, on its rows: none
 - Pipes, while streaming: log
@@ -23,7 +23,7 @@ Vendor map last reviewed 21 December 2026.
 - Command pipes: none
 - Pipe aliases: none
 
-Show hub\-wide metric history storage usage\, configured and effective retention\, budget caps\, capacity pressure\, checkpoint health\, and caller\-scoped per\-device byte usage\.
+Show metric history storage usage\, configured and effective retention\, budget caps\, capacity pressure\, checkpoint health\, and per\-device byte usage\. The whole\-hub field says whether the totals are of the whole hub or only of the devices the caller may read\; the hub budget\, capacity pressure and checkpoint health are given only for the whole hub\.
 
 ## Arguments
 

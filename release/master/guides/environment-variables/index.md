@@ -144,6 +144,11 @@ environment {
 }
 ```
 
+`daemon user` works when root starts Ze from a configuration file. A Ze that runs as root on
+its own store, such as an appliance, refuses it: set `ZE_USER` instead, on a store that this
+user owns.
+<!-- source: cmd/ze/hub/daemon_user.go -- verifyDaemonUser -->
+
 ## VPP Reply Timeouts
 
 Each of these variables limits how long Ze waits for one answer from VPP. A VPP

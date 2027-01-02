@@ -45,7 +45,8 @@ Auth/Pool/Shaper plugins (shared with L2TP)
 
 ```ze
 interface {
-    ethernet eth0 {
+    ethernet access {
+        mac { match 00:00:5e:00:53:01; }
         unit 100 {
             vlan-id 100
         }
@@ -66,9 +67,9 @@ pppoe {
         max-configure 10        # transmissions without a valid reply
         max-failure 5           # Naks before rejecting unacceptable options
     }
-    interface eth0 {
+    interface access {
     }
-    interface eth0.100 {
+    interface access.100 {
         service-name "vlan100"
         max-sessions 1000
         max-sessions-per-mac 2
@@ -80,8 +81,8 @@ See [configuration guide](../configuration-model/index.md#pppoe-access) for all 
 
 Each access `interface` must name an interface the config declares: an entry
 of any interface kind (an `ethernet` entry for a physical port), the peer end
-of a veth, or a VLAN unit written `<interface>.<vlan-id>`. Above, `eth0` is an
-`ethernet` entry and `eth0.100` is its VLAN 100 unit. `ze config validate`,
+of a veth, or a VLAN unit written `<interface>.<vlan-id>`. Above, `access` is an
+`ethernet` entry and `access.100` is its VLAN 100 unit. `ze config validate`,
 boot, reload and commit refuse any other name, and name the command that
 declares it: `set interface ethernet <name>`, or for a VLAN unit
 `set interface ethernet <parent> unit <vlan-id> vlan-id <vlan-id>`. An
@@ -454,15 +455,16 @@ ignores IPv6CP leaves the IPv4 session up. The same container takes
 `accept-ra`, `autoconf` and `forwarding`, written to the session device each
 time a session creates it, and a `dhcpv6` block that runs the DHCPv6 client on
 the session device. Ze refuses the other `ipv6` leaves while `enabled` is not
-true. For a router on the uplink `eth2`, declared as an `ethernet` entry, that
+true. For a router on the uplink `fiber`, declared as an `ethernet` entry, that
 learns its default route from the access concentrator's Router Advertisements
 and asks for a delegated /56, the `interface` block holds:
 
 ```ze-security-interface
-ethernet eth2 {
+ethernet fiber {
+    mac { match 00:00:5e:00:53:02; }
 }
 pppoe-client pppoe0 {
-    source-interface eth2
+    source-interface fiber
     authentication { username user@isp.example; password secret; }
     ipv6 {
         enabled true
@@ -482,7 +484,8 @@ A LAN unit takes a /64 from it with `ipv6 delegated-prefix`, named after the
 `pppoe-client`:
 
 ```ze-security-lan
-interface ethernet eth1 {
+interface ethernet lan {
+    mac { match 00:00:5e:00:53:03; }
     unit 0 {
         ipv6 {
             forwarding true
@@ -493,7 +496,7 @@ interface ethernet eth1 {
 }
 ```
 
-With `2001:db8:aa00::/56` delegated, `eth1` holds `2001:db8:aa00:1::1/64`. The
+With `2001:db8:aa00::/56` delegated, `lan` holds `2001:db8:aa00:1::1/64`. The
 subnet id sits in the bits between the delegated length and 64, so a /56 holds
 ids 0 to 255; `interface-identifier` defaults to `::1`. The address takes the
 lifetimes that remain of the delegation, and a renew refreshes them (RFC 9915

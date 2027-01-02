@@ -271,7 +271,7 @@ format in words, a closest match when one is close, and a last line that is
 the file line to write:
 
 ```text
-line 11: ospf interfaces interface eth0 cost: "0" is outside the accepted range
+line 11: ospf interfaces interface uplink cost: "0" is outside the accepted range
 cost accepts a value in 1..65535
 fix: cost <1..65535>;
 ```
@@ -2063,7 +2063,7 @@ ze cli -c 'request fleet command label rack=r1 run "show fleet"'
 | `device <name> run "<cmd>"` | Execute a read-only command on `<name>` (`read` class). Streaming-only commands are refused (`monitor fleet command` runs monitors). |
 | `device <name> operate "<cmd>"` | Execute a state-changing or operational command on `<name>` (`operate` class), subject to the device's `relay-profile`. |
 | `device <name> help ["<prefix>"]` | Fetch command help from `<name>` for an optional command prefix (`read` class). |
-| `label <key=value> run "<cmd>"` | Fan out a read-only command across every connected, authorized device carrying `<key=value>` (returning per-device results bounded at 4 MiB total). |
+| `label <key=value> run "<cmd>"` | Fan out a read-only command across every connected, authorized device carrying `<key=value>` (returning per-device results bounded at 4 MiB total). It runs as a fleet task that `show fleet task` lists and `request fleet task` cancels while it runs, and is refused when 24 operator tasks are active or the hub cannot record the task in its store. |
 
 Single-device `run`, `operate`, and `help` answer their caller at once and open no
 background task; each relayed execution is bounded on the device by up to four
@@ -2085,7 +2085,7 @@ or `help` cannot be addressed by relay commands until renamed.
 ### show fleet task
 
 On a hub: list the tasks it keeps, or open one. A task is a configuration push, a
-divergence decision, or a command run on a label.
+divergence decision, a diagnostic tool run, or a command run on a label.
 
 ```
 ze show fleet task
@@ -2113,9 +2113,28 @@ ze cli -c 'request fleet task id task-12 cancel'
 
 A retry needs the right to do the same work on each device. It answers the new task's
 `id`, `retry-of`, the `devices` it covers, and `left-out` with a reason for each device
-it did not take. Do not retry a `relayed-command` task: the new task sends no command
-and stays `pending`. Both commands write a fleet audit entry for each device.
+it did not take. Retrying `diagnostic-run` runs the tool's registered command, and
+retrying `relayed-command` runs its kept command when it was neither masked nor
+truncated at 1,024 bytes (at most 200 devices). Both commands write a fleet audit entry
+for each device.
 <!-- source: internal/component/managed/cmd_tasks_actions.go -- fleetTaskRetryDoc, handleFleetTaskRetry, handleFleetTaskCancel, executeRetrySideEffect -->
+
+### request fleet tool
+
+On a hub: run a declared read-only diagnostic tool (`inspect` or `diagnose`,
+no `${...}` placeholders) over 1 to 200 named devices, starting a cancellable
+`diagnostic-run` task.
+
+```
+ze cli -c 'request fleet tool id system-version run "edge-01 edge-02"'
+```
+
+Checks in order before sending to any device: tool exists, 1..200 unique
+devices, every device is declared and visible to the caller, caller holds relay
+`read` class on each device, the request authorizer permits running the tool's
+command on each device, and active-task bounds hold.
+<!-- source: internal/component/managed/cmd_tool.go -- handleFleetToolRun, DeviceWideTools -->
+<!-- test: test/web/fleet-run-diagnostic.wb -->
 
 ### monitor fleet command
 
@@ -2626,8 +2645,8 @@ ze show traffic control            # Summary of all interfaces with qdiscs
 ze show traffic control '|' limit name <ifname>  # Detail for one interface (with stats and classes)
 ```
 
-One word after the command is the interface: `ze show traffic control eth0`
-runs as `ze show traffic control '|' limit name eth0`. A name the backend cannot
+One word after the command is the interface: `ze show traffic control uplink`
+runs as `ze show traffic control '|' limit name uplink`. A name the backend cannot
 read is refused, listing the interfaces traffic control holds. Under
 `backend vpp`, the same refusal answers a name no applied traffic control config covers.
 
@@ -2776,7 +2795,7 @@ ze show traffic usage                 # All monitored interfaces
 ze show traffic usage '|' limit name <interface>  # One interface by name
 ```
 
-One word after the command is the interface (`ze show traffic usage eth0`). An
+One word after the command is the interface (`ze show traffic usage lan`). An
 interface traffic usage does not monitor is refused, listing the
 monitored ones.
 
@@ -2821,12 +2840,18 @@ its prefix `prefix`, its gateway `next-hop` and its egress interface
 `interface`, the field names `show route lookup` uses, beside
 `protocol`, `metric` and `family` (`ipv4` or `ipv6`). It renders the
 `protocol` field by name for well-known values (kernel, static, bgp, ra,
-dhcp, zebra, ze for RTPROT_ZE=250, plus ospf/isis/rip/eigrp/babel) and as a
-decimal string otherwise. A connected route carries no `next-hop`; the
-`source` field carries the preferred-source IP when the kernel reports one.
+dhcp, zebra, `ze-fib` for RTPROT_ZE=250, plus ospf/isis/rip/eigrp/babel) and as a
+decimal string otherwise. `ze-fib` marks a route that Ze selected, whatever protocol
+it came from: `show rib <cidr>` names that protocol. A connected route carries no
+`next-hop`; the `source` field carries the preferred-source IP when the kernel reports one.
 `show route lookup <ip>` answers the route a lookup of that address selects,
 with the same `prefix`, `next-hop` and `interface`, and `destination` for the
-address it was asked about.
+address it was asked about. `prefix`, `protocol` and `metric` are those of the route
+that matches, such as `0.0.0.0/0` for the default route. On the `vpp` backend a route
+that Ze selected has the protocol `ze-fib` too.
+<!-- source: internal/plugins/iface/netlink/route_linux.go -- RouteLookup, describeMatch -->
+<!-- source: internal/plugins/iface/vpp/fib.go -- RouteLookup, routeMark -->
+<!-- test: internal/plugins/iface/netlink/route_match_linux_test.go TestLookupAnswersMatchedRouteNetNS -->
 
 Without an instance both commands answer for the default one. In a
 [network instance](../network-instances/index.md) they read the table of that instance alone,
@@ -3143,8 +3168,8 @@ floods the LSA to its neighbors, so use these commands in a lab.
 `hex` and `tlv` can repeat, and the body grows in the order typed. Without
 `type`, Ze uses a Private-Use type. `scope area` uses the backbone area.
 `scope link`, and a link-scope LS Type on OSPFv3, use the first OSPF interface in
-name order that is up and neither passive nor a loopback: with `eth0` down, that
-is `eth1`. With no such interface, Ze refuses the injection.
+name order that is up and neither passive nor a loopback: with `core-a` down, that
+is `core-b`. With no such interface, Ze refuses the injection.
 
 To withdraw an LSA, repeat its `scope`, `id` and `type`, then add `withdraw`. Ze
 finds a link-scope LSA on whichever link it was injected, also when that link is
@@ -3687,13 +3712,13 @@ Runs with CAP_NET_RAW, or without it when the daemon's group is inside
 ### show capture interface
 
 ```
-ze show capture interface eth0                                    # Capture 100 packets, pcap output
-ze show capture interface eth0 '|' first 10                       # Capture 10 packets
-ze show capture interface eth0 duration 5s                        # Capture for 5 seconds
-ze show capture interface eth0 tcp port 179 '|' first 10          # BPF filter: TCP port 179
-ze show capture interface eth0 format text                        # Human-readable one-line-per-packet
-ze show capture interface eth0 snap-len 128 format text           # Truncate packets to 128 bytes
-ze show capture interface eth0 format text udp port 53 '|' first 5  # DNS traffic, text output
+ze show capture interface uplink                                  # Capture 100 packets, pcap output
+ze show capture interface uplink '|' first 10                     # Capture 10 packets
+ze show capture interface uplink duration 5s                      # Capture for 5 seconds
+ze show capture interface uplink tcp port 179 '|' first 10        # BPF filter: TCP port 179
+ze show capture interface uplink format text                      # Human-readable one-line-per-packet
+ze show capture interface uplink snap-len 128 format text         # Truncate packets to 128 bytes
+ze show capture interface uplink format text udp port 53 '|' first 5  # DNS traffic, text output
 ```
 
 Live packet capture using AF_PACKET raw sockets with BPF filters. Replaces
@@ -4936,6 +4961,7 @@ ze install local --dry-run           # preview what would be done
 sudo ze install systemd              # write and enable ze.service
 sudo ze install systemd --start      # install, enable, and start
 ze install systemd --dry-run         # print the unit file, no writes
+# eth0 is the Linux name of the card on the provisioning host
 sudo ./bin/ze-host install remote --interface eth0 --network 10.0.0.0/24 \
   --image /path/to/gokrazy.img \
   --ipxe-dir ./ipxe-boot \
@@ -5032,6 +5058,24 @@ ze uninstall local --purge           # remove the config directory and database
 <!-- source: cmd/ze/uninstall/dispatch.go -- dispatch -->
 <!-- source: internal/plugins/local/cmd_uninstall.go -- cmdUninstall -->
 <!-- source: internal/plugins/systemd/ -- unit removal -->
+
+### ze ipsec
+
+`sudo ze ipsec hold remove` takes the IPsec rules of an earlier Ze out of the Linux kernel, one that
+was killed or that restarted and did not come back. It
+changes nothing while an IPsec engine uses them, and names that process. When there are rules and
+no engine is seen, it watches for 5 seconds whether one appears before it removes them. `'|' json`, `yaml`
+and `table` show the list of what went.
+
+| Exit code | Meaning |
+|-----------|---------|
+| 0 | The rules are gone, or there were none |
+| 1 | It refused, or it failed |
+| 2 | The pipe failed after the removal |
+| 3 | The save failed after the removal |
+
+See [Rules that a killed Ze leaves in the Linux kernel](../ipsec/index.md#rules-that-a-killed-ze-leaves-in-the-linux-kernel).
+<!-- source: internal/component/ike/cmd/hold_remove.go -- runHoldRemove -->
 
 ### ze kernel
 
@@ -6826,7 +6870,7 @@ Streaming command: use in interactive `ze cli` or via SSH. Press Esc to stop.
 |---------|--------|---------|
 | `show metrics values` | read-only | Prometheus text format metrics |
 | `show metrics list` | read-only | List metric names |
-| `show metrics pool` | read-only | Per-attribute-pool occupancy, dedup rates, and aggregate totals (13 BGP pools) <!-- source: internal/component/cmd/metrics/ -- show metrics values/list/pool RPCs --> |
+| `show metrics pool` | read-only | Memory use and dedup rate of the 11 tables of BGP route attributes, with totals. `live` is in use. `waiting` is released and not freed yet: some always wait, and a number that grows and does not come down means that one read lasts too long (`ze show doctor` names it). `free` is room for the next values, and needs no action. [What each key means](../../architecture/api/commands/index.md#metrics-commands-ze) <!-- source: internal/component/bgp/plugins/rib/poolcmd/pool_stats.go -- handlePoolStats --> |
 
 ### gNMI
 
@@ -6884,7 +6928,7 @@ active after enabling debug or applying a profile.
 | `show fleet health` | read-only | Aggregated healthy, degraded, down, and unreported device counts plus the degraded and down device rows on a hub <!-- source: internal/component/managed/yang/ze-managed-cmd.yang -- container health --> |
 | `show fleet sample latest` | read-only | Latest metric observations reported by authorized managed devices on a hub (`\| limit device`, `\| limit label`, `\| limit figure`, `\| reduce`, `\| limit rank`) <!-- source: internal/component/managed/yang/ze-managed-cmd.yang -- container latest --> |
 | `show fleet sample series` | read-only | Dual-resolution metric history series across authorized managed devices over a half-open UTC range (`\| limit declared`, `\| limit device`, `\| limit label`, `\| limit label-absent`, `\| limit version`, `\| limit figure`, `\| limit from`, `\| limit until`, `\| reduce`, `\| points`), with `whole-period` and `part-period` contributor counts on reduced set rows <!-- source: internal/component/managed/yang/ze-managed-cmd.yang -- container series --> |
-| `show fleet sample storage` | read-only | Hub-wide metric history budgets, effective retention, checkpoint health, and caller-scoped per-device byte usage <!-- source: internal/component/managed/yang/ze-managed-cmd.yang -- container storage --> |
+| `show fleet sample storage` | read-only | Metric history size, budgets, effective retention, checkpoint health, and per-device byte usage. `whole-hub` says whether the totals are of the whole hub or of the devices you may read <!-- source: internal/component/managed/yang/ze-managed-cmd.yang -- container storage --> |
 | `show fleet alarm` | read-only | Open hub-derived fleet alarms visible to the caller, with derived `hidden-behind` cause IDs, complete authorized counts, and continuation pagination (`\| limit severity`, `\| limit kind`, `\| limit device`, `\| limit hidden true\|false`, `\| limit cursor`, `\| first`) <!-- source: internal/component/managed/yang/ze-managed-cmd.yang -- container alarm --> |
 | `show fleet alarm history \| limit name <name>` | read-only | Retained alarm openings and clearings for one authorized managed device, with derived cause-overlap fields (`hidden`, `hidden-behind`, `hidden-unknown`), `retained-since`, `truncated`, and pagination (`\| limit cursor`, `\| first`) <!-- source: internal/component/managed/yang/ze-managed-cmd.yang -- container history --> |
 | `show fleet audit` | read-only | Centralized hub fleet audit log entries visible to the caller, newest first, recording connect/disconnect, config delivery, hold, divergence resolution, and offline mode-change receipts (`\| limit device`, `\| limit type`, `\| limit actor`, `\| limit outcome`, `\| limit since`, `\| limit until`, `\| limit task`), at most 1,000 entries a page (`\| limit cursor`, `\| first`), with `\| count` over every match <!-- source: internal/component/managed/yang/ze-managed-cmd.yang -- container audit --> |

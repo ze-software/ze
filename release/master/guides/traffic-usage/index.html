@@ -111,7 +111,7 @@ the loaded programs and assert on the resulting map state.</p>
     usage {
         enabled true
         interfaces {
-            interface eth0 {
+            interface lan {
             }
             interface wan {           # a ze interface name (resolved to its OS device)
                 track-ip false        # override the global track-ip just for wan
@@ -119,7 +119,7 @@ the loaded programs and assert on the resulting map state.</p>
             }
         }
         interval 1000
-        track-ip true                 # global default, inherited by eth0
+        track-ip true                 # global default, inherited by lan
         stale-timeout 300000
         max-entries 10240
     }
@@ -221,13 +221,13 @@ interface's <code>track-ip</code> or <code>max-entries</code> rebuilds and re-at
 <h2 id="operational-command">Operational Command</h2>
 <p><code>show traffic usage</code> reports the accounted byte totals. With nothing after it,
 it lists every monitored interface; <code>show traffic usage | limit name &lt;interface&gt;</code>,
-or the interface alone after the command (<code>show traffic usage eth0</code>), returns
+or the interface alone after the command (<code>show traffic usage lan</code>), returns
 one interface. An interface traffic usage does not monitor is refused, listing
 the monitored ones. Output is structured per interface: <code>ingress-ports</code>,
 <code>egress-ports</code>, and (only when <code>track-ip</code> is enabled) <code>ingress-ips</code> and
 <code>egress-ips</code>, plus <code>map-entries</code> reporting per-map fill levels.</p>
 <pre><code>ze cli -c 'show traffic usage'
-ze cli -c 'show traffic usage | limit name eth0'
+ze cli -c 'show traffic usage | limit name lan'
 </code></pre>
 <p>The command answers structured data, which <code>ze cli -c</code> renders in the format
 <code>environment cli format default</code> names. The registered value is <code>text</code>. Append
@@ -510,10 +510,10 @@ form.</p>
         <footer>
             <div class="footer-inner">
                 <div class="footer-bottom">
-                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <span class="footer-copyright">© 2025-2027 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 31 December 2026 09:21 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 1 January 2027 20:55 UTC</span>
                 </div>
             </div>
         </footer>

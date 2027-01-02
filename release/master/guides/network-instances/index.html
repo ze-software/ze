@@ -88,14 +88,16 @@ and TFTP) still run in <code>default</code>.</p>
 your own connection to the router.</p>
 <pre><code class="language-ze">interface {
     backend kernel
-    ethernet eth1 {
+    ethernet site-a {
+        mac { match 00:00:5e:00:53:01; }
         unit 0 {
             ipv4 {
                 address [ 192.0.2.1/24 ]
             }
         }
     }
-    ethernet eth2 {
+    ethernet site-b {
+        mac { match 00:00:5e:00:53:02; }
         unit 0 {
             ipv4 {
                 address [ 198.51.100.1/24 ]
@@ -106,11 +108,11 @@ your own connection to the router.</p>
 network {
     instance red {
         table 1001
-        interface [ eth1 ]
+        interface [ site-a ]
     }
     instance blue {
         table 1002
-        interface [ eth2 ]
+        interface [ site-b ]
     }
 }
 </code></pre>
@@ -132,7 +134,7 @@ network {
 </tr>
 <tr>
 <td><code>interface</code></td>
-<td>Interfaces of this configuration. Write a VLAN unit as <code>eth1.100</code>. An interface can be in one instance only. <code>eth1</code> does not include its VLAN units: list each unit that has to be in the instance</td>
+<td>Interfaces of this configuration. Write a VLAN unit as <code>site-a.100</code>. An interface can be in one instance only. <code>site-a</code> does not include its VLAN units: list each unit that has to be in the instance</td>
 </tr>
 <tr>
 <td><code>static</code></td>
@@ -168,8 +170,8 @@ network {
 </tr>
 </tbody>
 </table>
-<p>After the commit, a host on <code>eth1</code> reaches <code>192.0.2.1</code>, and cannot reach the network on
-<code>eth2</code>. A packet to a network that <code>red</code> has no route for gets the answer "unreachable". It
+<p>After the commit, a host on <code>site-a</code> reaches <code>192.0.2.1</code>, and cannot reach the network on
+<code>site-b</code>. A packet to a network that <code>red</code> has no route for gets the answer "unreachable". It
 never takes a route of the default instance.</p>
 <p>If the card of an interface is missing, the commit succeeds, and the interface joins its
 instance when the card appears.</p>
@@ -182,14 +184,16 @@ Two instances can use the same local address, neighbor address, peer name, and p
 without crossing routes.</p>
 <pre><code class="language-ze">interface {
     backend kernel;
-    ethernet eth1 {
+    ethernet site-a {
+        mac { match 00:00:5e:00:53:01; }
         unit 0 {
             ipv4 {
                 address [ 192.0.2.1/24 ];
             }
         }
     }
-    ethernet eth2 {
+    ethernet site-b {
+        mac { match 00:00:5e:00:53:02; }
         unit 0 {
             ipv4 {
                 address [ 192.0.2.1/24 ];
@@ -200,7 +204,7 @@ without crossing routes.</p>
 network {
     instance red {
         table 1001;
-        interface [ eth1 ];
+        interface [ site-a ];
         static {
             route 203.0.113.0/24 {
                 blackhole { }
@@ -240,7 +244,7 @@ network {
     }
     instance blue {
         table 1002;
-        interface [ eth2 ];
+        interface [ site-b ];
         bgp {
             router-id 192.0.2.1;
             session {
@@ -308,7 +312,8 @@ and <code>route-target</code> on the customer instance, configure <code>ipv4/mpl
 underlay routes) in <code>default</code>.</p>
 <pre><code class="language-ze">interface {
     backend kernel
-    ethernet eth0 {
+    ethernet core {
+        mac { match 00:00:5e:00:53:03; }
         unit 0 {
             mpls {
                 enabled true
@@ -318,7 +323,8 @@ underlay routes) in <code>default</code>.</p>
             }
         }
     }
-    ethernet eth1 {
+    ethernet site-a {
+        mac { match 00:00:5e:00:53:01; }
         unit 0 {
             ipv4 {
                 address [ 10.10.0.1/24 ]
@@ -332,7 +338,7 @@ underlay routes) in <code>default</code>.</p>
 ldp {
     lsr-id 192.0.2.1
     transport-address 192.0.2.1
-    interfaces eth0
+    interfaces core
 }
 bgp {
     router-id 192.0.2.1
@@ -366,7 +372,7 @@ bgp {
 network {
     instance cust-a {
         table 1001
-        interface [ eth1 ]
+        interface [ site-a ]
         route-distinguisher 65000:10
         route-target {
             both [ 65000:10 ]
@@ -411,8 +417,8 @@ configure a unique <code>route-distinguisher</code>.</li>
 into canonical <code>import</code> and <code>export</code> lists on load, <code>ze config fmt</code>, and
 commit so later single-direction edits preserve the other direction.</li>
 <li><strong>CE BGP versus non-BGP customer VRFs:</strong> An instance with a <code>bgp</code> block
-exchanges customer routes with CE peers. It shares <code>attrpool.Handle</code> values
-zero-copy across <code>default</code> VPN tables. By default, Ze strips all CE Route
+exchanges customer routes with CE peers. Its routes share their
+stored attributes with the VPN routes of <code>default</code>. By default, Ze strips all CE Route
 Targets before it attaches <code>export</code> Route Targets (RFC 4364 Section 4.3.1).
 List permitted targets under <code>allow-ce</code> to keep matching CE Route Targets and
 drop unauthorized routes. Customer instances without <code>bgp</code> export connected,
@@ -634,7 +640,10 @@ Ze writes them so that a packet with no other route gets "unreachable".</p>
 <p>If somebody deletes the Linux device of an instance, its interfaces fall back to the default
 instance. Ze makes the device again and puts the interfaces back in the next commit that changes
 something under <code>network</code> or <code>interface</code>, such as a new interface address. A commit that changes
-nothing does not do it. To repair the instance without a change, use <code>ze request restart</code>.</p>
+nothing does not do it. To repair the instance without a change, use <code>ze request restart</code>.
+While the device is gone, the Prometheus metric <code>ze_network_instance_state</code> shows <code>missing</code> for
+the instance, so you can set an alert on it. See
+<a href="../monitoring/#network-instance-metrics">Network Instance Metrics</a>.</p>
 <p>Ze refuses such a commit when it cannot read the VRF devices of Linux, or when a device that Ze
 did not make has the name of the instance. The message has the command to use.</p>
 <h2 id="what-a-commit-that-moves-an-interface-does-to-its-traffic">What a commit that moves an interface does to its traffic</h2>
@@ -712,18 +721,18 @@ on, and tells you to use <code>commit confirmed</code> in an SSH or web session 
 on REST, gRPC, gNMI, or MCP have no confirmed commit and are told to apply the change over
 SSH, the web interface, another listener first, or the local console). Ze then goes back
 to the old configuration by itself if you do not accept the new one in time:</p>
-<pre><code class="language-ze">set interface ethernet eth0
+<pre><code class="language-ze">set interface ethernet management mac match 00:00:5e:00:53:04
 set network instance red table 1001
-set network instance red interface eth0
+set network instance red interface management
 </code></pre>
 <pre><code class="language-text">commit confirmed 120
 </code></pre>
 <ol>
-<li>Your session through <code>eth0</code> ends.</li>
+<li>Your session through <code>management</code> ends.</li>
 <li>Within 120 seconds, log in as the same user by the other way.</li>
 <li>Check the result with <code>show network instance</code>, then type <code>commit accept</code>.</li>
 </ol>
-<p>If you do nothing, Ze restores the old configuration at the deadline. <code>eth0</code> is then back in
+<p>If you do nothing, Ze restores the old configuration at the deadline. <code>management</code> is then back in
 the default instance with its addresses, and you can log in through it as before. See
 <a href="../config-editor/#commit-confirmed">Commit Confirmed</a>.</p>
 <p>The check cannot find the interface of every session. It also does not judge a file that you
@@ -1115,10 +1124,10 @@ and not about the file.</p>
         <footer>
             <div class="footer-inner">
                 <div class="footer-bottom">
-                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <span class="footer-copyright">© 2025-2027 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 31 December 2026 13:47 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 2 January 2027 09:00 UTC</span>
                 </div>
             </div>
         </footer>

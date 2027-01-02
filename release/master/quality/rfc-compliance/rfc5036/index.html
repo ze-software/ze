@@ -132,13 +132,13 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <article class="rfc-card rfc-ok"><span>One polarity plus reason</span><strong>3</strong><b>of 91 mandatory requirements</b><p>the requirement admits no counter-case, so one polarity plus a recorded reason supplies the complete test coverage required</p></article>
 <article class="rfc-card rfc-ok"><span>One polarity, unexcused</span><strong>0</strong><b>of 91 mandatory requirements</b><p>one direction is tested, the other is neither tested nor excused, and nothing states which</p></article>
 <article class="rfc-card rfc-ok"><span>Partial test coverage</span><strong>0</strong><b>of 91 mandatory requirements</b><p>scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit</p></article>
-<article class="rfc-card rfc-ok"><span>Tests shown to detect a fault</span><strong>60</strong><b>60 of 64 tests linked to requirements, 4 with no fault record, 0 with a recorded reason for having no fault test and 0 with outdated fault tests</b><p>each test was observed to fail when the code it checks was deliberately broken. The test and its stated claim are checked against the saved record for changes (changing the implementation code alone does not invalidate the record); the deliberate fault is not run again. A requirement Ze&#39;s own code performs counts as Ze verified once at least one linked test covering it has a current fault-detection record (while the compliance gate still requires both positive and negative tests unless annotated), unless the Linux kernel or a library Ze uses performs the behavior</p></article>
+<article class="rfc-card rfc-ok"><span>Tests shown to detect a fault</span><strong>61</strong><b>61 of 65 tests linked to requirements, 4 with no fault record, 0 with a recorded reason for having no fault test and 0 with outdated fault tests</b><p>each test was observed to fail when the code it checks was deliberately broken. The test and its stated claim are checked against the saved record for changes (changing the implementation code alone does not invalidate the record); the deliberate fault is not run again. A requirement Ze&#39;s own code performs counts as Ze verified once at least one linked test covering it has a current fault-detection record (while the compliance gate still requires both positive and negative tests unless annotated), unless the Linux kernel or a library Ze uses performs the behavior</p></article>
 </div>
 <h3>Negative</h3>
 <p>what Ze owes</p>
 <div class="rfc-card-grid reveal">
 <article class="rfc-card rfc-bad"><span>Declared gap or no test</span><strong>59</strong><b>of 91 mandatory requirements</b><p>the requirements the summary declares a gap for, which say what Ze does not do yet, plus the ones no test carries and no annotation excuses. The at-a-glance table lists them apart: declared gaps (at every level), and mandatory requirements with no test and no annotation</p></article>
-<article class="rfc-card rfc-bad"><span>Audit verdicts</span><strong>26</strong><b>of 91 mandatory requirements reviewed</b><p>3 weak, wrong or unimplemented, 0 no longer current. Each is named below under its own requirement id</p></article>
+<article class="rfc-card rfc-bad"><span>Audit verdicts</span><strong>26</strong><b>of 91 mandatory requirements reviewed</b><p>2 weak, wrong or unimplemented, 0 no longer current. Each is named below under its own requirement id</p></article>
 </div>
 <h3>Neutral</h3>
 <p>measures that are neither good news nor bad</p>
@@ -251,16 +251,16 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>0</td>
 </tr>
 <tr><td>Test tags</td>
-<td>64</td>
+<td>65</td>
 </tr>
 <tr><td>Tests linked to requirements</td>
-<td>64</td>
+<td>65</td>
 </tr>
 <tr><td>Recorded audit verdicts</td>
 <td>26</td>
 </tr>
 <tr><td>Fault test records</td>
-<td>60</td>
+<td>61</td>
 </tr>
 <tr><td>Summary</td>
 <td><code>standards/rfc/short/rfc5036.md</code></td>
@@ -507,6 +507,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>3.5.3</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC5036-3.5.3-1">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_test.go#L327" title="internal/plugins/ldp/rfc5036_test.go" target="_blank" rel="noopener"><code>TestRFC5036InitNonZeroKeepaliveTimeAccepted</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_keepalive_proposal_test.go#L27" title="internal/plugins/ldp/rfc5036_keepalive_proposal_test.go" target="_blank" rel="noopener"><code>TestSessionKeepaliveBoundaries</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_test.go#L365" title="internal/plugins/ldp/rfc5036_test.go" target="_blank" rel="noopener"><code>TestRFC5036InitZeroKeepaliveTimeRejected</code></a></span></div>
 </div></td>
 </tr>
@@ -1624,7 +1625,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc5036-2.5.3-1"><code>RFC5036-2.5.3-1</code></a></h3>
 <p>An LSR MUST arrange that its peer receive an LDP message from it at least every KeepAlive Time period. Any LDP protocol message will do but, in circumstances where no other LDP protocol messages have been sent within the period, a KeepAlive message MUST be sent. (§3.5.4.1)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Rejudged against committed HEAD after commit 46ad7fc8b1 added SendAddress advertisement inside runSession&#39;s onOperational callback in internal/plugins/ldp/register.go. The KeepAlive sender goroutine (waits on accepted, re-reads sess.currentKeepalive()/3 each cycle, re-arms on sess.KeepaliveChanged(), calls sess.SendKeepalive()), the accepting KeepAlive in onAccepted, the defer teardown order, and internal/plugins/ldp/session.go::handleInit are all unchanged. Against RFC 5036 Section 3.5.4.1 (&#39;An LSR MUST arrange that its peer receive an LDP message from it at least every KeepAlive Time period. Any LDP protocol message will do but, in circumstances where no other LDP protocol messages have been sent within the period, a KeepAlive message MUST be sent.&#39;), both tagged tests remain isolated over net.Pipe() with an empty LIB and no local addresses: positive TestRFC5036KeepalivesSentPeriodically proves three consecutive KeepAlives arrive within the 1s KeepAlive Time when no other message is due, and negative TestRFC5036KeepalivePacingFollowsNegotiatedTime proves pacing follows the peer-lowered 1s KeepAlive Time rather than ze&#39;s 60s proposal.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Rejudged against the working tree of 2027-01-01, where runSession in internal/plugins/ldp/register.go changed in its label-mapping callback alone: next hops now come from sess.candidateNextHops, and a label past the LIB limit is reported and not stored. RFC 5036 Section 3.5.4.1: &#39;An LSR MUST arrange that its peer receive an LDP message from it at least every KeepAlive Time period. Any LDP protocol message will do but, in circumstances where no other LDP protocol messages have been sent within the period, a KeepAlive message MUST be sent.&#39; The KeepAlive sender goroutine (waits on accepted, re-reads sess.currentKeepalive()/3 each cycle, calls sess.SendKeepalive()), the accepting KeepAlive and session.go::handleInit are unchanged. candidateNextHops holds the session mutex that currentKeepalive also takes, but only for an in-memory pass over at most 1024 peer addresses, with no I/O, so it cannot hold the sender for a KeepAlive period. Both tests run over net.Pipe() with an empty LIB and no local addresses, so no other message is due. Positive TestRFC5036KeepalivesSentPeriodically requires three consecutive KeepAlives, each within the 1s KeepAlive Time. Negative TestRFC5036KeepalivePacingFollowsNegotiatedTime requires three PDUs, each within 1s, after the peer lowers a 60s proposal to 1s. Breaks run through a go build overlay in this judgement: a sender that sends nothing and a period of 4/3 of the KeepAlive Time each turned both tests red; a period taken from ze&#39;s own proposal turned the negative red. Removing only the KeepaliveChanged re-arm leaves both green, because the sender starts after the negotiation and reads the negotiated value first, so that arm is not what this verdict rests on. The negative does not check the type of its three PDUs; the positive does. Earlier history: rejudged after commit 46ad7fc8b1, which added the SendAddress advertisement inside the onOperational callback of runSession and left the sender, the accepting KeepAlive, the defer teardown order and handleInit unchanged; the verdict was enforced then too.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -1672,13 +1673,18 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc5036-3.5.3-1"><code>RFC5036-3.5.3-1</code></a></h3>
 <p>Two octet unsigned non zero integer that indicates the number of seconds that the sending LSR proposes for the value of the KeepAlive Time. (§3.5.3)</p>
-<p><strong>Audit verdict:</strong> weak (the tests pass over code that does not enforce the requirement), fresh. Independent audit 2026-12-31 (RFC 5036 Sections 3.5.3, 3.5.1.2.5, 2.5.3, 3.9): KeepAlive Time is a two-octet unsigned non-zero integer proposed by the sending LSR (1..65535) and enforced on receipt (0 triggers fatal Session Rejected/Bad KeepAlive Time 0x80000018 and close). Neither tagged test exercises Ze&#39;s sending LSR path (NewSession/SendInit/EncodeInit): breaking NewSession&#39;s non-zero clamp so Ze transmits KeepAlive Time 0 would leave TestRFC5036InitNonZeroKeepaliveTimeAccepted and TestRFC5036InitZeroKeepaliveTimeRejected green (TestSessionKeepaliveBoundaries in keepalive_test.go tests sender bounds 1s..65535s but is untagged for RFC5036-3.5.3-1). Negative TestRFC5036InitZeroKeepaliveTimeRejected isolates peer 0 -&gt; 0x80000018 + errBadKeepaliveTime + non-operational in processMessages; positive TestRFC5036InitNonZeroKeepaliveTimeAccepted tests 30s (not boundary 1s) and treats any read error on remote.Read(probe[:]) as no Notification. Recent processMessages edits (8ce87cb00b, c1c3706702) left initMsg.KeepaliveTime == 0 and handleInit unchanged; code map omitted per ze-rfc-audit rules for non-partial/non-unimplemented verdicts.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Independent rejudgment 2027-01-02 by reading the tree, no test and no break run by the auditor. RFC 5036 Section 3.5.3: &#39;Two octet unsigned non zero integer that indicates the number of seconds that the sending LSR proposes for the value of the KeepAlive Time.&#39; The gap of the last verdict, the sending LSR, is closed. TestSessionKeepaliveBoundaries reads the Initialization that SendInit writes on a connection: 1 for one second, 65535 for the largest, and the default 60 for a session built with 0 or with 65536 seconds, so a zero never leaves. The record writes 0 there. SendInit is the only sender of an Initialization. On receipt a zero draws Session Rejected/Bad KeepAlive Time and the session does not come up, and a nonzero value is accepted. KNOWN REST: the way from the configuration to the session has an untagged test, TestConfiguredKeepaliveReachesInitializationMessage, and decides nothing about zero.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_test.go#L365" title="internal/plugins/ldp/rfc5036_test.go" target="_blank" rel="noopener"><code>TestRFC5036InitZeroKeepaliveTimeRejected</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/ldp/rfc5036_keepalive_proposal_test.go#L27" title="internal/plugins/ldp/rfc5036_keepalive_proposal_test.go" target="_blank" rel="noopener"><code>TestSessionKeepaliveBoundaries</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -1850,7 +1856,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc5036-3.5.2-1"><code>RFC5036-3.5.2-1</code></a></h3>
 <p>A value of 0 means use the default, which is 15 seconds for Link Hellos and 45 seconds for Targeted Hellos. (§3.5.2)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. TestRFC5036HelloHoldTimeZeroUsesDefault checks Hold Time 0 keeps the adjacency with 15s for a Link Hello and 45s for a Targeted Hello and not expired; TestRFC5036HelloHoldTimeNonZeroNotDefaulted checks non-zero values below and above the default are used as sent.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Rejudged against the working tree of 2027-01-01, where AdjacencyTable.Update in internal/plugins/ldp/discovery.go also takes the minimum of the two proposals. RFC 5036 Section 3.5.2: &#39;A value of 0 means use the default, which is 15 seconds for Link Hellos and 45 seconds for Targeted Hellos.&#39; Update replaces a received 0 with that default BEFORE the minimum (&#39;The hold time used is the minimum of the hold times proposed in their Hellos&#39;), so a 0 is the proposal of the default and not the absence of one. Positive TestRFC5036HelloHoldTimeZeroUsesDefault checks that Hold Time 0 keeps the adjacency, unexpired, with exactly 15s for a Link Hello and 45s for a Targeted Hello. Negative TestRFC5036HelloHoldTimeNonZeroNotDefaulted checks that a non-zero value below or above the default is the peer&#39;s proposal and is not replaced by the default. Both use a table with no proposal of ze&#39;s own, which isolates this clause; they do not show the time a running engine uses. In production discoverOnInterface records ze&#39;s Link Hello proposal, so a Link neighbor is held for the minimum of that and its own proposal (90 against ze&#39;s 15 is held 15s), and a Targeted one for at most 45s. The untagged TestTheShorterHoldTimeIsUsed covers 0, 5 and 65535 of both kinds against a 60s proposal, and TestDiscoveryUsesItsOwnHoldTime covers the wiring. Breaks run through a go build overlay in this judgement: reading 0 as 65535 turned the positive red, and applying the default to every value turned the negative red. Not covered by this row: 0xffff means infinite, and when ze is also configured with 65535 the adjacency expires after 65535 seconds. Earlier history: enforced, on the same two tests, when Update used the peer&#39;s value alone and a non-zero value was therefore used as sent.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -3481,10 +3487,10 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
         <footer>
             <div class="footer-inner">
                 <div class="footer-bottom">
-                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <span class="footer-copyright">© 2025-2027 Thomas Mangin.</span>
                     <a href="../../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 7 December 2026 17:04 UTC · Updated 31 December 2026 09:53 UTC</span>
+                    <span class="footer-published">Published 7 December 2026 17:04 UTC · Updated 2 January 2027 09:00 UTC</span>
                 </div>
             </div>
         </footer>

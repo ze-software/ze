@@ -317,11 +317,11 @@ ISP's and keep your own as a backup asked after them:</p>
     }
 }
 </code></pre>
-<p><code>received-interface [ eth1 ]</code> narrows <code>received</code> to the leases learned on the
+<p><code>received-interface [ uplink ]</code> narrows <code>received</code> to the leases learned on the
 named interfaces, in the order listed, then by origin, then by unit. An
 interface that holds no lease yet is accepted, because it may learn one
 later. A unit with a <code>vlan-id</code> learns its servers on its VLAN, by DHCP and by
-Router Advertisement alike, so name the VLAN: <code>received-interface [ eth1.100 ]</code>.</p>
+Router Advertisement alike, so name the VLAN: <code>received-interface [ uplink.100 ]</code>.</p>
 <p>Ze refuses, at <code>ze config validate</code>, at commit, at boot and at reload:</p>
 <table>
 <thead>
@@ -476,7 +476,7 @@ registers an origin with a rank, and its records appear inside <code>received</c
 Each consumer declares the classes it cannot use, with the reason and the
 fix it prints: the router refuses <code>self</code> and <code>radius</code>. A refusal of a list
 that sits under a keyed node names that instance, its keys filled in, so its
-fix command runs as printed: <code>delete interface ethernet eth0 unit 0 ipv6 router-advertisement rdnss dns-source source radius</code>, <code>service dhcp-server shared-network LAN subnet 192.168.1.0/24 dns-source</code>, <code>l2tp pool named-pool gold dns-source</code>. A consumer's built-in
+fix command runs as printed: <code>delete interface ethernet lan unit 0 ipv6 router-advertisement rdnss dns-source source radius</code>, <code>service dhcp-server shared-network LAN subnet 192.168.1.0/24 dns-source</code>, <code>l2tp pool named-pool gold dns-source</code>. A consumer's built-in
 default applies only while its <code>dns-source</code> container is absent. Once the
 container is written, the default no longer applies, its <code>mode</code> included.</p>
 <p>Each consumer also states who receives its servers. The router and the LAN
@@ -696,10 +696,10 @@ them needs a process restart.</p>
         <footer>
             <div class="footer-inner">
                 <div class="footer-bottom">
-                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <span class="footer-copyright">© 2025-2027 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 31 December 2026 09:21 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 1 January 2027 20:55 UTC</span>
                 </div>
             </div>
         </footer>

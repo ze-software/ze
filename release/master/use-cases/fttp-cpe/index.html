@@ -62,22 +62,24 @@
 <h2 id="role-and-topology">Role and topology</h2>
 <pre><code class="language-text">ISP / BNG (accel-ppp)
        │ PPPoE + IPv6CP + DHCPv6-PD (/56 or /60)
-       ▼ eth1 -&gt; pppoe0 (MTU 1492)
+       ▼ fiber -&gt; pppoe0 (MTU 1492)
    Ze CPE (Linux, kernel backend)
-       │ eth2 -&gt; br0 (192.168.50.1/24 + delegated /64)
+       │ office -&gt; br0 (192.168.50.1/24 + delegated /64)
        ▼
   LAN hosts (DHCPv4 + IPv6 SLAAC + local caching DNS)
 </code></pre>
 <h2 id="ze-configuration">Ze configuration</h2>
-<p>This is one complete configuration. <code>eth1</code> faces the fiber terminal, and <code>eth2</code> is the LAN port in the bridge <code>br0</code>. Replace the interface names, the PPPoE account and the addresses with your own. It is based on <code>test/interop-topology/cpe/ze-cpe.conf</code>, <code>test/interop-topology/scenarios/pppoe-dhcpv6-pd-ze-client/ze-cpe.conf</code> and <code>test/pppoe/dns-resolver-forward-ppp-lease.ci</code>.</p>
-<p>The <code>cpe-filter</code> table drops what the Internet sends to the router or to the LAN unasked. It accepts SSH, DHCP and DNS from the LAN only. <strong>Commit it from the LAN side with <code>commit confirmed 120</code></strong>, then type <code>commit accept</code> once you still have access; without that answer Ze restores the previous configuration.</p>
+<p>This is one complete configuration. <code>fiber</code> faces the fiber terminal, and <code>office</code> is the LAN port in the bridge <code>br0</code>. Replace the two <code>mac match</code> addresses, the PPPoE account and the addresses with your own. It is based on <code>test/interop-topology/cpe/ze-cpe.conf</code>, <code>test/interop-topology/scenarios/pppoe-dhcpv6-pd-ze-client/ze-cpe.conf</code> and <code>test/pppoe/dns-resolver-forward-ppp-lease.ci</code>.</p>
+<p>The <code>cpe-filter</code> table drops what the Internet sends to the router or to the LAN unasked. It accepts SSH, DHCP and DNS from the LAN only. <strong>Commit it from the LAN side with <code>commit confirmed 120</code></strong>, then type <code>commit accept</code> once you still have access; without that answer Ze restores the previous configuration. In <code>ze cli</code> or <code>ze ssh</code>, <a href="../../guides/config-editor/#commit-monitored"><code>commit monitored 120</code></a> checks your access for you, a new SSH login included, and needs no <code>commit accept</code>.</p>
 <pre><code class="language-ze">interface {
-    ethernet eth1 {
+    ethernet fiber {
+        mac { match 00:00:5e:00:53:01; }
     }
-    ethernet eth2 {
+    ethernet office {
+        mac { match 00:00:5e:00:53:02; }
     }
     bridge br0 {
-        member [ eth2 ];
+        member [ office ];
         unit 0 {
             ipv4 {
                 address [ 192.168.50.1/24 ];
@@ -97,7 +99,7 @@
         }
     }
     pppoe-client pppoe0 {
-        source-interface eth1;
+        source-interface fiber;
         mtu 1492;
         service-name internet;
         authentication {
@@ -270,7 +272,7 @@ service {
 </code></pre>
 <p>The <code>wan-mss</code> table lowers the TCP segment size so that packets fit the 1492-byte PPPoE MTU. The DNS resolver asks the servers learned over PPPoE first and uses <code>192.0.2.53</code> as the fallback: replace that address with a resolver you can reach.</p>
 <h2 id="access-concentrator-configuration-accel-ppp">Access concentrator configuration (accel-ppp)</h2>
-<p>Tested against accel-ppp 1.14.0 (<code>test/interop-topology/scenarios/pppoe-dhcpv6-pd-ze-client/accel-ppp.conf</code>):</p>
+<p>Tested against accel-ppp 1.14.0 (<code>test/interop-topology/scenarios/pppoe-dhcpv6-pd-ze-client/accel-ppp.conf</code>). <code>eth1</code> is the Linux name of the card on the access concentrator:</p>
 <pre><code class="language-ini">[modules]
 log_file
 cli
@@ -383,10 +385,10 @@ ze doctor
         <footer>
             <div class="footer-inner">
                 <div class="footer-bottom">
-                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <span class="footer-copyright">© 2025-2027 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 31 December 2026 09:21 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 2 January 2027 09:00 UTC</span>
                 </div>
             </div>
         </footer>

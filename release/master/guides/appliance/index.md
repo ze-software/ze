@@ -36,9 +36,10 @@ but selecting another `image.arch` does not make a foreign kernel build possible
 | VPP bundle | Ze's pinned self-contained VPP runtime under `/usr/lib/ze/vpp` (selected via `ZE_FOLDER=/usr/lib/ze`), unless the appliance [opts out](#an-image-without-vpp) |
 | ze-serial-shell | Authenticated emergency shell on serial console (login required) |
 
-When building an image, `./bin/ze-host appliance build` places Ze's pinned VPP bundle at `/usr/lib/ze/vpp` in the read-only root filesystem and sets `ZE_FOLDER=/usr/lib/ze` so Ze starts VPP directly with no external package. Before writing anything, the builder verifies that the cached bundle exists for the target architecture (refusing a cold cache with `./le build vpp bundle arch <arch>`) and refuses any packed root filesystem that exceeds its GPT partition capacity, naming both measured byte counts.
+When building an image, `./bin/ze-host appliance build` places Ze's pinned VPP bundle at `/usr/lib/ze/vpp` in the read-only root filesystem and sets `ZE_FOLDER=/usr/lib/ze` so Ze starts VPP directly with no external package. The appliance runs VPP from these files, which Ze checks before each start, and not [from memory](../vpp/index.md#how-vpp-runs-from-memory) as on other Linux hosts. Before writing anything, the builder verifies that the cached bundle exists for the target architecture (refusing a cold cache with `./le build vpp bundle arch <arch>`) and refuses any packed root filesystem that exceeds its GPT partition capacity, naming both measured byte counts.
 <!-- source: internal/appliance/instance/bundle.go -- addVPPBundle -->
 <!-- source: internal/appliance/vppbundle.go -- CachedVPPBundle -->
+<!-- source: internal/component/vpp/bundle.go -- resolveVPPSource, checkVPPFiles -->
 <!-- source: internal/appliance/rootsize.go -- CheckApplianceRootSize, ValidateRootSize -->
 
 The image also includes gokrazy's optional `cmd/heartbeat` telemetry client. When passed `-gus_server <address>`, `cmd/heartbeat` posts machine metadata to that server every minute; Ze passes no `-gus_server` flag in `deploy/appliance/ze/config.json`, so `cmd/heartbeat` exits immediately at boot (status 125) without contacting any server or feeding a watchdog. `TestApplianceHeartbeatHasNoServer` guards against adding `-gus_server` to the appliance configuration. <!-- doc-links: ignore (cmd/heartbeat is gokrazy's upstream telemetry package, not a Ze path) -->
@@ -984,6 +985,7 @@ artifact:
 # Provision the resulting image over the network when needed.
 # Supply the two iPXE boot files in ./ipxe-boot.
 # A target disk that holds other data is refused; --reformat accept erases it.
+# eth0 is the Linux name of the card on the provisioning host.
 ZE_IMAGE='/absolute/path/from-image-ready/ze-YYYYMMDD-HHMMSS.img'
 sudo ./bin/ze-host install remote \
   --interface eth0 \

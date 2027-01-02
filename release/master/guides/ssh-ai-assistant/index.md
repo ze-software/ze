@@ -198,7 +198,7 @@ Inside an interactive `ze cli` SSH session with AI forwarding active:
 
 ```
 request ai prompt explain why BGP peer 198.51.100.1 is not established
-request ai prompt stage an interface description "uplink to core" on eth0
+request ai prompt stage an interface description "uplink to core" on uplink
 ```
 
 `request ai prompt` accepts a free-text prompt of `1..16384` bytes via `ze:rest-of-line`, so words in the prompt are never parsed as command keywords. Non-interactive surfaces (REST, gRPC, MCP, `ze cli -c`, or plain SSH without `ZE_AI_FORWARD=1`) refuse the command with `request ai requires an interactive ze cli SSH session with AI forwarding` and print the exact connect command.

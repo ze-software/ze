@@ -1,28 +1,42 @@
 {
   "gate": {
-    "ok": true,
-    "error-count": 0,
-    "gated-must": 4947,
+    "ok": false,
+    "error-count": 2,
+    "gated-must": 4948,
     "enrolled-rfcs": 214,
-    "test-tags": 11212,
-    "message": "rfc-requirements OK: 4964 gated MUST-level requirement(s) across 214 enrolled RFC(s); 11164 test tag(s) resolved."
+    "test-tags": 11309,
+    "message": "rfc-requirements: 2 violation(s)",
+    "violations": [
+      "standards/rfc/short/rfc4301.md:507: RFC4301-5.2-1 has a STALE audit verdict -- what it judged changed: internal/component/ike/engine/apply.go::releaseSPD (func-scoped). This is NOT a line shift and ./le rfc reseal will refuse it. Re-read rfc4301 with the ze-rfc-audit skill (ai/skills/ze-rfc-audit.md)",
+      "standards/rfc/short/rfc4301.md:574: RFC4301-5.2-9 has a STALE audit verdict -- what it judged changed: internal/component/ike/engine/apply.go::releaseSPD (func-scoped). This is NOT a line shift and ./le rfc reseal will refuse it. Re-read rfc4301 with the ze-rfc-audit skill (ai/skills/ze-rfc-audit.md)"
+    ],
+    "findings": [
+      {
+        "message": "standards/rfc/short/rfc4301.md:507: RFC4301-5.2-1 has a STALE audit verdict -- what it judged changed: internal/component/ike/engine/apply.go::releaseSPD (func-scoped). This is NOT a line shift and ./le rfc reseal will refuse it. Re-read rfc4301 with the ze-rfc-audit skill (ai/skills/ze-rfc-audit.md)",
+        "check": "audits"
+      },
+      {
+        "message": "standards/rfc/short/rfc4301.md:574: RFC4301-5.2-9 has a STALE audit verdict -- what it judged changed: internal/component/ike/engine/apply.go::releaseSPD (func-scoped). This is NOT a line shift and ./le rfc reseal will refuse it. Re-read rfc4301 with the ze-rfc-audit skill (ai/skills/ze-rfc-audit.md)",
+        "check": "audits"
+      }
+    ]
   },
   "satisfaction": [
     {
       "key": "both_polarities",
-      "count": 2600
+      "count": 2599
     },
     {
       "key": "single_polarity",
-      "count": 499
+      "count": 498
     },
     {
       "key": "gap",
-      "count": 1307
+      "count": 1308
     },
     {
       "key": "partial-scope",
-      "count": 41
+      "count": 43
     },
     {
       "key": "one_polarity_unexcused",
@@ -54,7 +68,7 @@
     }
   ],
   "gaps": {
-    "requirements": 1307,
+    "requirements": 1308,
     "rfcs": 114,
     "top-rfcs": [
       {
@@ -108,15 +122,15 @@
     ]
   },
   "audit": {
-    "verdicts": 2422,
-    "fresh": 2422,
-    "shifted": 0,
-    "stale": 0,
-    "missing": 2525
+    "verdicts": 2429,
+    "fresh": 2400,
+    "shifted": 27,
+    "stale": 2,
+    "missing": 2519
   },
   "verify": {
     "command": "./le rfc check",
-    "stages": 67,
+    "stages": 69,
     "gate-stages": 1
   }
 }

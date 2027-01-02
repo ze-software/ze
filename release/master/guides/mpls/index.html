@@ -55,6 +55,7 @@ label-push entries, so Ze forwards labeled traffic without VPP.</p>
 <nav class="doc-toc" aria-labelledby="doc-toc-title"><details class="reading-outline" open><summary><h2 id="doc-toc-title">On this page</h2></summary><ol>
 <li><a href="#enabling-mpls">Enabling MPLS</a></li>
 <li><a href="#inspecting-the-forwarding-table">Inspecting the forwarding table</a></li>
+<li><a href="#checking-the-kernel-against-ze">Checking the kernel against Ze</a></li>
 <li><a href="#metrics">Metrics</a></li>
 <li><a href="#label-distribution">Label distribution</a>
 <ol>
@@ -79,7 +80,8 @@ traffic that the peer sends to Ze is lost.</li>
 <p>MPLS label processing is per-interface. Enable it on each interface that should
 accept labeled packets:</p>
 <pre><code class="language-ze">interface {
-    ethernet eth0 {
+    ethernet core {
+        mac { match 00:00:5e:00:53:01; }
         unit 0 {
             mpls {
                 enabled true
@@ -88,7 +90,7 @@ accept labeled packets:</p>
     }
 }
 </code></pre>
-<p>This sets <code>net.mpls.conf.eth0.input=1</code>. The global label-table size is the
+<p>This sets <code>net.mpls.conf.&lt;device&gt;.input=1</code>, where <code>&lt;device&gt;</code> is the Linux name of the card. The global label-table size is the
 <code>net.mpls.platform_labels</code> sysctl. It defaults to 0, which disables MPLS
 entirely, so ze writes the full 20-bit space (1048575) once, immediately before
 it programs its first label. An operator value set in the <code>sysctl {}</code> block is
@@ -163,6 +165,28 @@ for the main table and <code>1000</code> to <code>1999</code> for a network inst
 <code>show mpls forwarding</code> reads from the selected data plane's registered reader:
 the kernel AF_MPLS table and labeled IP routes under <code>kernel</code>, or VPP MPLS
 table 0 and VPP's labeled IP routes under <code>vpp</code>.</p>
+<h2 id="checking-the-kernel-against-ze">Checking the kernel against Ze</h2>
+<p>Another program can change or remove a label entry in the kernel. To compare the
+entries Ze installed with the ones the kernel holds:</p>
+<pre><code>ze show system drift | limit subsystem fib-kernel
+</code></pre>
+<p>The answer covers the IP routes and the swap and pop entries. A label finding has a
+subject such as <code>mpls label 1001</code> and one of three kinds:</p>
+<ul>
+<li><code>missing</code>: the kernel lost an entry that Ze installed</li>
+<li><code>extra</code>: the kernel has an entry of Ze that Ze does not want</li>
+<li><code>mismatch</code>: the outgoing labels, the next hop, the interface or the route table of
+a pop differ. <code>detail</code> says which.</li>
+</ul>
+<p>A push is an IP route, so its subject is the prefix. The check compares the next hop
+and the labels of each path, and shows both sides, such as <code>192.0.2.1 push 16001</code>
+against <code>192.0.2.1 push 16009</code>, or <code>192.0.2.1</code> alone when the labels are gone.</p>
+<p>Entries that an earlier run of Ze left are not in this answer: <code>ze show errors</code> lists
+the ones that Ze cannot remove, under <code>doctor-fib-sweep-incomplete</code>.</p>
+<p>A commit that removes a network instance can wait for a check that runs: Ze cannot take
+out a route with several next hops while the check lists the next hops of the kernel.</p>
+<p>On a kernel without MPLS, the check covers the IP routes. If Ze has label entries
+there, the status is <code>unavailable</code> and <code>error</code> gives the reason.</p>
 <h2 id="metrics">Metrics</h2>
 <ul>
 <li><code>ze_fibkernel_mpls_routes_installed</code> -- current MPLS labeled-route count.</li>
@@ -179,15 +203,15 @@ reservation -- see <a href="../rsvp-te/">RSVP-TE</a>.</li>
 <pre><code class="language-ze">ldp {
     lsr-id 10.0.0.1
     transport-address 10.0.0.1
-    interfaces eth0
-    interfaces eth1
+    interfaces core
+    interfaces branch
 }
 </code></pre>
 <ul>
 <li><code>lsr-id</code> -- this router's LSR identifier (IPv4 address format).</li>
 <li><code>transport-address</code> -- address advertised for the LDP TCP session.</li>
 <li><code>interfaces</code> -- a list entry per interface on which LDP Hello discovery runs
-(repeat the leaf for each interface).</li>
+(repeat the leaf for each interface, which you declare under <code>interface</code>).</li>
 <li><code>hello-interval</code> / <code>hello-hold-time</code> / <code>keepalive-time</code> -- optional soft-state
 timers (defaults 5s / 15s / 60s).</li>
 <li><code>hop-count-max</code> -- the largest Hop Count TLV value a Label Mapping can carry
@@ -301,10 +325,10 @@ the command fails and names <code>ze doctor</code>. It does not answer an empty 
         <footer>
             <div class="footer-inner">
                 <div class="footer-bottom">
-                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <span class="footer-copyright">© 2025-2027 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 31 December 2026 09:21 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 1 January 2027 20:55 UTC</span>
                 </div>
             </div>
         </footer>

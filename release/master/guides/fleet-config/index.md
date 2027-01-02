@@ -922,6 +922,14 @@ list with the row of that device, so a script reads the row under `data` in the
 JSON answer. `show fleet device` needs a name.
 <!-- source: internal/component/managed/cmd_reports.go -- handleFleetDeviceInventory, handleFleetDeviceHealth -->
 
+`show fleet sample storage` starts with `whole-hub`. When it is `true`, the
+totals are of the whole hub. When it is `false`, your account may not read every
+device: `used-bytes` and `oldest-sample` are then of the devices you may read,
+and the hub's budget, pressure, checkpoint state and refused reports are left at
+zero or `false` because your account may not see them, not because they were
+measured.
+<!-- source: internal/component/managed/hub/managed_history.go -- HistoryStorageStatus, QueryStorage -->
+
 `show doctor` and `show errors` report on the whole hub, so they can name
 devices that an account limited to some devices may not read. Allow them only to
 an account that may know the name of every device.
@@ -973,12 +981,18 @@ bus {
 | Leaf | Range | Default | Description |
 |------|-------|---------|-------------|
 | `interval` | `0..3600` seconds | `60` | Seconds between periodic metric sample reports advertised to connected clients. Set `0` to disable sampling. Configuration sync stays active. |
-| `retention-days` | `1..7` days | `7` | Maximum days the hub retains coarse metric history per device before old buckets expire. |
+| `retention-days` | `1..7` days | `7` | Maximum days the hub retains coarse metric history per device before old buckets expire. The hub drops whole 15-minute slots, so a full-range query starts up to 15 minutes later than this many days ago, and a set query up to one sampling interval later than that when the interval does not divide 15 minutes. |
 | `device-budget-bytes` | `4096..max` bytes | `1048576` (1 MiB) | Hard persisted byte cap per managed device, including indices, the retained latest observation, and write headroom. Oldest buckets evict first. |
 | `hub-budget-bytes` | `4096..max` bytes | `2147483648` (2 GiB) | Hard persisted byte cap across all managed devices on the hub. Reserves at least 4,096 bytes per declared device. |
 
 <!-- source: internal/component/plugin/yang/ze-plugin-conf.yang -- container history -->
 <!-- source: pkg/fleet/sample.go -- DefaultSampleIntervalSeconds, DefaultHistoryRetentionDays, DefaultHistoryPerDeviceBytes, DefaultHistoryHubBytes -->
+
+Each figure also has a maximum that no router reaches, such as 1 PiB of memory
+or 10 Pbit/s of traffic. The hub refuses a whole sample report that holds a
+larger value, and the refusal names the figure and the limit. `rejected-reports`
+in `show fleet sample storage` counts refused reports.
+<!-- source: pkg/fleet/sample.go -- AllSampleFigures, SampleReport.Validate -->
 
 #### What a set total covers and known limits
 
@@ -1047,16 +1061,15 @@ admitted.
 
 Measured on a 16-core Mac (`./le test integration stress-fleet`,
 `TestFleetHistorySetQueryCost`, 4,096 devices with 4 labels each and 1 full week
-of 1-minute history): one reduced week-long estate query holds
-`ManagedHistoryStore.mu` for `305.8 ms` in total in slices of at most
-`1.18 ms`, holds `ManagedServer.mu` for `0.62 ms` to copy device metadata, and
-allocates `1.70 MiB` (`1,787,664 B`). With two estate-query streams running
-concurrently against `5,205` arriving sample reports over `6.26 s`, arriving
-samples waited at most `8.02 ms` for the store lock, server-lock probes waited
-at most `0.57 ms`, and the hub answered `191.8` set queries per minute. At three
-set queries per estate or group dashboard refreshing no faster than every
-60 seconds, that throughput sustains up to `63` concurrently open estate/group
-dashboards (above the 50 queries/minute / 16-dashboard design floor).
+of 1-minute history), five runs on a quiet machine on 2027-01-01: one reduced
+week-long estate query holds `ManagedHistoryStore.mu` for `308` to `316 ms` in
+total, in slices of at most `0.75 ms`, and allocates about `1.8 MiB`. With two
+estate-query streams running against the sample reports of all 4,096 devices,
+arriving samples waited at most `14.8 ms` for the store lock, and the hub
+answered `185` to `193` set queries per minute. At three set queries per estate
+or group dashboard refreshing no faster than every 60 seconds, that throughput
+sustains about `60` concurrently open estate/group dashboards (above the
+50 queries/minute / 16-dashboard design floor). A busy hub machine answers fewer.
 <!-- source: internal/component/managed/hub/managed_history.go -- ManagedHistorySeries, historySetQueryMaxRunning, historySetQueryWaitTimeout -->
 <!-- source: internal/component/managed/hub/managed_history_perf_test.go -- TestFleetHistorySetQueryCost -->
 
@@ -1150,13 +1163,14 @@ the device reports the sequence gap (`fleet.receipt.gap`) on reconnect.
 ### Fleet Tasks
 
 The hub keeps a task for each piece of work it does on its devices, with one
-result for each device. Three kinds of work open a task:
+result for each device. Four kinds of work open a task:
 
 | Kind | Opened by |
 |------|-----------|
 | `config-push` | A new version of a device's configuration on the hub. Changes to several devices within five minutes can share one task |
 | `divergence-resolution` | `update fleet divergence name <client> adopt` and `request fleet divergence name <client> revert` |
-| `relayed-command` | `request fleet command label <key=value> run`, recorded when the devices have answered |
+| `diagnostic-run` | `request fleet tool id <tool> run <devices>` and the Fleet UI **Run diagnostic** action (at most 200 devices) |
+| `relayed-command` | `request fleet command label <key=value> run`, recorded with per-device answers. Ze refuses the command, and asks no device, when the hub cannot record its task |
 
 List the tasks, newest first, or open one to read its result for each device:
 
@@ -1170,8 +1184,10 @@ show fleet task | limit id task-12
 `actor`, `cursor`, `device`, `id`, `kind` and `state`. One answer holds the results of
 at most 128 devices. When `has-more` is true, repeat the command with `| limit id` and
 `| limit cursor <cursor>`. You see a task only when you may read one of its devices,
-and its counts cover only the devices you may read. The answers of a
-`relayed-command` task also need the right to run read commands on the device.
+and its counts cover only the devices you may read. The answers and the failure reasons
+of a `diagnostic-run` or `relayed-command` task also need the right to run read commands
+on the device, and the command line of a `relayed-command` task needs that right on one
+of its devices. Without it, Ze shows a note that says so.
 
 A task is `pending`, `running`, `waiting`, `succeeded`, `failed`, `partly-failed` or
 `canceled`. A configuration push to a device that is not connected is `waiting`: the
@@ -1193,13 +1209,20 @@ request fleet task id task-12 retry
 
 You need the right to do the same work on each device again. The answer lists the
 devices it left out and why. A device that a newer retry already covers is not tried
-twice. A divergence is retried only while the device and the hub still hold the
-versions that the decision named.
+twice. A configuration push is retried with the configuration the hub holds for the
+device now, not the one that failed. A divergence is retried only while the device and
+the hub still hold the versions that the decision named.
 
-Do not retry a `relayed-command` task: Ze opens the new task and sends no command, so it
-stays `pending`. That part is not built yet. Type the `request fleet command label` line
-again. `request fleet task id <id> cancel` ends such a task. It does not stop a
-configuration push or a divergence decision.
+`request fleet task id <id> retry` re-runs a `diagnostic-run` task using the
+tool's current registered command (refused if the tool no longer exists), and
+re-runs a `relayed-command` task when its kept command line was neither masked
+nor truncated at 1,024 JSON bytes (at most 200 devices; otherwise type
+`request fleet command label` again). `request fleet task id <id> cancel` stops
+an active `diagnostic-run` or `relayed-command` task on the devices that you may read,
+and the work on its other devices goes on. The results of those then decide how the task
+ends. The task is `canceled` when an account that may read all its devices cancels it,
+or when every one of its devices was canceled. A cancel does not stop a configuration
+push or a divergence decision.
 <!-- source: internal/component/managed/cmd_tasks_actions.go -- handleFleetTaskRetry, handleFleetTaskCancel, checkRetryDeviceRightAndPrecondition, executeRetrySideEffect -->
 <!-- source: internal/component/managed/hub/managed_tasks.go -- RetryTask, CancelTaskForDevices, IsRetryable -->
 
@@ -1456,12 +1479,13 @@ made on the client itself, the correction applies only when
 [the hold ends](#end-the-hold).
 <!-- source: internal/component/managed/relay_profile.go -- judgeRelayProfile, relayProfileHubFix, ReportRelayProfile -->
 
-Before you grant a profile that allows `update data key`, such as `admin`, note
-that this command can also write the password of the client's local
-administrator. That password still works after you remove `relay-profile`. To keep
-the hub from it, grant `read-only`, or a profile that denies `update data key`.
+A profile that allows `update data key` or `delete data key` still cannot change
+the client's local administrator login (`meta/auth/local/`), its hub-link
+settings (`meta/instance/`), or its managed state (`meta/managed/`): the device
+refuses those commands when the hub sends them.
 <!-- source: pkg/zefs/keys.go -- KeyLocalAdminPassword -->
-<!-- source: internal/component/config/storage/cli/data_rpc.go -- handleDataKeyUpdate -->
+<!-- source: internal/component/config/storage/cli/data_rpc_relayed.go -- hubLinkFromHubError, localLoginFromHubError -->
+<!-- source: internal/component/config/storage/cli/data_rpc.go -- handleDataKeyUpdate, handleDataKeyDelete -->
 
 On the hub, check `relay-grant` and `relay-profile` in `show fleet devices` or
 `show fleet device | limit name <name>`, then run commands with `request fleet

@@ -425,7 +425,7 @@
     {
       "id": "vpp",
       "category": "services",
-      "features": ["route-installation", "vpp-firewall-backend", "vpp-traffic-control-backend"],
+      "features": ["route-installation", "vpp-failure-lifecycle", "vpp-firewall-backend", "vpp-traffic-control-backend"],
       "title": "VPP Data Plane",
       "summary": "Try VPP forwarding on a lab router with a separate data plane.",
       "aliases": ["DPDK", "GoVPP", "userspace"],

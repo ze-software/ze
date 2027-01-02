@@ -143,7 +143,8 @@ Ze does not disable redirects.</p>
 addresses it backs:</p>
 <pre><code class="language-ze">interface {
     backend kernel;
-    ethernet eth0 {
+    ethernet lan {
+        mac { match 00:00:5e:00:53:01; }
         unit 0 {
             ipv4 {
                 address [ 192.0.2.251/24 ];
@@ -232,8 +233,9 @@ one of them is down. That is how a router hands the gateway over when an uplink
 fails, rather than only when VRRP itself stops.</p>
 <pre><code class="language-ze">interface {
     backend kernel;
-    ethernet eth1 { unit 0 { ipv4 { address [ 198.51.100.1/24 ]; } } }
-    ethernet eth0 {
+    ethernet wan { mac { match 00:00:5e:00:53:02; } unit 0 { ipv4 { address [ 198.51.100.1/24 ]; } } }
+    ethernet lan {
+        mac { match 00:00:5e:00:53:01; }
         unit 0 {
             ipv4 {
                 address [ 192.0.2.251/24 ];
@@ -243,7 +245,7 @@ fails, rather than only when VRRP itself stops.</p>
                         virtual-address [ 192.0.2.1 ];
                         priority 200;
                         track {
-                            interface eth1 {
+                            interface wan {
                                 priority-decrement 150;
                             }
                         }
@@ -254,8 +256,8 @@ fails, rather than only when VRRP itself stops.</p>
     }
 }
 </code></pre>
-<p>While <code>eth1</code> is down this router advertises 50 instead of 200, so a Backup
-configured at 100 takes the gateway. When <code>eth1</code> returns, the router advertises
+<p>While <code>wan</code> is down this router advertises 50 instead of 200, so a Backup
+configured at 100 takes the gateway. When <code>wan</code> returns, the router advertises
 200 again and takes it back (subject to <code>preempt</code>).</p>
 <p>The decrement changes preference, not eligibility. Ze remains Active until it
 receives a winning advertisement; it does not resign merely because an uplink
@@ -312,7 +314,8 @@ set them to version 3. Beside such a router, set version 3 on it, or set
 <code>version 2</code> on Ze's group:</p>
 <pre><code class="language-ze">interface {
     backend kernel;
-    ethernet eth0 {
+    ethernet lan {
+        mac { match 00:00:5e:00:53:01; }
         unit 0 {
             ipv4 {
                 address [ 192.0.2.251/24 ];
@@ -367,7 +370,8 @@ IP. Set <code>checksum rfc5798-compatible</code> on a group that shares its segm
 them:</p>
 <pre><code class="language-ze">interface {
     backend kernel;
-    ethernet eth0 {
+    ethernet lan {
+        mac { match 00:00:5e:00:53:01; }
         unit 0 {
             ipv4 {
                 address [ 192.0.2.251/24 ];
@@ -393,7 +397,8 @@ sums the message alone and refuses <code>rfc5798-compatible</code>.</p>
 RFC 9568 Section 5.2.9 makes the first address the advert's source identity:</p>
 <pre><code class="language-ze">interface {
     backend kernel;
-    ethernet eth0 {
+    ethernet lan {
+        mac { match 00:00:5e:00:53:01; }
         unit 0 {
             ipv6 {
                 address [ 2001:db8::2/64 ];
@@ -467,7 +472,7 @@ Ze also refuses the same keys ending in <code>proxy_arp_pvlan</code>.</p>
 <p>Ze checks the configured interface name and the kernel device name when it
 can resolve the device. An Ethernet interface can select the device by
 <code>os-name</code> or by hardware address, for example <code>mac { match 00:11:22:33:44:55; }</code>.
-For a VLAN, Ze checks both <code>eth0.100</code> and the sysctl spelling <code>eth0/100</code>.
+For a VLAN, Ze checks both <code>lan.100</code> and the sysctl spelling <code>lan/100</code>.
 Turn off proxy ARP there, or run the group on an interface without it.</p>
 <p>The same check runs on a runtime write: <code>set sysctl &lt;key&gt; &lt;value&gt;</code> that turns
 proxy ARP on for a device a running IPv4 VRRP group uses, or for <code>all</code> or
@@ -502,9 +507,12 @@ not to your config, and you do not declare it.</p>
 <p>It hangs off the device the interface's hardware selector names. If you pin an
 interface to a NIC with <code>mac/match</code>, or alias it with <code>os-name</code>, the virtual
 router lives on THAT NIC, and the kernel name it currently wears does not
-matter. Move the card to another slot, let the kernel rename it, and the group
-follows on the next commit. A group on a VLAN-tagged unit lives on the tag of
+matter. Move the card to another slot, or let the kernel rename it, and the group
+follows by itself. A group on a VLAN-tagged unit lives on the tag of
 the selected device, not on the tag of the name you chose.</p>
+<p>When a card goes and comes back, for example because its driver was loaded again, Ze builds
+the group on it within seconds, with no commit. Events that do not change the card of a group
+leave it alone: it keeps its state and its timers.</p>
 <p>The <code>device</code> label on ze's VRRP metrics and state-change events names that same
 resolved device. On an interface with no selector nothing changes, because the
 logical name and the kernel name are the same string. On a selected interface
@@ -514,15 +522,29 @@ dashboard or alert keyed on the old value follows it.</p>
 runs no virtual router at all. Ze does not fall back to a device that merely
 shares the interface's name: that device is not the link you asked to protect.
 The group starts when the selector answers exactly one device, and the daemon
-logs the reason while it does not. That log line says whether the group will
-retry: a group that never started waits for the next configuration apply.</p>
+logs the reason while it does not. <code>ze doctor</code> names the group until it runs. Ze starts a
+group whose network card is missing when the card appears, and looks for the card every 30
+seconds in case the message of the kernel was lost. After any other failure it tries
+again by itself, after 1 second at first and every 30 seconds at the longest.</p>
+<p>A missing card does not hold up your commits. You can change other interfaces meanwhile, and
+you can delete a bridge together with its group in one commit:</p>
+<pre><code>doctor-vrrp-group-waiting: VRRP group gateway (VRID 10) on lan unit 0 does not run: lan has no network card. Ze starts it when the card is there.
+fix: ze show interface
+</code></pre>
+<p>A commit does not wait for its groups. Ze starts, changes and stops them when it has
+accepted the commit, so a commit that fails changes no group. A group that cannot start
+does not refuse the commit: <code>ze doctor</code> shows <code>doctor-vrrp-group-waiting</code> with the last
+answer. Meanwhile the other groups keep their state and their timers.</p>
+<p>When you give an interface another name on the same network card, its group keeps the
+macvlan. The router resigns under the old name and takes part in the election again under
+the new one.</p>
 <p>A group that is ALREADY running is never stopped by a resolution failure. Ze
 cannot tell "this NIC is gone" from "I could not read the interface list this
 second", and treating the second as the first would fail a working master over
 for a transient error. A running group keeps the device it is on, and the
 ordinary liveness check decides whether it advertises there: if the NIC really
-did go away, the group stands down and comes back by itself when the NIC
-returns, with no commit from you.</p>
+did go away, the group stands down, <code>ze doctor</code> names it, and it comes back by
+itself when the NIC returns, with no commit from you.</p>
 <p>A host on the segment that resolves the virtual IP gets the <strong>virtual MAC</strong>, not
 the router's real MAC, so failover is transparent at L2: the address moves to a
 different router without the host's ARP or neighbour entry changing. Achieving
@@ -544,7 +566,7 @@ setup; teardown also retries settings no longer held by an active group.</p>
 <p>A few consequences of this mechanism are worth knowing:</p>
 <ul>
 <li><strong>Ze owns the parent's <code>arp_ignore</code>, <code>arp_filter</code>, and <code>rp_filter</code> while a
-group is active.</strong> It re-asserts them on every config apply, so if you also set
+group is active.</strong> It re-asserts them in and after every commit, so if you also set
 those knobs on the same interface unit, ze's values win for as long as VRRP
 runs there. Do not rely on a conflicting manual setting on a VRRP interface.</li>
 <li><strong>Two namespace-wide settings stay changed while IPv4 groups exist.</strong>
@@ -589,8 +611,8 @@ has no such race (Neighbor Solicitation is not a broadcast).</li>
 <td>Every group: state, priority, vrid, virtual addresses.</td>
 </tr>
 <tr>
-<td><code>show vrrp | limit name eth0</code></td>
-<td>Only the groups on one interface. <code>show vrrp eth0</code> is the same command. An interface that hosts no group is refused, and the refusal lists the interfaces that do.</td>
+<td><code>show vrrp | limit name lan</code></td>
+<td>Only the groups on one interface. <code>show vrrp lan</code> is the same command. An interface that hosts no group is refused, and the refusal lists the interfaces that do.</td>
 </tr>
 <tr>
 <td><code>show vrrp | statistics</code></td>
@@ -849,6 +871,15 @@ interface {
 interfaces, <code>version 2</code>, IPv4 <code>checksum rfc9568</code>, <code>preempt-delay-seconds &gt; 0</code>,
 and builds compiled without <code>ze_vpp</code> still fail closed on validation, commit,
 reload, and <code>ze doctor</code> when VRRP is configured under <code>interface backend vpp</code>.</p>
+<p><strong>Moving the interfaces between the kernel and VPP.</strong> One commit moves the groups too, in both
+directions. This router does not serve the virtual addresses from that commit until the groups
+run on the other side, and the other router takes them over after its usual timeout. A commit
+that changes <code>interface backend</code> and is then refused interrupts the groups in the same way, so
+choose a quiet moment. VPP refuses the default IPv4 checksum, so set
+<code>checksum rfc5798-compatible</code> on this router and its peers before you move.</p>
+<p><strong>When VPP refuses a group, or is restarting.</strong> The commit is accepted, and the other groups
+run. <code>ze doctor</code> names the group with the last answer of VPP (<code>doctor-vrrp-group-waiting</code>), and
+Ze tries again by itself. What the configuration alone decides is still refused at the commit.</p>
 <p><strong>Default instance only.</strong> Ze refuses a VRRP group on an interface that a named
 <a href="../network-instances/">network instance</a> lists. <code>track interface</code> can name such an
 interface, because VRRP reads only its link state.</p>
@@ -888,7 +919,8 @@ discard anything arriving with a lower TTL. A device that rewrites the TTL or
 filters link-local multicast will break the election.</p>
 <h2 id="diagnostics">Diagnostics</h2>
 <p>For the configuration, <code>ze doctor</code> runs the same verifier a commit runs, so the two can
-never disagree. It also asks the running daemon about checksum modes and filters.</p>
+never disagree. It also asks the running daemon about checksum modes, filters, and groups that
+wait.</p>
 <table>
 <thead>
 <tr>
@@ -900,6 +932,10 @@ never disagree. It also asks the running daemon about checksum modes and filters
 <tr>
 <td><code>doctor-vrrp-config-invalid</code></td>
 <td>A cross-leaf rule was broken (for example <code>accept-mode</code> with <code>version 2</code>, or <code>track</code> on the address-owner group).</td>
+</tr>
+<tr>
+<td><code>doctor-vrrp-group-waiting</code></td>
+<td>Ze accepted a group and it does not run as the configuration says. The message has the last answer: no network card, a missing device, VPP, or a commit that is open. It also names a running group whose network card is gone, and a group that the configuration no longer has and that Ze could not remove. Ze starts a group without a card when the card is there, and tries again by itself in the other cases</td>
 </tr>
 <tr>
 <td><code>doctor-vrrp-checksum-mismatch</code></td>
@@ -915,7 +951,7 @@ never disagree. It also asks the running daemon about checksum modes and filters
 </tr>
 <tr>
 <td><code>doctor-vpp-vrrp-plugin</code></td>
-<td>VRRP groups exist under <code>interface backend vpp</code> while VPP's <code>vrrp_plugin.so</code> binary APIs are unavailable on the live VPP API socket (or <code>vpp_plugin.so</code> was not loaded in an external VPP's <code>startup.conf</code>).</td>
+<td>VRRP groups exist under <code>interface backend vpp</code> while VPP's <code>vrrp_plugin.so</code> binary APIs are unavailable on the live VPP API socket (or <code>vpp_plugin.so</code> failed to load).</td>
 </tr>
 </tbody>
 </table>
@@ -973,10 +1009,10 @@ never disagree. It also asks the running daemon about checksum modes and filters
         <footer>
             <div class="footer-inner">
                 <div class="footer-bottom">
-                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <span class="footer-copyright">© 2025-2027 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 31 December 2026 22:30 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 2 January 2027 09:04 UTC</span>
                 </div>
             </div>
         </footer>

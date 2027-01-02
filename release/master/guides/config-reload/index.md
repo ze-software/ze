@@ -167,6 +167,7 @@ environment {
 | One service fails after another moved | Ze moves the services that already moved back to their old addresses (with waiting-for-device fallback on named instances so a lost VRF device never blocks rollback), and the whole reload fails |
 | One service takes an address another gives up | Ze moves those two services last and logs `sequenced listener migration (brief gap expected)`. An address cannot be bound before it is released, so a bind that fails here fails the reload as above |
 | The reload leaves a running MCP, REST or gRPC server without a credential to check | The reload is refused on any address, loopback included (a closed service with zero listeners is not refused for a missing login) |
+| An enabled `environment mcp` block names a non-loopback address without TLS while MCP runs | The reload is refused, also when `--mcp` or `ze.mcp.listen` supplies the address MCP binds |
 | A web server in insecure mode | The reload is refused if it would move that server to a non-loopback address |
 | A looking glass | An unchanged `auth-mode open` looking glass can move to public listen addresses. A `secret` or `user` looking glass requires TLS on every non-loopback address |
 <!-- source: internal/component/ssh/listener_open.go -- openListener, refuseAbsentDevice -->
@@ -176,6 +177,7 @@ environment {
 <!-- source: internal/component/telemetry/exporter/server.go -- Exporter.Reconfigure -->
 <!-- source: cmd/ze/hub/service_mcp.go -- mcpServerHandle.Reconfigure -->
 <!-- source: cmd/ze/hub/listener_migrate.go -- migrateListeners, rollbackAppliedListeners, detectConflicts, checkReloadExposure, checkServiceExposure -->
+<!-- source: cmd/ze/hub/mgmt_auth_reload.go -- checkMCPWrittenExposure -->
 
 ## BGP Globals
 
@@ -196,7 +198,7 @@ warnings. A reload that fails restores the previous values.
 | Change | Why |
 |--------|-----|
 | Hub listen address/port | Listener cannot be changed at runtime |
-| SSH server settings other than its `server` addresses and `allow-from`/`deny-from` | A reload moves the SSH listeners (`Server.Reconfigure`) and swaps `allow-from`/`deny-from` (or referenced `policy address-group` members) atomically without rebinding; every other SSH setting is read when the server is built |
+| SSH server settings other than its `server` addresses and `allow-from`/`deny-from` | A reload moves the SSH listeners (`Server.Reconfigure`) and swaps `allow-from`/`deny-from` (or referenced `policy address-group` members) atomically without rebinding; every other setting of `environment ssh` is read when the server is built. `system ssh heartbeat` needs no restart: Ze reads it for each monitored commit (`commit monitored` is not available yet) |
 | The web or MCP authentication MODE | Both choose it once, when they are built. A reload that asks for a different mode fails the whole commit before anything is applied (`enabled` on a running MCP server can be toggled live) |
 | Running gNMI `auth-mode`, `secret`, `tls.cert`, or `tls.key` | A running gNMI server keeps its boot authentication and TLS settings until `ze` restarts. A reload that changes any of them is refused before PKI install or plugin apply, naming the changed leaf and the restart remedy (`cmd/ze/hub/mgmt_auth_reload.go` `checkGNMIAuthReload`). Listen addresses, `network-instance`, and config-driven `enabled` state reload live |
 | Running looking-glass `auth-mode` or `secret` | A running looking glass keeps its boot `auth-mode` and `secret` until `ze` restarts. A reload that changes either is refused before PKI install or plugin apply, naming the changed leaf and the restart remedy (`cmd/ze/hub/mgmt_auth_reload.go` `checkLGAuthReload`). An unchanged `open`-mode looking glass can still migrate its listen addresses live |
@@ -216,6 +218,7 @@ never authenticated it, and is re-checked only against its `login-service` set.
 <!-- source: internal/component/lg/auth.go -- LGServer.callerSessionStillValid -->
 <!-- source: internal/component/web/auth.go -- SessionStore.validateToken, webSession -->
 <!-- source: internal/component/ssh/pubkey.go -- authenticatePublicKeyResult -->
+<!-- source: cmd/ze/hub/ssh_heartbeat.go -- routerHeartbeat -->
 
 ## Error Handling
 
@@ -389,7 +392,7 @@ Ze refuses a commit that takes an address off its interface while BGP names that
 address. The running configuration and the sessions stay as they are:
 
 ```
-bgp peer customer-a connection local ip: this commit removes 192.0.2.1 from interface eth0, and no other interface has it
+bgp peer customer-a connection local ip: this commit removes 192.0.2.1 from interface uplink, and no other interface has it
 the BGP session of customer-a uses this address and could not come back without it
 fix: keep the address on an interface, or change the peer in the same commit: "set bgp peer customer-a connection local ip <address>" or "delete bgp peer customer-a"
 ```

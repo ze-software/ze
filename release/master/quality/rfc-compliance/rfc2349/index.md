@@ -162,8 +162,8 @@ Source: [data/rfc/rfc2349.json](../../../../../data/rfc/rfc2349.json).
 
 | Requirement | Text | Level | Section | Tests |
 |---|---|---|---|---|
-| `RFC2349-x-1` | If the server is willing to accept the timeout option, it sends an Option Acknowledgment (OACK) to the client. The specified timeout value must match the value specified by the client. (§Timeout Interval Option Specification) | MUST | Timeout | **positive:** `unit/verify` [`TestRFC2349ServerAcknowledgesTimeout`](https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/rfc2349_timeout_test.go#L16). **negative:** `unit/verify` [`TestRFC2349ServerAcknowledgesTimeout`](https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/rfc2349_timeout_test.go#L20) |
-| `RFC2349-x-2` | The number of seconds to wait before retransmitting, specified in ASCII. Valid values range between "1" and "255" seconds, inclusive. (§Timeout Interval Option Specification) | MUST | Timeout | **positive:** `unit/verify` [`TestRFC2349ServerDeclinesTimeoutOutOfRange`](https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/rfc2349_timeout_test.go#L55). **negative:** `unit/verify` [`TestRFC2349ServerDeclinesTimeoutOutOfRange`](https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/rfc2349_timeout_test.go#L57) |
+| `RFC2349-x-1` | If the server is willing to accept the timeout option, it sends an Option Acknowledgment (OACK) to the client. The specified timeout value must match the value specified by the client. (§Timeout Interval Option Specification) | MUST | Timeout | **positive:** `unit/verify` [`TestRFC2349ServerAcknowledgesTimeout`](https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/rfc2349_timeout_test.go#L19). **negative:** `unit/verify` [`TestRFC2349ServerAcknowledgesTimeout`](https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/rfc2349_timeout_test.go#L23) |
+| `RFC2349-x-2` | The number of seconds to wait before retransmitting, specified in ASCII. Valid values range between "1" and "255" seconds, inclusive. (§Timeout Interval Option Specification) | MUST | Timeout | **positive:** `unit/verify` [`TestRFC2349ServerDeclinesTimeoutOutOfRange`](https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/rfc2349_timeout_test.go#L58). **negative:** `unit/verify` [`TestRFC2349ServerDeclinesTimeoutOutOfRange`](https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/rfc2349_timeout_test.go#L60) |
 | `RFC2349-x-3` | In Read Request packets, a size of "0" is specified in the request and the size of the file, in octets, is returned in the OACK. (§Transfer Size Option Specification) | MUST | Transfer | **positive:** `unit/verify` [`TestRFC2349ClientTsize`](https://github.com/ze-software/ze/blob/main/internal/core/fetch/rfc2349_client_test.go#L17). **positive:** `unit/verify` [`TestRFC2349TsizeRRQReturnsActualSize`](https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/rfc2349_tsize_test.go#L32). **negative:** `unit/verify` [`TestRFC2349ClientTsize`](https://github.com/ze-software/ze/blob/main/internal/core/fetch/rfc2349_client_test.go#L20). **negative:** `unit/verify` [`TestRFC2349TsizeRRQReturnsActualSize`](https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/rfc2349_tsize_test.go#L37) |
 | `RFC2349-x-4` | In Write Request packets, the size of the file, in octets, is specified in the request and echoed back in the OACK. (§Transfer Size Option Specification) | MUST | Transfer | **positive:** no positive test. **negative:** no negative test. **{gap}:** ze serves no write request and no owner decision declines writes: internal/plugins/tftpserver/handler.go answers every WRQ with an Illegal Operation error (write not supported, TestTFTPWriteRejected), so no WRQ tsize is echoed in an OACK |
 | `RFC2349-x-5` | If the file is too large for the client to handle, it may abort the transfer with an Error packet (error code 3). (§Transfer Size Option Specification) | MAY | Transfer | **positive:** `unit/verify` [`TestRFC2349ClientAbortsTooLargeFile`](https://github.com/ze-software/ze/blob/main/internal/core/fetch/rfc2349_client_test.go#L61). **negative:** `unit/verify` [`TestRFC2349ClientAbortsTooLargeFile`](https://github.com/ze-software/ze/blob/main/internal/core/fetch/rfc2349_client_test.go#L63) |
@@ -187,8 +187,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. RFC 
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC2349ServerAcknowledgesTimeout`](https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/rfc2349_timeout_test.go#L20) | unit/verify | mutant, verified |
-| positive | [`TestRFC2349ServerAcknowledgesTimeout`](https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/rfc2349_timeout_test.go#L16) | unit/verify | mutant, verified |
+| negative | [`TestRFC2349ServerAcknowledgesTimeout`](https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/rfc2349_timeout_test.go#L23) | unit/verify | mutant, verified |
+| positive | [`TestRFC2349ServerAcknowledgesTimeout`](https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/rfc2349_timeout_test.go#L19) | unit/verify | mutant, verified |
 
 ### [`RFC2349-x-2`](#rfc2349-x-2)
 
@@ -198,8 +198,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. RFC 
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC2349ServerDeclinesTimeoutOutOfRange`](https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/rfc2349_timeout_test.go#L57) | unit/verify | mutant, verified |
-| positive | [`TestRFC2349ServerDeclinesTimeoutOutOfRange`](https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/rfc2349_timeout_test.go#L55) | unit/verify | mutant, verified |
+| negative | [`TestRFC2349ServerDeclinesTimeoutOutOfRange`](https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/rfc2349_timeout_test.go#L60) | unit/verify | mutant, verified |
+| positive | [`TestRFC2349ServerDeclinesTimeoutOutOfRange`](https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/rfc2349_timeout_test.go#L58) | unit/verify | mutant, verified |
 
 ### [`RFC2349-x-3`](#rfc2349-x-3)
 

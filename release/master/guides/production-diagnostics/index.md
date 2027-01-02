@@ -58,7 +58,7 @@ angle brackets with your own. If you need help, [prepare a report](#get-help).
 | [Latency or reachability](#18-latency-and-reachability) | `monitor ping <destination>` |
 | [Process killed](#9-process-killed-oom-signal) | Check the service log and `journalctl -k -b` on a systemd host |
 | [Route, link, or address changes](#2-bgp-session-flapping) | `monitor system netlink all` |
-| [Packet-level debugging](#live-packet-capture) | `show capture interface eth0 format text tcp port 179 \| first 10` |
+| [Packet-level debugging](#live-packet-capture) | `show capture interface uplink format text tcp port 179 \| first 10` |
 | [Config commits but does nothing](#13a-config-accepted-but-the-feature-does-nothing) | `ze doctor '\|' json` (look for `doctor-config-root-unclaimed`) |
 
 <!-- source: internal/component/bgp/plugins/cmd/policy/handler.go -- handleShowPolicyChain -->
@@ -214,15 +214,15 @@ unavailable, the start command reports why it could not start the capture.
 
 #### Live packet capture
 
-Replace `eth0` and `179` with the interface and TCP port used by the peer.
+Replace `uplink` and `179` with the interface and TCP port used by the peer.
 Choose the text summary for a quick look or a timed capture for later analysis.
 Capture filters accept IPv4/IPv6 addresses, CIDR prefixes, port names (such as
 `bgp`), and hardware addresses, and refuse hostnames before BPF compilation so
 live capture never performs a DNS lookup.
 
 ```
-show capture interface eth0 format text tcp port 179 | first 20
-show capture interface eth0 duration 10s format pcap tcp port 179
+show capture interface uplink format text tcp port 179 | first 20
+show capture interface uplink duration 10s format pcap tcp port 179
 ```
 <!-- source: internal/plugins/diag/cmd/capture_interface_linux.go -- handleCaptureInterface, compileBPF -->
 
@@ -1379,23 +1379,94 @@ show audit | limit operation <id>
 
 ## Dataplane Drift
 
-`show system drift` runs read-only intent-versus-actual checks across registered dataplane subsystems (`firewall`, `fib-kernel`, and `interface`).
+`show system drift` runs read-only intent-versus-actual checks across registered dataplane subsystems. A subsystem is listed when its plugin runs:
+
+| Subsystem | What is compared |
+|-----------|------------------|
+| `firewall` | The firewall tables Ze applied |
+| `fib-kernel` | The IP routes and MPLS labels Ze installed in the Linux kernel |
+| `fib-vpp` | The IP routes and MPLS labels Ze installed in VPP |
+| `interface` | The interfaces Ze configured |
+| `ipsec` | The Child SAs of each connected IPsec peer. A Child SA that should exist and does not is a finding. An old one beside it is not, because a rekey holds both for a moment |
+<!-- source: internal/component/plugin/server/drift.go -- listPluginDriftSubsystems, collectPluginDrift -->
+<!-- source: internal/component/ike/engine/drift_check.go -- answerDriftCheck -->
+<!-- source: internal/plugins/fib/vpp/drift.go -- checkDriftWhile -->
 
 ```
 show system drift
 show system drift | limit subsystem firewall
 show system drift | limit subsystem fib-kernel
+show system drift | limit subsystem fib-vpp
 show system drift | limit subsystem interface
+show system drift | limit subsystem ipsec
 ```
 
-Each subsystem check runs with a 5-second timeout and returns up to 64 findings (`missing`, `extra`, or `mismatch`). Divergences and read errors also surface as `doctor-dataplane-drift` warnings in `show doctor`.
+Each subsystem check has 15 seconds, which is enough for a full table on VPP, and returns up to 64 findings (`missing`, `extra`, or `mismatch`). All the checks of one run have 30 seconds together. A plugin that does not answer in time gives `error` for its own subsystems, and the others are still checked. When you interrupt a check, one that waits for its turn is not run, and one that already reads goes on to its end. Divergences and read errors also surface as `doctor-dataplane-drift` warnings in `show doctor`.
 
-The `fib-kernel` check compares every route table. A finding names a route of the main table by its prefix alone, and any other route by its prefix and table, such as `10.0.0.0/8 table 1001`.
-<!-- source: internal/plugins/fib/kernel/drift.go -- checkDrift -->
+With `firewall backend vpp`, the `firewall` check answers `unavailable` once tables are applied, because Ze does not read the firewall back from VPP. The answer names the `vppctl` commands that show what VPP holds.
+<!-- source: internal/plugins/firewall/vpp/backend_linux.go -- backend.ReadbackUnavailable -->
+
+The `fib-kernel` check compares every route table. For a route, it compares the metric and, for each path, the next hop and the MPLS labels pushed on it. A route with labels is shown as `192.0.2.1 push 16001/24001`, and one with several paths as `192.0.2.1; 192.0.2.2`. A finding names a route of the main table by its prefix alone, and any other route by its prefix and table, such as `10.0.0.0/8 table 1001`. It names a label as `mpls label 1001`. `checked` counts routes and labels together, and the 64 findings cover both, routes first.
+<!-- source: internal/plugins/fib/kernel/drift.go -- checkDriftWhile -->
+<!-- source: internal/plugins/fib/kernel/mplsdrift.go -- checkLabelDrift -->
+<!-- source: internal/plugins/fib/kernel/routepaths.go -- wantedForwarding, pathForwarding -->
 <!-- source: internal/plugins/fib/kernel/routekey.go -- routeKey.String -->
-<!-- source: internal/core/drift/drift.go -- CheckAll, Check, MaxFindingsPerSubsystem, defaultCheckTimeout -->
+<!-- source: internal/core/drift/drift.go -- CheckAll, Check, MaxFindingsPerSubsystem, CheckTimeout, SweepTimeout -->
+<!-- source: internal/component/plugin/server/drift.go -- collectPluginDriftWithin, queryPluginDrift -->
+<!-- source: pkg/plugin/sdk/sdk_dispatch.go -- handleBridgeCallback -->
 <!-- source: internal/core/drift/register.go -- CodeDoctorDataplaneDrift, checkDataplaneDrift -->
 <!-- source: internal/component/cmd/show/drift.go -- handleShowSystemDrift -->
+
+### Background checks
+
+Ze also checks for drift by itself, every 300 seconds unless you change it, and
+raises the warning `doctor-dataplane-drift` when one finds drift. Read the warning
+with `show warnings`, and the findings with `show system drift`.
+
+```ze
+set system diagnostics drift-interval 60
+```
+
+The range is 0 to 86400 seconds, and 0 turns the background checks off. The
+variable `ze.system.diagnostics.drift-interval` overrides the configuration, and the
+option `--system-diagnostics-drift-interval` overrides both. A commit applies a new
+interval at once, with no restart. The first check runs one full interval after
+Ze starts or after the interval changes, so a router that is still installing its
+routes is not reported.
+
+**On a router that forwards with VPP, each check stops the traffic while VPP lists its
+routes:** about 4.5 seconds for 1,000,000 routes, and less for a smaller table. A protocol that
+detects a failure in less time than the stop, such as BFD, can take it for a failure of
+the router. Set the interval to 0 if the table is large, and check by hand when a stop
+is acceptable.
+
+The background checks are not the only ones, and an interval of 0 does not turn these
+off:
+
+| Started by | What to do |
+|------------|------------|
+| `show system drift` | To check another subsystem without the stop, name it, as in `show system drift \| limit subsystem ipsec` |
+| `show doctor`, and `show system diagnostics`, which includes it | Do not run them from a script that repeats |
+| The MCP resource `ze://diagnostics`, which is the answer of `show system diagnostics` | Do not let a client poll it |
+| `request support archive`, in its `drift` module | Run it when a stop is acceptable, or name the other modules |
+<!-- source: internal/plugins/fib/vpp/drift.go -- checkDriftWhile, compareWithVPP -->
+<!-- source: internal/component/cmd/show/diagnostics.go -- diagnosticsDoctor -->
+<!-- source: internal/component/mcp/resources.go -- readDiagnosticsResource -->
+<!-- source: internal/component/support/runtime_collectors.go -- collectDrift -->
+
+| The check finds | The warning |
+|-----------------|-------------|
+| Drift | Is raised, one for each subsystem, and updated when the number of findings changes |
+| No drift | Is cleared |
+| A dataplane it could not read | Stays as it was, because nothing shows that the drift ended |
+| A subsystem that is gone, because its plugin was removed or stopped | Is cleared after ten minutes |
+
+With `drift-interval 0`, Ze withdraws these warnings at once, because nothing
+would correct them. The metrics of the background checks, and the alerts to write on
+them, are in [Prometheus metrics](../monitoring/index.md#dataplane-drift-metrics).
+<!-- source: internal/core/drift/monitor.go -- SetInterval, sweep, raiseWarning, expireAbsent, withdraw -->
+<!-- source: internal/component/config/system/yang/ze-system-conf.yang -- leaf drift-interval -->
+<!-- source: cmd/ze/hub/main_system.go -- applyDriftInterval -->
 
 ## Firewall Decision Trace
 

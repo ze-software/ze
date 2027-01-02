@@ -72,7 +72,7 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Nightly-only evidence | 0 |
 | Test tags | 23 |
 | Tests linked to requirements | 22 |
-| Recorded audit verdicts | 5 |
+| Recorded audit verdicts | 6 |
 | Fault test records | 20 |
 | Summary | `standards/rfc/short/rfc9072.md` |
 | Requirement table | `standards/rfc/requirements/rfc9072.md` |
@@ -247,7 +247,7 @@ Audit verdict: not reviewed: no reviewer has checked whether these tests enforce
 
 It is not considered a fatal error to receive an OPEN message whose (non-extended) Optional Parameters Length value is not 255 and whose first Optional Parameter type code is 255 -- in this case, the encoding of this specification MUST be used for decoding the message. (S3)
 
-Audit verdict: not reviewed: no reviewer has checked whether these tests enforce the requirement
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Independent rejudgment 2027-01-02 by reading the tree, no test and no break run by the auditor. RFC 9072 Section 3: 'It is not considered a fatal error to receive an OPEN message whose (non-extended) Optional Parameters Length value is not 255 and whose first Optional Parameter type code is 255 -- in this case, the encoding of this specification MUST be used for decoding the message.' message.UnpackOpen decides this for every OPEN a session, a plugin or BMP reads. Lengths 1, 4, 42 and 254 with first type 255 decode in the extended format with the parameters sent. The negative now isolates the type octet: with length 255 and type 2, octets that the extended format would accept fail as a short classic OPEN, and the same octets with type 255 decode. The records break the length half and the type half of the one condition. KNOWN REST: internal/mrt/context.go::openEvidence, which reads a recorded OPEN, and internal/analyze/bgpconn.go::bgpPeerOptionalParams of the developer command `le mrt`, which TestAnalyzePeerASReadsExtendedOpen reads without a tag. Neither receives an OPEN in the daemon. By reading, both take the extended format on the type alone.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|

@@ -96,6 +96,8 @@
 </ol></li>
 <li><a href="#hardware-tuning">Hardware Tuning</a></li>
 <li><a href="#kernel-crash-capture">Kernel Crash Capture</a></li>
+<li><a href="#background-drift-checks">Background Drift Checks</a></li>
+<li><a href="#ssh-heartbeat">SSH Heartbeat</a></li>
 <li><a href="#message-bus-delivery">Message Bus Delivery</a>
 <ol>
 <li><a href="#opt-in-pre-policy-adj-rib-in-pre-policy-rib">Opt-in Pre-Policy Adj-RIB-In (pre-policy-rib)</a></li>
@@ -631,8 +633,8 @@ its own <code>@&lt;name&gt;</code> namespace and tab completion scoped to its ki
 <li><code>port-group &lt;name&gt; { port [ 80 443 8080-8090 ]; }</code> (<code>policy:port-member</code>) —
 single decimal ports and inclusive ranges (<code>1-65535</code>), one per entry (no
 comma-lists).</li>
-<li><code>interface-group &lt;name&gt; { interface [ eth0 eth1 ]; }</code>
-(<code>policy:interface-member</code>) — exact Linux interface names (<code>1-15</code> bytes, no
+<li><code>interface-group &lt;name&gt; { interface [ uplink printer ]; }</code>
+(<code>policy:interface-member</code>) — exact interface names of the configuration (<code>1-15</code> bytes, no
 trailing <code>*</code> wildcard).</li>
 <li><code>mark-group &lt;name&gt; { mark [ 100 0x200 ]; }</code> (<code>policy:mark-member</code>) —
 unsigned 32-bit decimal or <code>0x</code> hex marks without masks (definition only; no
@@ -866,6 +868,8 @@ interfaces through the raw IPv4 transport. For IPv6, it uses the OSPFv3 raw IPv6
 transport (<code>ff02::5</code> / <code>ff02::6</code>) and the OSPFv3 prefix model
 (Intra-Area-Prefix, Link, AS-External, and NSSA LSAs). Both families install
 selected routes through the shared Loc-RIB -&gt; sysrib -&gt; fibkernel path.</p>
+<p>Declare each interface that a protocol example on this page names under <code>interface</code>, with the
+<a href="#binding-by-hardware-mac-macmatch">card to bind</a>.</p>
 <pre><code class="language-ze">ospf {
     router-id 10.0.0.1
     reference-bandwidth 100000
@@ -878,7 +882,7 @@ selected routes through the shared Loc-RIB -&gt; sysrib -&gt; fibkernel path.</p
     }
 
     interfaces {
-        interface eth0 {
+        interface core {
             area 0.0.0.0
             network-type point-to-point
             hello-interval 10
@@ -996,10 +1000,10 @@ takes its default from the border router's summary-LSA.</p>
         }
     }
     interfaces {
-        interface eth0 {
+        interface core {
             area 0.0.0.0
         }
-        interface eth1 {
+        interface branch {
             area 0.0.0.9
         }
     }
@@ -1018,11 +1022,11 @@ takes its default from the border router's summary-LSA.</p>
             }
         }
         interfaces {
-            interface eth0 {
+            interface core {
                 area 0.0.0.0
                 network-type point-to-point
             }
-            interface eth1 {
+            interface branch {
                 area 0.0.0.9
                 network-type point-to-point
             }
@@ -1061,7 +1065,7 @@ all refuse such a configuration with the same message, which names the fix.</p>
         }
     }
     interfaces {
-        interface eth0 {
+        interface core {
             area 0.0.0.0
             authentication {
                 mode inherit
@@ -1128,7 +1132,7 @@ ospf {
         }
     }
     interfaces {
-        interface eth0 {
+        interface core {
             area 0.0.0.0
         }
     }
@@ -2518,6 +2522,7 @@ table records the URLs that run read.</p>
     }
 }
 </code></pre>
+<p><code>irq-affinity</code> and <code>ethtool</code> take the name that Linux gives the card, here <code>eth0</code>.</p>
 <table>
 <thead>
 <tr>
@@ -2601,6 +2606,77 @@ because the image is written by a kexec-staged capture kernel that Ze stages
 nowhere else. Where the architecture allows it, the readiness block reports it
 as unarmed with the shortfall in bytes until the crash directory has room for an
 image sized to the target's RAM.</p>
+<h2 id="background-drift-checks">Background Drift Checks</h2>
+<p>Ze compares what it programmed with what the dataplane holds while it serves
+traffic, and raises the warning <code>doctor-dataplane-drift</code> when they differ.</p>
+<pre><code class="language-ze">system {
+    diagnostics {
+        drift-interval 60;
+    }
+}
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>Path</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>diagnostics/drift-interval</code></td>
+<td>Seconds between two checks, 0 to 86400 (default 300). 0 turns the background checks off, and <code>show system drift</code> still checks when you run it</td>
+</tr>
+</tbody>
+</table>
+<p><code>ze.system.diagnostics.drift-interval</code> overrides this leaf, and
+<code>--system-diagnostics-drift-interval</code> overrides both. A commit applies a new value
+without a restart. What the checks report is in
+<a href="../production-diagnostics/#dataplane-drift">Dataplane Drift</a>.</p>
+<h2 id="ssh-heartbeat">SSH Heartbeat</h2>
+<p><a href="../config-editor/#commit-monitored"><code>commit monitored</code></a> uses these settings. It rolls a
+change back when too many heartbeats in a row get no answer from the operator's client.</p>
+<pre><code class="language-ze">system {
+    ssh {
+        heartbeat {
+            interval 2;
+            loss-limit 10;
+        }
+    }
+}
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>Path</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>ssh/heartbeat/interval</code></td>
+<td>Seconds between two heartbeats, 1 to 60 (default 1)</td>
+</tr>
+<tr>
+<td><code>ssh/heartbeat/loss-limit</code></td>
+<td>Losses in a row that roll a change back, 1 to 60 (default 3)</td>
+</tr>
+</tbody>
+</table>
+<p>Raise them on a router behind a slow or unreliable line. An operator can set the
+same two values on their own machine (<a href="../cli/#ssh-heartbeat">SSH heartbeat</a>).
+Ze uses the two values of one side and never mixes them: it takes the side whose
+interval times loss limit is longer, and the router's when both are equal.</p>
+<p>Ze reads these leaves again for each monitored commit, so a change needs no
+restart. The interval times the loss limit must be shorter than the
+<a href="../cli/#ssh-idle-timeout">SSH idle timeout</a>, or Ze refuses the monitored commit.
+An idle timeout of 0 sets no such limit. It must also be shorter than the period of
+the commit: with 2 and 10, Ze refuses <code>commit monitored 20</code>, and 21 is the shortest
+that it accepts (<a href="../config-editor/#how-long-the-period-must-be">How long the period must be</a>).</p>
+<p><code>ze.system.ssh.heartbeat.interval</code> and <code>ze.system.ssh.heartbeat.loss-limit</code>
+override these leaves, and the options <code>--system-ssh-heartbeat-interval</code> and
+<code>--system-ssh-heartbeat-loss-limit</code> override both. The other SSH settings are in
+the <a href="#environment-block">environment block</a>.</p>
 <h2 id="message-bus-delivery">Message Bus Delivery</h2>
 <p>Every participant on Ze's message bus — BGP peers and groups, bus endpoints
 (<code>bus { endpoint &lt;name&gt; { ... } }</code>), and plugins with their own configuration
@@ -3581,7 +3657,8 @@ family (RFC 9252 Sections 5 and 7).</p>
 <p>Enable MPLS label processing on an interface (Linux LSR). This sets
 <code>net.mpls.conf.&lt;iface&gt;.input=1</code>; the global label-table size is set via
 the <code>net.mpls.platform_labels</code> sysctl.</p>
-<pre><code class="language-ze">interface ethernet eth0 {
+<pre><code class="language-ze">interface ethernet core {
+    mac { match 00:00:5e:00:53:01; }
     unit 0 {
         mpls { enabled true }
     }
@@ -3641,7 +3718,7 @@ unless an explicit <code>system-id</code> is given.</p>
     lsp-lifetime 1200
     hostname r1
     interfaces {
-        interface eth0 {
+        interface core {
             circuit-type point-to-point
             metric 10
             hello-interval 10
@@ -3649,7 +3726,7 @@ unless an explicit <code>system-id</code> is given.</p>
             priority 64
             address-family ipv4-unicast { }
         }
-        interface eth1 {
+        interface branch {
             passive true
         }
     }
@@ -3682,7 +3759,7 @@ Level 2. Replace both redacted secrets with the keys agreed with your neighbors.
         key-chain area-key      # L1 LSP/CSNP/PSNP
     }
     interfaces {
-        interface eth0 {
+        interface core {
             level-1 {
                 key-chain iih-key    # L1 Hellos on this circuit
             }
@@ -4260,18 +4337,18 @@ kernel backend, verification rules, reload logic, doctor checks, and Prometheus
 gauges are implemented, and QEMU tests prove them on Ze's runtime kernel. Bonds
 on VPP (<code>backend vpp</code>) work too.</p>
 <pre><code class="language-ze">interface {
-    ethernet eth0 {
+    ethernet uplink-a {
         mac {
             match 02:00:5e:10:00:01;
         }
     }
-    ethernet eth1 {
+    ethernet uplink-b {
         mac {
             match 02:00:5e:10:00:02;
         }
     }
     bond bond0 {
-        member [ eth0 eth1 ];
+        member [ uplink-a uplink-b ];
         mode 802.3ad;
         hash-policy layer2+3;
         min-links 1;
@@ -4356,7 +4433,7 @@ any interface kind (an <code>ethernet</code> entry for a physical port), the pee
 veth, or a VLAN unit written <code>&lt;interface&gt;.&lt;vlan-id&gt;</code>. <code>ze config validate</code>, boot,
 reload and commit refuse any other name, and name the command that declares it:
 <code>set interface ethernet &lt;name&gt;</code>, or for a VLAN unit
-<code>set interface ethernet &lt;parent&gt; unit &lt;vlan-id&gt; vlan-id &lt;vlan-id&gt;</code>. A bare <code>ethernet eth2 { }</code> entry is enough: with no unit and no
+<code>set interface ethernet &lt;parent&gt; unit &lt;vlan-id&gt; vlan-id &lt;vlan-id&gt;</code>. An <code>ethernet fiber { mac { match 00:00:5e:00:53:01; } }</code> entry is enough: with no unit and no
 <code>mtu</code>, Ze sets the port administratively up and leaves its addresses and MTU
 alone.</p>
 <p><code>source-interface</code> names an interface as you configured it, so an <code>ethernet</code>
@@ -4399,10 +4476,11 @@ below <code>delay-min</code>. A change to these leaves alone keeps the running s
 the next session and the next wait use the new values. Any other change to the
 client restarts it.</p>
 <pre><code class="language-ze">interface {
-    ethernet eth2 {
+    ethernet fiber {
+        mac { match 00:00:5e:00:53:01; }
     }
     pppoe-client pppoe0 {
-        source-interface eth2;
+        source-interface fiber;
         authentication { username user; password secret; }
         lcp {
             restart-timer 500;
@@ -4479,11 +4557,12 @@ entry per interface, so the metric always follows the state the link ENDED in. A
 config commit stops and starts DHCP clients under the same lock the queue's
 worker takes, so a link that flaps during a commit produces more transitions
 than the worker can consume while the commit runs. The intermediate transitions
-are superseded and counted in <code>ze_iface_link_events_coalesced_total</code>; the final
-one is always applied. <code>ze_iface_carrier_resyncs_total</code> counts the interfaces
-whose metric ze had to move because the recorded metric contradicted the live
-carrier, which is what repairs a route left at neither metric by a failed
-install.</p>
+are superseded, and the final one is always applied. The Prometheus counter
+<code>ze_interface_events_total</code> with <code>about="link"</code> counts both for each interface:
+<code>result="coalesced"</code> is a transition that was superseded, and
+<code>result="route-metric-repaired"</code> is a metric that ze had to move because the
+recorded one contradicted the live carrier. See
+<a href="../monitoring/#interface-link-metrics">Interface Link Metrics</a>.</p>
 <p>The metric decides ownership, not only preference. ze installs a learned default
 route with <code>RTM_NEWROUTE</code> in replace mode, and the kernel matches such a route on
 destination, metric and table. It does not match on the protocol that installed it.
@@ -4599,7 +4678,8 @@ an existing VLAN resolves to, through an inline map edit or an edit to the
 profile the unit uses, reprograms that VLAN in place, and a commit that fails
 afterwards writes the previous maps back.</p>
 <pre><code class="language-ze">interface {
-    ethernet eth0 {
+    ethernet access {
+        mac { match 00:00:5e:00:53:01; }
         unit v100 {
             vlan-id 100;
             ingress-qos-map 6 {
@@ -4616,7 +4696,7 @@ afterwards writes the previous maps back.</p>
 }
 </code></pre>
 <p>This mirrors a BNG-style CoS setup: traffic classified to internal priority 6
-(for example by a tc class matching DSCP CS6) leaves <code>eth0.100</code> with PCP 6 in
+(for example by a tc class matching DSCP CS6) leaves VLAN 100 of <code>access</code> with PCP 6 in
 the 802.1Q header, and tagged frames arriving with PCP 6 are classified to
 internal priority 6 for upstream scheduling. The configured maps are visible
 in <code>show interface</code> output as <code>ingress-qos-map</code> / <code>egress-qos-map</code>.</p>
@@ -4652,7 +4732,8 @@ commit, so one commit can add a profile and the unit that uses it.</p>
 }
 
 interface {
-    ethernet eth0 {
+    ethernet access {
+        mac { match 00:00:5e:00:53:01; }
         class-of-service residential;
         unit v100 { vlan-id 100; }
         unit v200 { vlan-id 200; class-of-service none; }
@@ -4697,8 +4778,9 @@ Reverse Path Forwarding verification. Three modes are available:</p>
 </tbody>
 </table>
 <pre><code class="language-ze">interface {
-    ethernet eth0 {
+    ethernet uplink {
         mac {
+            match 00:00:5e:00:53:01;
             address 02:00:00:00:00:01;
         }
         unit default {
@@ -4772,7 +4854,8 @@ router, and learn DNS resolvers. This is the job radvd does on other systems.</p
 it at config verify with <code>feature not supported by backend "vpp"</code>.</p>
 <pre><code class="language-ze">interface {
     backend kernel;
-    ethernet eth0 {
+    ethernet lan {
+        mac { match 00:00:5e:00:53:01; }
         unit 0 {
             ipv6 {
                 address [ 2001:db8:1::1/64 ];
@@ -5001,7 +5084,8 @@ for the send loop, the counters, and the RFC references.</p>
 <p>A network instance, also called a VRF, is a set of interfaces with a routing table of its
 own. It runs on Linux with the <code>kernel</code> backend, and on <code>vpp</code> (<code>ze_vpp</code>):</p>
 <pre><code class="language-ze">interface {
-    ethernet eth1 {
+    ethernet site-a {
+        mac { match 00:00:5e:00:53:01; }
         unit 0 {
             ipv4 {
                 address [ 192.0.2.1/24 ]
@@ -5012,7 +5096,7 @@ own. It runs on Linux with the <code>kernel</code> backend, and on <code>vpp</co
 network {
     instance red {
         table 1001
-        interface [ eth1 ]
+        interface [ site-a ]
     }
 }
 </code></pre>
@@ -5356,7 +5440,7 @@ and override both transient values (<code>set sysctl</code> from CLI) and plugin
 then to the plugin default, then to the value the kernel had before Ze wrote it.
 Once that last value is back, Ze no longer manages the key: a value you set by hand
 later stays when Ze stops. A commit writes only the keys whose value changes.</p>
-<p>A setting can name an interface that is not there, for example
+<p>A setting uses the Linux name of an interface, and can name one that is not there, for example
 <code>net.ipv4.conf.eth5.rp_filter</code> with no <code>eth5</code>. The commit is accepted, the router boots, and
 every other setting is applied. Ze logs one warning that names the key, and <code>ze doctor</code>
 reports <code>doctor-sysctl-not-applied</code> for as long as the setting waits. Ze writes the value when
@@ -5461,7 +5545,8 @@ Five built-in profiles cover common network operator use cases:</p>
 </table>
 <p>Apply profiles to an interface unit:</p>
 <pre><code class="language-ze">interface {
-    ethernet eth0 {
+    ethernet uplink {
+        mac { match 00:00:5e:00:53:01; }
         unit default {
             sysctl-profile [ dsr hardened ]
         }
@@ -5627,7 +5712,7 @@ present. See the <a href="../flow-export/">Flow Export guide</a> for the full re
         observation-domain 1;
     }
     sampling {
-        interface eth0 {
+        interface uplink {
             rate 1024;         # 1-in-N packets
             trunc-size 128;    # header bytes, default 128
             group 1;           # psample group, default 1
@@ -5658,7 +5743,7 @@ and is Linux only (no-op elsewhere). See the
     usage {
         enabled true
         interfaces {             # Use the interface names configured in Ze.
-            interface eth0 {
+            interface lan {
             }
             interface wan {
                 track-ip false   # per-interface override of the global default
@@ -6062,7 +6147,8 @@ default value is <code>default</code>, the main router.</p>
 in the instance <code>mgmt</code>, on the same port:</p>
 <pre><code class="language-ze">interface {
     backend kernel
-    ethernet eth0 {
+    ethernet management {
+        mac { match 00:00:5e:00:53:01; }
         unit 0 {
             ipv4 {
                 address [ 192.0.2.1/24 ]
@@ -6073,7 +6159,7 @@ in the instance <code>mgmt</code>, on the same port:</p>
 network {
     instance mgmt {
         table 1000
-        interface [ eth0 ]
+        interface [ management ]
     }
 }
 environment {
@@ -6152,9 +6238,9 @@ addresses of the interfaces in the instance of that entry:</p>
 </tr>
 </tbody>
 </table>
-<p>For example, <code>eth0</code> belongs to the instance <code>mgmt</code> and has <code>192.0.2.1</code>. The SSH entry <code>oob</code> is
+<p>For example, <code>management</code> belongs to the instance <code>mgmt</code> and has <code>192.0.2.1</code>. The SSH entry <code>oob</code> is
 in the main router and listens on <code>192.0.2.1</code>. Ze refuses it:</p>
-<pre><code>environment ssh server oob ip: address 192.0.2.1 is only on interface "eth0", which belongs to network instance mgmt
+<pre><code>environment ssh server oob ip: address 192.0.2.1 is only on interface "management", which belongs to network instance mgmt
 </code></pre>
 <p>To correct it, enter <code>set environment ssh server oob network-instance mgmt</code>.</p>
 <p>Two more rules apply to an entry in a named instance. It cannot listen on a loopback address,
@@ -6986,7 +7072,7 @@ architecture from option 93, and responds with the appropriate bootfile.</p>
 <pre><code class="language-ze">service {
     dhcp-server {
         enabled true;
-        listen-interface eth0;
+        listen-interface provisioning;
         pxe {
             enabled true;
             tftp-server 192.168.1.1;
@@ -7050,7 +7136,7 @@ BIOS bootfile.</p>
 <pre><code class="language-ze">service {
     tftp-server {
         enabled true;
-        listen-interface eth0;
+        listen-interface provisioning;
         root-directory /var/lib/tftp;
         max-transfers 10;
         max-windowsize 64;
@@ -7369,9 +7455,10 @@ of a veth, or a VLAN unit written <code>&lt;interface&gt;.&lt;vlan-id&gt;</code>
 boot, reload and commit refuse any other name, and name the command that
 declares it: <code>set interface ethernet &lt;name&gt;</code>, or for a VLAN unit
 <code>set interface ethernet &lt;parent&gt; unit &lt;vlan-id&gt; vlan-id &lt;vlan-id&gt;</code>. Below,
-<code>eth0</code> is an <code>ethernet</code> entry and <code>eth0.100</code> is its VLAN 100 unit.</p>
+<code>access</code> is an <code>ethernet</code> entry and <code>access.100</code> is its VLAN 100 unit.</p>
 <pre><code class="language-ze">interface {
-    ethernet eth0 {
+    ethernet access {
+        mac { match 00:00:5e:00:53:01; }
         unit 100 {
             vlan-id 100;
         }
@@ -7386,9 +7473,9 @@ pppoe {
     max-sessions 65535;
     max-sessions-per-mac 8;
     padi-rate-limit 100;
-    interface eth0 {
+    interface access {
     }
-    interface eth0.100 {
+    interface access.100 {
         service-name "vlan100-service";
         max-sessions 1000;
         max-sessions-per-mac 2;
@@ -8548,10 +8635,10 @@ switching the live sessions.</p>
         <footer>
             <div class="footer-inner">
                 <div class="footer-bottom">
-                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <span class="footer-copyright">© 2025-2027 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 31 December 2026 22:30 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 2 January 2027 09:00 UTC</span>
                 </div>
             </div>
         </footer>

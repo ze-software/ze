@@ -150,8 +150,8 @@ and augments the configuration tree where it belongs.</p>
 <td>When source and destination peers share the same <code>ContextID</code> (negotiated capabilities hash), UPDATE bytes are forwarded unchanged.</td>
 </tr>
 <tr>
-<td>Pool-based dedup</td>
-<td>Per-attribute-type memory pools with refcounted handles. ORIGIN has 3 values; dedup saves memory at scale.</td>
+<td>Attributes stored once</td>
+<td>Routes share attribute values, AS paths and attribute lists, which tables hold once with the number of their references. An integer is kept in the list itself.</td>
 </tr>
 <tr>
 <td>Registration pattern</td>
@@ -189,9 +189,9 @@ and augments the configuration tree where it belongs.</p>
 <td><span class="ev-src"><span class="ev-ref"><code>internal/core/bgp/context/</code></span></span></td>
 </tr>
 <tr>
-<td><code>Pool</code> / <code>Handle</code></td>
-<td>Per-attribute-type pools with refcounted handles and incremental compaction</td>
-<td><span class="ev-src"><span class="ev-ref"><code>internal/component/bgp/attrpool/</code></span></span></td>
+<td><code>Values</code> / <code>Paths</code> / <code>Lists</code></td>
+<td>Tables that store attribute values, AS paths and attribute lists once each, with reference counts and a delayed free</td>
+<td><span class="ev-src"><span class="ev-ref"><code>internal/component/bgp/attrtable/</code></span></span></td>
 </tr>
 <tr>
 <td><code>DirectBridge</code></td>
@@ -385,10 +385,10 @@ forwarding decisions, state trackers update best-path state.</p>
         <footer>
             <div class="footer-inner">
                 <div class="footer-bottom">
-                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <span class="footer-copyright">© 2025-2027 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 31 December 2026 09:21 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 2 January 2027 09:00 UTC</span>
                 </div>
             </div>
         </footer>

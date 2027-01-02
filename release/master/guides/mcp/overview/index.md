@@ -409,6 +409,13 @@ within the same auth mode, is rejected with a restart-required error before
 listener migration.
 <!-- source: cmd/ze/hub/mgmt_auth_reload.go -- mcpAuthReloader -->
 
+While MCP runs, a reload also refuses an enabled `environment mcp` block that
+names a non-loopback address without TLS, as `ze config validate` and a commit
+do. This holds even when `--mcp` or `ze.mcp.listen` supplies the address MCP
+binds: those outrank the block, so its address would not open. A revert to a
+configuration Ze already ran is not refused.
+<!-- source: cmd/ze/hub/mgmt_auth_reload.go -- (*listenerMigrator).checkMCPWrittenExposure -->
+
 Setting `enabled false` or removing the `environment mcp` block closes the open
 MCP listeners (unless `--mcp`, `ze.mcp.listen`, or `ze.mcp.enabled` keeps MCP
 active) while retaining the fixed boot credentials so re-enabling or rolling

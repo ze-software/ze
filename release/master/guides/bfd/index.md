@@ -692,6 +692,8 @@ opposite of what was configured. Ze logs an error naming the peer.
 Some paths have no protocol client. For those, pin the session explicitly
 in the top-level `bfd` block. It exists for the lifetime of the config.
 
+Here `uplink` is an interface that you declare under `interface`:
+
 ```ze
 bfd {
     profile gateway {
@@ -702,7 +704,7 @@ bfd {
 
     single-hop-session 192.0.2.254 {
         local       192.0.2.1;
-        interface   eth0;
+        interface   uplink;
         profile     gateway;
     }
 
@@ -751,7 +753,7 @@ profile from [Standalone sessions](#standalone-sessions).
 bfd {
     single-hop-session 192.0.2.254 {
         local       192.0.2.1;
-        interface   eth0;
+        interface   uplink;
         profile     gateway;
         shutdown true;
     }
@@ -1141,13 +1143,13 @@ two links is two entries:
 
 ```ze
 bfd {
-    single-hop-session fe80::b { interface eth0; }
-    single-hop-session fe80::b { interface eth1; }
+    single-hop-session fe80::b { interface peering-a; }
+    single-hop-session fe80::b { interface peering-b; }
 }
 ```
 
 Ze refuses a link-local entry with no `interface`, and refuses a `peer` or
-`local` written with a zone (`fe80::b%eth0`): write the address without the
+`local` written with a zone (`fe80::b%peering-a`): write the address without the
 zone and the link in `interface`. A global IPv6 or an IPv4 peer needs no
 `interface`.
 <!-- source: internal/component/bfd/config.go -- parseSingleHopSession -->

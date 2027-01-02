@@ -209,6 +209,8 @@ each layer:</p>
 <li>Config file <code>system { log { subsystem { bgp.peer debug; } } }</code>, then <code>system { log { level warn; } }</code></li>
 <li>Default: <code>warn</code></li>
 </ol>
+<p>So <code>ze --log debug start</code> wins over every level in the config file, the level of
+a subsystem included.</p>
 <p>Normal cross-layer overrides (<code>CLI &gt; env</code>, <code>CLI &gt; config</code>, <code>env &gt; config</code>) log
 an informational <code>INFO</code> line and raise no warning. At runtime, <code>request log level &lt;subsystem&gt; &lt;level&gt;</code> overrides the resolved level for that subsystem
 across commits and reloads until changed again, cleared by a debug session, or
@@ -304,9 +306,17 @@ With a host destination and an absent, <code>0.0.0.0</code>, <code>::</code>, in
 source, Ze opens no network socket and writes to stderr.</p>
 <h3 id="restart-required-for-system-log-output-changes-doctor-log-syslog-restart">Restart Required for <code>system log</code> Output Changes (<code>doctor-log-syslog-restart</code>)</h3>
 <p>The running daemon and its forked plugins keep the <code>system log</code> outputs (syslog
-collectors, local sockets, streams, and buffer settings) they opened at launch
-until Ze restarts; a live reload updates log levels and environment values
-without re-opening syslog sockets or replacing forked-plugin log destinations.</p>
+collectors, local sockets, streams, facilities, and buffer settings) they opened
+at launch until Ze restarts.</p>
+<p>Log levels need no restart. Once a commit or a reload is accepted, its base level
+and the level of each subsystem are in force in the daemon, and a level that it
+deleted returns to the default. A refused commit changes no level. A level given
+on the command line, in the environment or with <code>request log level</code> still wins
+(<a href="#priority-order">Priority Order</a>). The <code>relay</code> level follows a commit too. A
+plugin that runs as its own process reads its own levels when it starts.</p>
+<p>A setting of the <code>environment</code> block that Ze holds as an environment variable
+keeps the value Ze already runs with until Ze restarts. One that had no value is
+taken at the first commit or reload that sets it.</p>
 <p>After each accepted reload, Ze compares the boot-time active <code>system log</code>
 outputs against the newly committed configuration:</p>
 <ul>
@@ -319,8 +329,8 @@ environment variables), Ze emits no warning and clears any active
 emits one <code>WARN</code> log line per new difference with
 <code>code=doctor-log-syslog-restart</code>, surfaces the finding in <code>ze show doctor</code>
 until Ze restarts or the configuration is reverted, and appends the advisory
-warning to both SSH (<code>commit now</code>, <code>commit confirmed</code>) and web commit
-answers. The warning names the running outputs, the configured outputs,
+warning to both SSH (<code>commit now</code>, <code>commit confirmed</code>, <code>commit monitored</code>) and
+web commit answers. The warning names the running outputs, the configured outputs,
 <code>fix: run request restart</code>, and notes that a start-time <code>ze.system.log.*</code>
 (or <code>ze.log.destination</code> / <code>ze.log.source-address</code>) environment or CLI
 override wins over the configuration unless overridden on the CLI.</li>
@@ -473,6 +483,10 @@ in-process and forked plugin execution. Run <code>ze env list</code> or <code>ze
 <tr>
 <td><code>bgp</code></td>
 <td>BGP protocol event loop and peer management</td>
+</tr>
+<tr>
+<td><code>bgp.attributes</code></td>
+<td>BGP storage of received and sent route attributes</td>
 </tr>
 <tr>
 <td><code>bgp.cache</code></td>
@@ -676,10 +690,10 @@ ze cli -c "show log levels"    # show runtime log levels
         <footer>
             <div class="footer-inner">
                 <div class="footer-bottom">
-                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <span class="footer-copyright">© 2025-2027 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 31 December 2026 09:21 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 2 January 2027 09:00 UTC</span>
                 </div>
             </div>
         </footer>

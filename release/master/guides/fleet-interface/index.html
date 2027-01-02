@@ -61,6 +61,7 @@ value that the device did not send reads <strong>Not reported</strong>.</p>
 <li><a href="#finding-a-device">Finding a Device</a></li>
 <li><a href="#label-the-devices">Label the Devices</a></li>
 <li><a href="#push-configuration-to-a-staged-group">Push Configuration to a Staged Group</a></li>
+<li><a href="#run-a-diagnostic">Run a Diagnostic</a></li>
 <li><a href="#dashboards-and-charts">Dashboards and charts</a></li>
 <li><a href="#tasks-and-notifications">Tasks and Notifications</a>
 <ol>
@@ -188,6 +189,25 @@ revealing their count or names. No bulk <strong>Remove from the estate</strong> 
 devices leave the estate when removed from hub configuration.</p>
 <!-- test: internal/component/web/fleetui/handler_devices_test.go TestPushConfigTargetsOneStagedGroup, TestDevicesTableHasNoRemoveAction, TestBulkActionsHiddenWithoutRight -->
 <!-- test: internal/component/web/fleetui/estate/estate_test.go TestEstatePartAnswersStagedGroups -->
+<h2 id="run-a-diagnostic">Run a Diagnostic</h2>
+<p>Select one or more rows in the estate or group <strong>Devices</strong> table and choose
+<strong>More -&gt; Run diagnostic</strong> (or open a device's row or side-panel menu and choose
+<strong>Run diagnostic</strong> for that device alone). The confirmation dialog lets you pick
+one registered read-only diagnostic tool (<code>system-version</code>, <code>system-health</code>, and
+BGP inspection tools when the hub is built with BGP) and shows the command it
+will run without offering any free-text command input.</p>
+<p>Confirming a bulk selection starts one hub diagnostic task covering up to 200
+devices, displays a success toast linking directly to the task, and clears the
+table selection; any refusal leaves the rows ticked. Selections over 200
+devices are refused with the <code>request fleet command label &lt;label&gt; run "&lt;line&gt;"</code>
+hint, and devices whose names contain whitespace (requiring shell quoting) are
+skipped and named with the <code>request fleet command device &lt;name&gt; run "&lt;line&gt;"</code>
+hint. Controls and tools are shown only when at least one tool applies and your
+local profile grants <code>request fleet tool id &lt;tool&gt; run</code>, the relay read class,
+and the tool's relayed command on at least one device of the table; every posted
+start is re-checked and accounted on the dispatcher path.</p>
+<!-- test: internal/component/web/fleetui/activity_test.go TestRunDiagnosticStartsOneTask, TestTaskControlsHiddenWithoutRight -->
+<!-- test: test/web/fleet-run-diagnostic.wb -->
 <h2 id="dashboards-and-charts">Dashboards and charts</h2>
 <p>The estate, group-node, and device dashboards share the <strong>1 hour</strong>, <strong>1 day</strong>,
 and <strong>1 week</strong> chart range selector. Estate and group dashboards show <strong>Devices
@@ -213,12 +233,23 @@ as dots, charts on a page request their JSON one after another so at most one
 chart request is open at a time, live updates swapping dashboard cards keep each
 chart's held data and refresh timer (at least 60 seconds when sampling is
 enabled) without re-querying, and a refused or failed refresh preserves the
-existing plot with a status note below it. Group nodes filtered by <code>state</code>,
+existing plot with a status note below it until a refresh is answered. When the
+period no longer holds a sample, the plot goes and the chart reads <strong>No samples
+were reported in this period</strong>. A chart whose devices never sent a sample reads
+<strong>No samples have been reported yet</strong> and says when the first is expected. Group nodes filtered by <code>state</code>,
 configuration <code>group</code>, or missing <code>version</code> (or by a level whose backing part
 gave no answer) display why the hub cannot chart them without sending a history
 query. When the hub answers that it is busy with other history queries, the card
 states that it is asking again in the hub's retry delay (<code>10</code> seconds on a live
-hub) and retries automatically until drawn.</p>
+hub) and retries automatically until drawn. A chart whose samples could not be
+loaded says why and offers <strong>Retry this card</strong>, and so does a chart that waits
+for a busy hub. Press it to ask again. The message goes when the chart is drawn.</p>
+<p><strong>Administration -&gt; History</strong> shows how much the hub's history holds. To an
+account that sees the whole hub it shows the size against the cap and says that
+the figures are of the whole hub. To an account that can read only some devices
+it shows the size and the oldest sample of those devices, without the cap, and
+says so. A history with no sample reads <strong>No sample yet</strong>.</p>
+<!-- test: test/web/fleet-history-usage.wb -->
 <p>On the estate and group <strong>Devices</strong> card, every display-state count (<code>Healthy</code>,
 <code>Degraded</code>, <code>Down</code>, <code>Offline</code>, <code>Diverged</code>, <code>Unknown</code>) links to <code>state:&lt;value&gt;</code>.
 When an <code>Offline</code> or <code>Diverged</code> device last reported <code>Degraded</code> or <code>Down</code>
@@ -235,11 +266,12 @@ the dashboard content and estate tree stale so the <strong>Devices</strong> card
 attention</strong> card, and tree update without reloading the page or re-querying
 charts.</p>
 <!-- test: internal/component/web/fleetui/history/history_test.go TestHistoryPartSelectsASet, TestHistoryPartEndsASetAtAWholeSlot, TestHistoryPartShowsABusyHub -->
-<!-- test: internal/component/web/fleetui/dashboard_test.go TestDashboardChartsOfAGroupNode, TestDashboardChartRefreshFloorAndMaximum, TestDashboardChartBusyCustomRetryAndTotalAttr, TestDashboardEstatePageRendersEveryCard, TestLatestFigureShowsItsAge, TestChartWithoutSamplesNamesTheSetting, TestDevicesCardCountsDegraded, TestDashboardDonutCountsEqualTheirRows, TestDashboardFailingCardKeepsThePage -->
+<!-- test: internal/component/web/fleetui/dashboard_test.go TestDashboardChartsOfAGroupNode, TestDashboardChartRefreshFloorAndMaximum, TestDashboardChartBusyCustomRetryAndTotalAttr, TestDashboardEstatePageRendersEveryCard, TestLatestFigureShowsItsAge, TestDashboardChartWithoutSamplesInThePeriod, TestChartWithoutSamplesNamesTheSetting, TestDevicesCardCountsDegraded, TestDashboardDonutCountsEqualTheirRows, TestDashboardFailingCardKeepsThePage -->
 <!-- test: cmd/ze/hub/fleet_ui_health_test.go TestDevicesCardAgreesWithFleetHealth -->
 <!-- test: internal/component/web/fleetui/sample/estate_test.go TestSampleHistoryHoldsALoneSample, TestSampleHistoryBusyOnceOnVersion139 -->
 <!-- test: test/web/fleet-dashboard-history.wb -->
 <!-- test: test/web/fleet-dashboard-charts.wb -->
+<!-- test: internal/component/web/testing/fleet_pages_integration_test.go TestFleetPagesNarrowAndKeyboard -->
 <!-- test: test/web/fleet-dashboard-offline.wb -->
 <h2 id="tasks-and-notifications">Tasks and Notifications</h2>
 <p>Live notifications appear as toast banners over the <strong>Fleet</strong> pages for each new
@@ -256,8 +288,10 @@ per-device answers on demand; long device lists paginate inside the row. Open a
 task's side panel to <strong>Cancel</strong> an active task or <strong>Retry</strong> a task that failed or
 partly failed, when your profile permits it. A retry covers only the devices that
 failed or whose result is not known, and leaves out a device that a newer retry
-already covers. A configuration push and a divergence decision cannot be canceled,
-and the retry of a relayed command sends nothing yet: see
+already covers. A configuration push and a divergence decision cannot be canceled.
+Retrying a diagnostic tool task re-runs that registered tool's command, and retrying
+a relayed label command task re-runs its saved line when it was neither masked nor
+cut at 1,024 bytes; both are bounded to 200 devices. See
 <a href="../fleet-config/#fleet-tasks">Fleet Tasks</a>. A task dot in the header marks
 whether any task ended failed or partly failed since you last opened the <strong>Tasks</strong>
 drawer on this hub; an incomplete or trimmed task store shows a warning banner at
@@ -265,11 +299,17 @@ every task view even when zero tasks are listed.</p>
 <p>The <strong>Alarms</strong> tab of an estate, group, or device lists open alarms (linked directly
 from each device's dashboard card and the <strong>Devices</strong> table). Shown alarms appear
 by default, with a summary link (<code>has:cause</code>) to view alarms hidden behind a root
-cause; hub-wide alarms appear on the estate pages under <code>This hub</code>. When the hub's
-alarm list is incomplete, a warning banner and warning mark appear on the Alarms
-card, table summary, tab, object header, and tree counts even at zero alarms.</p>
+cause; hub-wide alarms appear on the estate pages under <code>This hub</code>. A cause
+alarm's side panel and a device's <strong>Open alarms</strong> list the alarms hidden behind
+each cause, a hidden alarm's panel links back to its cause, and alarm history
+marks whether past occurrences were hidden behind a cause (or unknown) as well
+as incomplete or trimmed history. When the hub's alarm list is incomplete, a
+warning banner and warning mark appear on the Alarms card, table summary, tab,
+object header, and tree counts even at zero alarms.</p>
 <!-- test: internal/component/web/fleetui/links_test.go TestAlarmCountsMatchTheirRows -->
+<!-- test: internal/component/web/fleetui/activity_live_test.go TestHiddenAlarmLeavesOnlyHistory -->
 <!-- test: test/web/fleet-alarm-pages.wb -->
+<!-- test: test/web/fleet-alarm-cause.wb -->
 <!-- test: internal/component/web/fleetui/activity_live_test.go TestNotificationsFollowTheCursor, TestDegradedListSaysSoAtEveryCount -->
 <!-- test: test/web/fleet-task-progress.wb -->
 <!-- test: test/web/fleet-task-live.wb -->
@@ -350,10 +390,10 @@ contain the fleet interface.</p>
         <footer>
             <div class="footer-inner">
                 <div class="footer-bottom">
-                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <span class="footer-copyright">© 2025-2027 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 31 December 2026 22:30 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 1 January 2027 20:55 UTC</span>
                 </div>
             </div>
         </footer>

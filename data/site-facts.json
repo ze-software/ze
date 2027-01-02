@@ -60,7 +60,7 @@
   },
   "blog_articles": 16,
   "changes": 50,
-  "cli_commands": 565,
+  "cli_commands": 566,
   "cli_group_commands": {
     "clear-bgp": 5,
     "clear-dns": 4,
@@ -77,7 +77,7 @@
     "request-bgp": 29,
     "request-config": 38,
     "request-data": 5,
-    "request-fleet": 9,
+    "request-fleet": 10,
     "request-other": 28,
     "request-peer": 12,
     "resolve": 11,
@@ -162,7 +162,7 @@
       "request": {
         "equivalent": 14,
         "reviewed": 25,
-        "total": 121
+        "total": 122
       },
       "resolve": {
         "equivalent": 3,
@@ -236,8 +236,8 @@
     },
     "core_experimental": 89
   },
-  "generated_at": "2026-12-31",
-  "github_stars": 91,
+  "generated_at": "2027-01-02",
+  "github_stars": 92,
   "health": {
     "adoption": {
       "buckets": {
@@ -248,25 +248,31 @@
           "with_rfc_tag": "0"
         },
         "2026": {
-          "packages": "918",
+          "packages": "919",
           "with_ci": "38",
-          "with_fuzz": "59",
-          "with_rfc_tag": "159"
+          "with_fuzz": "69",
+          "with_rfc_tag": "161"
+        },
+        "2027": {
+          "packages": "4",
+          "with_ci": "0",
+          "with_fuzz": "0",
+          "with_rfc_tag": "0"
         }
       },
       "value": {
-        "1": "2"
+        "1": "3"
       }
     },
     "assert-nothing": {
       "inert": {
-        "denominator": "69370",
-        "numerator": "104",
+        "denominator": "70659",
+        "numerator": "105",
         "percent": "0.1"
       },
       "value": {
-        "1": "104",
-        "2": "69370",
+        "1": "105",
+        "2": "70659",
         "3": "104"
       }
     },
@@ -281,14 +287,14 @@
         "1": "6"
       },
       "detail": {
-        "1": "15652",
-        "2": "131",
+        "1": "16001",
+        "2": "147",
         "3": "178",
-        "4": "4459",
+        "4": "4510",
         "5": "271"
       },
       "value": {
-        "1": "69438"
+        "1": "70727"
       }
     },
     "known-failures": {
@@ -307,13 +313,13 @@
     },
     "negative-tests": {
       "overall": {
-        "denominator": "15652",
-        "numerator": "6870",
-        "percent": "43.9"
+        "denominator": "16001",
+        "numerator": "7001",
+        "percent": "43.8"
       },
       "value": {
-        "1": "6870",
-        "2": "15652"
+        "1": "7001",
+        "2": "16001"
       },
       "worst": {
         "1": {
@@ -322,9 +328,9 @@
           "percent": "0.0"
         },
         "10": {
-          "files": "10",
-          "negative": "1",
-          "percent": "10.0"
+          "files": "82",
+          "negative": "6",
+          "percent": "7.3"
         },
         "2": {
           "files": "8",
@@ -332,12 +338,12 @@
           "percent": "0.0"
         },
         "3": {
-          "files": "8",
+          "files": "5",
           "negative": "0",
           "percent": "0.0"
         },
         "4": {
-          "files": "5",
+          "files": "10",
           "negative": "0",
           "percent": "0.0"
         },
@@ -352,18 +358,18 @@
           "percent": "0.0"
         },
         "7": {
+          "files": "5",
+          "negative": "0",
+          "percent": "0.0"
+        },
+        "8": {
           "files": "17",
           "negative": "1",
           "percent": "5.9"
         },
-        "8": {
+        "9": {
           "files": "41",
           "negative": "3",
-          "percent": "7.3"
-        },
-        "9": {
-          "files": "82",
-          "negative": "6",
           "percent": "7.3"
         }
       }
@@ -371,7 +377,7 @@
     "rfc-proof-density": {
       "detail": {
         "1": "71.1",
-        "10": "1310",
+        "10": "1313",
         "11": "77",
         "12": "2026",
         "13": "10",
@@ -381,18 +387,18 @@
         "17": "13",
         "18": "2026",
         "19": "12",
-        "2": "4693",
+        "2": "4694",
         "20": "21",
         "21": "0",
         "22": "197",
-        "23": "4801",
+        "23": "4802",
         "24": "204",
-        "25": "2234",
+        "25": "2236",
         "26": "102",
-        "27": "1350",
-        "28": "41",
-        "29": "511",
-        "3": "3111",
+        "27": "1351",
+        "28": "43",
+        "29": "510",
+        "3": "3109",
         "30": "230",
         "31": "0",
         "32": "0",
@@ -400,19 +406,19 @@
         "34": "16",
         "4": "228",
         "5": "0",
-        "6": "1354",
+        "6": "1357",
         "7": "23",
         "8": "21",
         "9": "0"
       },
       "proof_density": {
-        "denominator": "4693",
-        "numerator": "3339",
+        "denominator": "4694",
+        "numerator": "3337",
         "percent": "71.1"
       },
       "value": {
-        "1": "3339",
-        "2": "4693"
+        "1": "3337",
+        "2": "4694"
       },
       "worst": {
         "1": {
@@ -466,7 +472,7 @@
     },
     "unexplained-sleep": {
       "value": {
-        "1": "244",
+        "1": "247",
         "2": "244"
       }
     }
@@ -492,7 +498,7 @@
       "dhcpv6": 2,
       "dns": 2,
       "gtsm": 1,
-      "ipsec": 98,
+      "ipsec": 101,
       "isis": 17,
       "l2tp": 21,
       "ldp": 3,
@@ -506,13 +512,13 @@
       "topology": 18,
       "vrrp": 2
     },
-    "scenario_dirs_raw": 509,
-    "scenarios": 509,
-    "scenarios_display": "500+",
+    "scenario_dirs_raw": 512,
+    "scenarios": 512,
+    "scenarios_display": "510+",
     "suite_count": 8,
     "suites": {
       "interop": 326,
-      "interop-ipsec": 98,
+      "interop-ipsec": 101,
       "interop-l2tp": 21,
       "interop-pppoe": 19,
       "interop-radius": 9,
@@ -524,27 +530,27 @@
     "targets": 15
   },
   "plugin_registrations": 99,
-  "published_at": "2026-12-31T22:28:42Z",
+  "published_at": "2027-01-02T08:56:03Z",
   "release": null,
   "repo": {
-    "design_comments": 20744,
-    "design_comments_display": "20,700+",
-    "detail_comments": 24595,
-    "detail_comments_display": "24,500+",
-    "go_packages": 1192,
+    "design_comments": 20969,
+    "design_comments_display": "20,900+",
+    "detail_comments": 25017,
+    "detail_comments_display": "25,000+",
+    "go_packages": 1196,
     "go_packages_display": "1,100+",
-    "go_source_lines": 3019769,
-    "go_source_lines_display": "3.02 million",
-    "go_test_lines": 3604760,
-    "go_test_lines_display": "3.60 million",
+    "go_source_lines": 3056187,
+    "go_source_lines_display": "3.06 million",
+    "go_test_lines": 3643029,
+    "go_test_lines_display": "3.64 million",
     "go_vendor_lines": 2741535,
     "go_vendor_lines_display": "2.74 million"
   },
   "rfc": {
     "bars": {
       "exclusion-unchecked": {
-        "all_width": 0.44747496271041975,
-        "built_width": 0.6207508128879693,
+        "all_width": 0.44737963357477634,
+        "built_width": 0.6211180124223602,
         "display": "21"
       },
       "not-assessed": {
@@ -553,9 +559,9 @@
         "display": "0"
       },
       "not-built": {
-        "all_width": 27.913914340507137,
+        "all_width": 27.971878994461015,
         "built_width": 0,
-        "display": "1,310"
+        "display": "1,313"
       },
       "os-gap": {
         "all_width": 0,
@@ -563,57 +569,57 @@
         "display": "0"
       },
       "os-verified": {
-        "all_width": 4.8582995951417,
-        "built_width": 6.739580254212238,
+        "all_width": 4.857264593097572,
+        "built_width": 6.743566992014197,
         "display": "228"
       },
       "proof-pending": {
-        "all_width": 0.4900916258256979,
-        "built_width": 0.6798699379249187,
+        "all_width": 0.489987217724755,
+        "built_width": 0.6802721088435374,
         "display": "23"
       },
       "ze-proven": {
-        "all_width": 66.29021947581505,
-        "built_width": 91.95979899497488,
-        "display": "3,111"
+        "all_width": 66.23348956114188,
+        "built_width": 91.95504288671991,
+        "display": "3,109"
       }
     },
     "enrolled": 214,
     "enrolled_display": "214",
-    "gated_must": 4801,
-    "gated_must_display": "4,801",
+    "gated_must": 4802,
+    "gated_must_display": "4,802",
     "implemented": 197,
     "implemented_display": "197",
     "inspected": 204,
     "inspected_display": "204",
-    "must": 5786,
-    "must_built": 3383,
-    "must_built_display": "3,383",
-    "must_display": "5,786",
-    "must_kept": 4693,
-    "must_kept_display": "4,693",
-    "must_not_built": 1310,
-    "must_not_built_display": "1,310",
+    "must": 5787,
+    "must_built": 3381,
+    "must_built_display": "3,381",
+    "must_display": "5,787",
+    "must_kept": 4694,
+    "must_kept_display": "4,694",
+    "must_not_built": 1313,
+    "must_not_built_display": "1,313",
     "not_walked": 0,
     "not_walked_display": "0",
-    "proven": 3339,
+    "proven": 3337,
     "proven_built_percent": "98.7",
-    "proven_display": "3,339",
+    "proven_display": "3,337",
     "proven_percent": "71.1",
     "report_url": "release/master/quality/rfc-compliance/?rfc=rfc1071,rfc1195,rfc1332,rfc1334,rfc1350,rfc1661,rfc1877,rfc1994,rfc1997,rfc2003,rfc2131,rfc2132,rfc2181,rfc2205,rfc2308,rfc2328,rfc2347,rfc2349,rfc2385,rfc2473,rfc2516,rfc2545,rfc2661,rfc2759,rfc2782,rfc2784,rfc2865,rfc2866,rfc2869,rfc2890,rfc2918,rfc2966,rfc3031,rfc3032,rfc3101,rfc3162,rfc3209,rfc3579,rfc3623,rfc3630,rfc3748,rfc3765,rfc3768,rfc3787,rfc3948,rfc3954,rfc4035,rfc4090,rfc4106,rfc4213,rfc4271,rfc4301,rfc4302,rfc4303,rfc4360,rfc4364,rfc4456,rfc4486,rfc4552,rfc4555,rfc4576,rfc4577,rfc4578,rfc4632,rfc4638,rfc4659,rfc4684,rfc4724,rfc4739,rfc4754,rfc4760,rfc4761,rfc4787,rfc4861,rfc4862,rfc5036,rfc5072,rfc5082,rfc5176,rfc5187,rfc5216,rfc5250,rfc5280,rfc5282,rfc5286,rfc5301,rfc5303,rfc5304,rfc5305,rfc5308,rfc5310,rfc5340,rfc5382,rfc5392,rfc5443,rfc5492,rfc5549,rfc5561,rfc5575,rfc5625,rfc5635,rfc5701,rfc5709,rfc5798,rfc5838,rfc5880,rfc5881,rfc5882,rfc5883,rfc5905,rfc5998,rfc6286,rfc6396,rfc6397,rfc6549,rfc6585,rfc6608,rfc6793,rfc6810,rfc6811,rfc6891,rfc7011,rfc7012,rfc7084,rfc7166,rfc7235,rfc7296,rfc7311,rfc7313,rfc7432,rfc7440,rfc7474,rfc7534,rfc7535,rfc7606,rfc7607,rfc7611,rfc7617,rfc7634,rfc7684,rfc7705,rfc7752,rfc7770,rfc7854,rfc7858,rfc7871,rfc7911,rfc7947,rfc7950,rfc7999,rfc8050,rfc8092,rfc8097,rfc8106,rfc8203,rfc8210,rfc8212,rfc8221,rfc8247,rfc8277,rfc8326,rfc8414,rfc8484,rfc8522,rfc8654,rfc8665,rfc8666,rfc8669,rfc8671,rfc8707,rfc8893,rfc8907,rfc8950,rfc8955,rfc8956,rfc9003,rfc9012,rfc905,rfc9069,rfc9072,rfc9085,rfc9086,rfc9117,rfc9136,rfc9234,rfc9252,rfc9256,rfc9494,rfc9514,rfc9552,rfc9568,rfc9582,rfc9687,rfc9728,rfc9774,rfc9830,rfc9915#rfc-list",
-    "requirements": 8430,
-    "requirements_display": "8,430",
+    "requirements": 8431,
+    "requirements_display": "8,431",
     "summaries": 242,
     "summaries_display": "242"
   },
   "tests": {
-    "e2e": 4459,
-    "e2e_display": "4,400+",
+    "e2e": 4510,
+    "e2e_display": "4,500+",
     "editor": 271,
     "editor_display": "270+",
-    "fuzz": 131,
-    "fuzz_display": "130+",
-    "unit": 69438,
-    "unit_display": "69,400+"
+    "fuzz": 147,
+    "fuzz_display": "140+",
+    "unit": 70727,
+    "unit_display": "70,700+"
   }
 }

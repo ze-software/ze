@@ -63,14 +63,14 @@
 </ol></details></nav><div class="doc-body">
 <h2 id="role-and-topology">Role and topology</h2>
 <pre><code class="language-text">          Upstream core (FRR: OSPF+BFD or dual-stack IS-IS)
-                         │ eth1 (point-to-point)
+                         │ uplink (point-to-point)
                          ▼
-   Ze Router A (VRRP prio 200) ─── eth0 (VIP 172.30.0.100/24) ─── keepalived / Ze Router B (prio 100)
+   Ze Router A (VRRP prio 200) ─── access (VIP 172.30.0.100/24) ─── keepalived / Ze Router B (prio 100)
                                         │
                                   Access VLAN hosts
 </code></pre>
 <h2 id="ze-configuration-ospfv2-with-bfd">Ze configuration: OSPFv2 with BFD</h2>
-<p>Both the top-level <code>bfd { enabled true; }</code> container and the per-interface <code>bfd</code> block under <code>ospf</code> are required so the BFD plugin starts and registers sessions (based on <code>test/interop/scenarios/ospf-bfd-frr/ze.conf</code>):</p>
+<p>Both the top-level <code>bfd { enabled true; }</code> container and the per-interface <code>bfd</code> block under <code>ospf</code> are required so the BFD plugin starts and registers sessions (based on <code>test/interop/scenarios/ospf-bfd-frr/ze.conf</code>). The OSPF and IS-IS examples use the <code>uplink</code> interface that the VRRP example below declares:</p>
 <pre><code class="language-ze">bfd {
     enabled true;
     profile ospf-fast {
@@ -88,7 +88,7 @@ ospf {
         }
     }
     interfaces {
-        interface eth1 {
+        interface uplink {
             area 0.0.0.0;
             network-type point-to-point;
             hello-interval 10;
@@ -114,7 +114,7 @@ ospf {
     level l1-l2;
     hostname ze-ds;
     interfaces {
-        interface eth1 {
+        interface uplink {
             metric 10;
             level l1-l2;
             circuit-type point-to-point;
@@ -131,10 +131,14 @@ ospf {
 </code></pre>
 <p>On Linux with the kernel data plane, the same <code>isis {}</code> block can also run inside a named network instance (<code>network { instance &lt;name&gt; { isis { ... } } }</code>), isolating adjacencies, link-state databases, and routing tables per instance.</p>
 <h2 id="ze-configuration-vrrpv3-with-uplink-tracking">Ze configuration: VRRPv3 with uplink tracking</h2>
-<p>VRRPv3 runs on the access-facing interface and decrements priority by <code>150</code> if uplink <code>eth1</code> goes down, triggering deterministic failover to the standby router (based on <code>test/interop/scenarios/vrrp-mastership-keepalived/ze.conf</code> and <code>docs/guide/vrrp.md</code>):</p>
+<p>VRRPv3 runs on the access-facing interface and decrements priority by <code>150</code> if <code>uplink</code> goes down, triggering deterministic failover to the standby router (based on <code>test/interop/scenarios/vrrp-mastership-keepalived/ze.conf</code> and <code>docs/guide/vrrp.md</code>):</p>
 <pre><code class="language-ze">interface {
     backend kernel;
-    ethernet eth0 {
+    ethernet uplink {
+        mac { match 00:00:5e:00:53:01; }
+    }
+    ethernet access {
+        mac { match 00:00:5e:00:53:02; }
         unit 0 {
             ipv4 {
                 address [ 172.30.0.2/24 ];
@@ -147,7 +151,7 @@ ospf {
                         checksum rfc5798-compatible;
                         advertise-interval-milliseconds 1000;
                         track {
-                            interface eth1 {
+                            interface uplink {
                                 priority-decrement 150;
                             }
                         }
@@ -159,6 +163,7 @@ ospf {
 }
 </code></pre>
 <h2 id="adjacent-peer-configurations">Adjacent peer configurations</h2>
+<p><code>eth0</code> and <code>eth1</code> are the Linux names of the cards on the peer.</p>
 <p><strong>FRR OSPFv2 + BFD (<code>test/interop/scenarios/ospf-bfd-frr/frr.conf</code>):</strong></p>
 <pre><code class="language-text">interface eth1
  ip ospf network point-to-point
@@ -278,10 +283,10 @@ show vrrp | statistics
         <footer>
             <div class="footer-inner">
                 <div class="footer-bottom">
-                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <span class="footer-copyright">© 2025-2027 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 31 December 2026 09:21 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 1 January 2027 20:55 UTC</span>
                 </div>
             </div>
         </footer>

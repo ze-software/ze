@@ -855,6 +855,18 @@ The peer's PPP interface must disappear, and the owned host route must be
 withdrawn. Another accepted dial exercises the released pool capacity.
 A wrong secret must produce a real CHAP Challenge/Response/Failure and never
 IPCP success.</p>
+<p>Each single-client topology ends with a dial whose pppd asks for an MRU of
+1400. Here Ze sets the session MTU from that MRU, and no <code>vppctl</code> command
+writes it. The traffic host sends 1400 and 1401 octets without Don't Fragment,
+then 1401 and 1400 with it. A capture on the subscriber's PPP interface must
+show 1400 octets whole, 1401 octets as fragments of at most 1400, no packet for
+the refused 1401, and 1400 octets whole. The ping of the refused size must name
+an MTU of 1400. The earlier probes teach the traffic host that path MTU, so the
+checker replaces its route and reads that no MTU is left before it sends.
+This result is not RFC evidence: a tag under <code>internal/le/test/</code> is not read.
+On 2 January 2027 the plain, named-namespace and VLAN topologies passed, in a guest on
+Ze's kernel. VPP cut the packet of 1401 octets without Don't Fragment, refused the one
+with it, and carried 1400 octets whole.</p>
 <p>The hundred-client topology uses one independent client container with a
 hundred macvlan devices and distinct locally administered unicast MACs.
 All hundred sessions must have unique native identities and negotiated peer
@@ -1037,10 +1049,10 @@ corresponding behavioral failures under its production semantic cuts.</p>
         <footer>
             <div class="footer-inner">
                 <div class="footer-bottom">
-                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <span class="footer-copyright">© 2025-2027 Thomas Mangin.</span>
                     <a href="../../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 31 December 2026 21:09 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 2 January 2027 09:00 UTC</span>
                 </div>
             </div>
         </footer>

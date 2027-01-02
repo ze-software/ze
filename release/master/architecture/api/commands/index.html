@@ -3730,12 +3730,51 @@ request log level &lt;logger&gt; &lt;level&gt;    # Change subsystem log level a
 <h3 id="metrics-commands-ze">Metrics Commands (Ze)</h3>
 <pre><code>show metrics values       # Dump Prometheus text format output
 show metrics list         # List metric names only (no values)
-show metrics pool         # Per-attribute pool occupancy and dedup rates
+show metrics pool         # Use of each table of BGP route attributes, and dedup rates
 </code></pre>
-<p>Requires telemetry to be enabled in config (<code>telemetry { prometheus { ... } }</code>). Returns error if metrics registry is not available.</p>
-<p><code>show metrics pool</code> returns 13 per-attribute pools (Origin, AS-Path, LocalPref, MED, NextHop,
-Communities, LargeCommunities, ExtCommunities, ClusterList, OriginatorID, AtomicAggregate,
-Aggregator, OtherAttrs) with live/dead slots, bytes, intern count, dedup hit rate.</p>
+<p><code>show metrics values</code> and <code>show metrics list</code> require telemetry to be enabled in config (<code>telemetry { prometheus { ... } }</code>). They return an error if the metrics registry is not available. <code>show metrics pool</code> does not need telemetry.</p>
+<p><code>show metrics pool</code> returns one row for each of the 11 tables in which <code>bgp-rib</code> stores route
+attributes: <code>aggregator</code>, <code>as-path</code>, <code>attribute-list</code>, <code>cluster-list</code>, <code>communities</code>,
+<code>ext-communities</code>, <code>labels</code> (MPLS label stacks), <code>large-communities</code>, <code>next-hop</code>, <code>other-attrs</code> and
+<code>rib-out</code> (sent attribute blocks). Each value is stored once, and routes share it. An attribute that
+is a number, such as MULTI_EXIT_DISC or LOCAL_PREF, has no table: it is in <code>attribute-list</code>.</p>
+<table>
+<thead>
+<tr>
+<th>Key</th>
+<th>Meaning</th>
+<th>When to act</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>live-slots</code>, <code>live-bytes</code></td>
+<td>Values in use</td>
+<td>They follow the number of different attributes, not the number of routes</td>
+</tr>
+<tr>
+<td><code>waiting-slots</code>, <code>waiting-bytes</code></td>
+<td>Values that nothing uses any more, not freed yet, because a read can still see them. They are freed when later values are released</td>
+<td>Some always wait: up to 256 in a quiet table, and up to 512 in <code>as-path</code>. Act when the number grows and does not come down. One read then lasts too long, and after 30 seconds <code>ze show doctor</code> reports <code>doctor-bgp-rib-long-read</code></td>
+</tr>
+<tr>
+<td><code>free-slots</code>, <code>free-bytes</code></td>
+<td>Room in memory that Ze holds already, for the next values</td>
+<td>No action. It grows when many routes are withdrawn, and new routes use it first</td>
+</tr>
+<tr>
+<td><code>intern</code>, <code>hits</code></td>
+<td>Values stored since the start, and those of them that were there already</td>
+<td>None</td>
+</tr>
+<tr>
+<td><code>dedup-rate</code></td>
+<td><code>hits</code> as a share of <code>intern</code></td>
+<td>None</td>
+</tr>
+</tbody>
+</table>
+<p>The answer also has <code>count</code> (the number of rows) and a <code>total-</code> key for each of the eight numbers.</p>
 <h3 id="peer-selectors">Peer Selectors</h3>
 <pre><code>peer *                   # All peers
 peer upstream1            # Specific peer by name
@@ -5256,7 +5295,7 @@ value are read there:</p>
 </tr>
 <tr>
 <td>A leaf the model anchors to the word in front of it: a container above the command declares it</td>
-<td><code>create interface name eth0 address 10.0.0.1/24</code></td>
+<td><code>create interface name lan address 10.0.0.1/24</code></td>
 <td>The leaf, where its usage shows it</td>
 </tr>
 <tr>
@@ -5301,8 +5340,8 @@ accounting and authorization (<code>placePathValues</code>):</p>
 <td><code>request config artifact &lt;id&gt; set name &lt;n&gt; text &lt;t&gt;</code></td>
 </tr>
 <tr>
-<td><code>create interface name address name eth0 prefix 10.0.0.1/24</code></td>
-<td><code>create interface name eth0 address prefix 10.0.0.1/24</code></td>
+<td><code>create interface name address name lan prefix 10.0.0.1/24</code></td>
+<td><code>create interface name lan address prefix 10.0.0.1/24</code></td>
 </tr>
 <tr>
 <td><code>delete container volume name instance web data</code></td>
@@ -5313,7 +5352,7 @@ accounting and authorization (<code>placePathValues</code>):</p>
 <p>An entry that names the value then covers every spelling, and an entry on the
 command's words alone covers none of them, as for a selector that stands among those
 words. The handler reads the value as it reads one typed in place.</p>
-<p>Two lines stay as typed. One gives no one value for the leaf: <code>create interface name address eth0 10.0.0.1/24</code> holds two bare words, so the handler finds no name in the
+<p>Two lines stay as typed. One gives no one value for the leaf: <code>create interface name address lan 10.0.0.1/24</code> holds two bare words, so the handler finds no name in the
 place it reads and refuses it. The other fills an optional leaf: <code>delete agent skill agent all</code> and <code>delete agent all skill</code> are two texts, and an entry on one does not
 match the other. The optional leaves named by a word inside their command are the
 <code>agent</code> of <code>create</code>, <code>show</code> and <code>delete agent skill</code>, the <code>artifact</code> of <code>show config artifact check</code> and the <code>session</code> of <code>request peer &lt;selector&gt; plugin session ready</code>.</p>
@@ -5542,7 +5581,7 @@ also takes its read-only decision from the bare command. A protocol provider ans
 the instance when its hidden command declares the form, and the line is refused
 otherwise.</p>
 <p>A line is recognized as operational only when its command declares the form
-(<code>RecognizesCommand</code>), because the same words can be a configuration path: <code>delete network instance red interface eth0</code> stays the editor's.</p>
+(<code>RecognizesCommand</code>), because the same words can be a configuration path: <code>delete network instance red interface lan</code> stays the editor's.</p>
 <!-- test: internal/component/plugin/server/instance_command_test.go TestInstanceCommandUsesBareAuthorizationOnEachRoute -->
 <h4 id="the-pipe-chain-takes-the-invocations-quote-grammar">The pipe chain takes the invocation's quote grammar</h4>
 <p>The chain after the first unquoted pipe is read under the quote grammar of the
@@ -5782,7 +5821,7 @@ keyword, with no pipe form (<code>clear bgp rib out * ipv4/unicast</code> and
 <code>clear bgp rib out * family ipv4/unicast</code>; <code>keywordOnlyTaker</code>,
 <code>loneKeywordValue</code>). No word passes through to the validator unjudged: a command that
 declares no leaf and no default selector refuses every
-word that names none of its views (<code>show l2tp listeners eth0</code>), on a path
+word that names none of its views (<code>show l2tp listeners lan</code>), on a path
 whose model declares no definition as on any other, and
 <code>TestRegistryWalkStrayWord</code> types two stray words after every registered
 command to hold it. For a command with no default selector the refusal's why
@@ -8345,7 +8384,7 @@ sample commands declare no positional arguments or YANG input leaves.</p>
 <td><code>show fleet sample storage</code> (<code>ze-managed:show-fleet-sample-storage</code>)</td>
 <td>document</td>
 <td>(generic pipes only)</td>
-<td>Authorizes the exact storage path before exposing hub-wide capacity, retention, and checkpoint health; filters per-device <code>devices</code> rows through the caller's local device scope.</td>
+<td>Gives the totals, the hub budget and the checkpoint health of the whole hub only to a caller authorized for the exact storage path that may also read every device, and says so in <code>whole-hub</code>; for any other caller the size and the oldest sample are of the devices it may read, and the hub's own figures are withheld. Filters per-device <code>devices</code> rows through the caller's local device scope.</td>
 </tr>
 <tr>
 <td><code>show fleet alarm</code> (<code>ze-managed:show-fleet-alarm</code>)</td>
@@ -8369,19 +8408,25 @@ sample commands declare no positional arguments or YANG input leaves.</p>
 <td><code>show fleet task</code> (<code>ze-managed:show-fleet-task</code>)</td>
 <td>tab (<code>ShapeTab</code>)</td>
 <td><code>limit id &lt;task-id&gt;</code>, <code>limit state &lt;state&gt;</code>, <code>limit kind &lt;kind&gt;</code>, <code>limit device &lt;name&gt;</code>, <code>limit actor &lt;name&gt;</code>, <code>limit cursor &lt;token&gt;</code></td>
-<td>Answers the <code>tasks</code> list, newest first, without results. With <code>limit id</code>, the default selector, it answers one task and its <code>results</code>, 128 devices a page. <code>limit cursor</code> needs <code>limit id</code>. The hub projects each task onto the devices the caller may read before it derives the state and the counts, and a task with no such device is refused as an unknown one.</td>
+<td>Answers the <code>tasks</code> list, newest first, without results. With <code>limit id</code>, the default selector, it answers one task and its <code>results</code>, 128 devices a page. <code>limit cursor</code> needs <code>limit id</code>. The hub projects each task onto the devices the caller may read before it derives the state and the counts, and a task with no such device is refused as an unknown one. For a relay task, a caller without the relay read right on a device gets a note in <code>answer-note</code> in the place of its answer and failure reason, and a caller with that right on none of the devices of a <code>relayed-command</code> task gets a note in <code>command-note</code> and <code>summary</code> in the place of the command line.</td>
 </tr>
 <tr>
 <td><code>request fleet task id &lt;id&gt; cancel</code> (<code>ze-managed:fleet-task-cancel</code>)</td>
 <td>document</td>
 <td>none</td>
-<td>Cancels the pending and running targets the caller may read. A <code>config-push</code> or <code>divergence-resolution</code> task is refused.</td>
+<td>Cancels the pending and running targets the caller may read. The work on the other targets goes on. A <code>config-push</code> or <code>divergence-resolution</code> task is refused.</td>
 </tr>
 <tr>
 <td><code>request fleet task id &lt;id&gt; retry</code> (<code>ze-managed:fleet-task-retry</code>)</td>
 <td>document</td>
 <td>none</td>
-<td>Opens a task over the failed and unknown targets, after a check of the caller's right to the original action on each device. Answers <code>id</code>, <code>retry-of</code>, <code>devices</code>, <code>left-out</code> and <code>covered-by</code>. The retry of a <code>relayed-command</code> task sends no command, so its targets stay <code>pending</code>.</td>
+<td>Opens a task over the failed and unknown targets, after a check of the caller's right to the original action on each device. Answers <code>id</code>, <code>retry-of</code>, <code>devices</code>, <code>left-out</code> and <code>covered-by</code>. For <code>diagnostic-run</code> and unmasked/untruncated <code>relayed-command</code> tasks, retry re-runs the 6 start checks and dispatches the relay batch over the retried devices.</td>
+</tr>
+<tr>
+<td><code>request fleet tool id &lt;id&gt; run &lt;devices&gt;</code> (<code>ze-managed:fleet-tool-run</code>)</td>
+<td>document</td>
+<td>none</td>
+<td>Discovers qualifying <code>ze:related</code> tools (<code>inspect</code>/<code>diagnose</code>, no <code>${...}</code> placeholders), accepts one device name or a quoted space-separated list (<code>"&lt;dev1&gt; &lt;dev2&gt;"</code>) of 1–200 unique devices, enforces 6 ordered checks before sending (tool exists, 1–200 unique devices, declared &amp; visible devices with uniform refusal wording, per-device <code>read</code> relay class, per-device <code>IsAuthorized</code> with no extra accounting and context cancellation checks, and active-task bounds), records whole-start/device audit refusals, and runs a cancellable <code>diagnostic-run</code> task across runnable devices (8 concurrent, 4 MiB group budget, 5m deadline).</td>
 </tr>
 </tbody>
 </table>
@@ -8719,10 +8764,10 @@ unconditionally, and the <code>ui://</code> asset it points at is readable by ev
         <footer>
             <div class="footer-inner">
                 <div class="footer-bottom">
-                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <span class="footer-copyright">© 2025-2027 Thomas Mangin.</span>
                     <a href="../../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 31 December 2026 22:15 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 2 January 2027 09:00 UTC</span>
                 </div>
             </div>
         </footer>

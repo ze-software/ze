@@ -975,7 +975,7 @@ provides configuration editing without an operational command service.</p>
 </tr>
 <tr>
 <td><code>commit now</code>, <code>commit confirmed &lt;seconds&gt;</code>, <code>commit accept</code>, <code>commit abort</code>, <code>commit verify</code></td>
-<td>Apply, confirm, revert or validate through the shared commit machinery; <code>commit</code> alone lists the accepted subcommands</td>
+<td>Apply, confirm, revert or validate through the shared commit machinery; <code>commit</code> alone lists the subcommands. The web editor refuses <code>commit monitored &lt;seconds&gt;</code>, because a browser has no heartbeat</td>
 </tr>
 <tr>
 <td><code>discard [all|&lt;path&gt;]</code></td>
@@ -1091,7 +1091,7 @@ larger than 4 MiB stops the stream with a reason.</p>
 <p>The web interface uses Server-Sent Events (SSE) to notify connected browsers when configuration changes are committed by any user. A notification banner appears with the username and a "Refresh" button.</p>
 <p>The same stream carries, to each user alone, what the SSH editor's status
 line would show that user: the countdown of a <code>commit confirmed</code> window, or
-whose window is pending, how a window ended, that another user's forced
+whose window is pending, a <code>commit monitored</code> window included, how a window ended, that another user's forced
 commit discarded one of your changes, which values a later session of yours
 replaced, and that the saved draft cannot be read. They arrive as <code>config-change</code> events,
 so they use the same banner. While a user's own commit is in flight, the
@@ -1183,10 +1183,10 @@ other changes.</p>
         <footer>
             <div class="footer-inner">
                 <div class="footer-bottom">
-                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <span class="footer-copyright">© 2025-2027 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 31 December 2026 09:21 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 1 January 2027 20:55 UTC</span>
                 </div>
             </div>
         </footer>

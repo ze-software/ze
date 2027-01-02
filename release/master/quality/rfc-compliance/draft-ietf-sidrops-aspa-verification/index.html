@@ -132,7 +132,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <article class="rfc-card rfc-ok"><span>One polarity plus reason</span><strong>0</strong><b>of 10 mandatory requirements</b><p>the requirement admits no counter-case, so one polarity plus a recorded reason supplies the complete test coverage required</p></article>
 <article class="rfc-card rfc-ok"><span>One polarity, unexcused</span><strong>0</strong><b>of 10 mandatory requirements</b><p>one direction is tested, the other is neither tested nor excused, and nothing states which</p></article>
 <article class="rfc-card rfc-ok"><span>Partial test coverage</span><strong>0</strong><b>of 10 mandatory requirements</b><p>scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit</p></article>
-<article class="rfc-card rfc-ok"><span>Tests shown to detect a fault</span><strong>21</strong><b>21 of 23 tests linked to requirements, 2 with no fault record, 0 with a recorded reason for having no fault test and 0 with outdated fault tests</b><p>each test was observed to fail when the code it checks was deliberately broken. The test and its stated claim are checked against the saved record for changes (changing the implementation code alone does not invalidate the record); the deliberate fault is not run again. A requirement Ze&#39;s own code performs counts as Ze verified once at least one linked test covering it has a current fault-detection record (while the compliance gate still requires both positive and negative tests unless annotated), unless the Linux kernel or a library Ze uses performs the behavior</p></article>
+<article class="rfc-card rfc-ok"><span>Tests shown to detect a fault</span><strong>23</strong><b>23 of 23 tests linked to requirements</b><p>each test was observed to fail when the code it checks was deliberately broken. The test and its stated claim are checked against the saved record for changes (changing the implementation code alone does not invalidate the record); the deliberate fault is not run again. A requirement Ze&#39;s own code performs counts as Ze verified once at least one linked test covering it has a current fault-detection record (while the compliance gate still requires both positive and negative tests unless annotated), unless the Linux kernel or a library Ze uses performs the behavior</p></article>
 </div>
 <h3>Negative</h3>
 <p>what Ze owes</p>
@@ -259,7 +259,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>5</td>
 </tr>
 <tr><td>Fault test records</td>
-<td>21</td>
+<td>23</td>
 </tr>
 <tr><td>Summary</td>
 <td><code>standards/rfc/short/draft-ietf-sidrops-aspa-verification.md</code></td>
@@ -773,7 +773,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#draft-ietf-sidrops-aspa-verification-5.6-1"><code>DRAFT-IETF-SIDROPS-ASPA-VERIFICATION-5.6-1</code></a></h3>
 <p>If the AS_PATH is determined to be Invalid, then the route SHOULD be considered ineligible for route selection (see Section 3) and MUST be kept in the Adj-RIB-In for potential future re-evaluation (see [RFC9324]). (§5.7)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Independent re-judgment 2026-12-20 against draft-ietf-sidrops-aspa-verification Section 5.7: &#34;If the AS_PATH is determined to be Invalid, then the route SHOULD be considered ineligible for route selection (see Section 3) and MUST be kept in the Adj-RIB-In for potential future re-evaluation (see [RFC9324]).&#34; Changes since 2cb19200b4 (f6df6a226f, e78b5dc8b7): TestASPARetainedPathReplayRecovery only follows the renamed Adj-RIB-In commands (replay -&gt; replay peer, replay-path -&gt; replay path); the rib-side fixture now runs startValidationReceiverWithRIB, which wires DispatchCommandArgs to RIBManager.handleCommand so the store can resolve selection state, and validationStored reads routes[].attributes after the show rib answer moved route fields under attributes. No assertion changed: the Invalid ADD-PATH sibling still keeps exact AttrHex/NextHopHex/NLRIHex past the validation timeout, stays out of normal replay, comes back in the delta replay on a later accept without another UPDATE, and an absent path answers an explicit Withdraw without touching the eligible sibling; TestASPARetentionReceiveRecovery (positive) and TestASPARetentionReplacementWithdrawal (negative) still prove complete received-byte retention, Loc-RIB and best-path exclusion while Invalid, recovery on a later accept in every arrival and mode, and no resurrection after withdraw, session-down or origin-reject. Verdict stands: enforced.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Independent re-judgement 2027-01-02 after 5708888273, by reading; no test was run. Draft -28 Section 5.7: an Invalid route &#34;MUST be kept in the Adj-RIB-In for potential future re-evaluation&#34;. The store now keeps NEXT_HOP beside the attribute block, so TestASPARetainedPathReplayRecovery expects the block without it, and then requires that the block and the next hop together give back the received attribute octets exactly. That proves as much as before. After an ineligible decision and an expired timeout the path is still held, is not replayed to a peer, and returns in the delta replay after a later accept without an UPDATE; once withdrawn it answers a withdrawal, and its sibling path stays. The two tests in bgp-rib did not change: TestASPARetentionReceiveRecovery proves retention and recovery through both plugins and the Loc-RIB for a decision before, during and after receipt, and TestASPARetentionReplacementWithdrawal that an old accept does not recover the path and that a withdrawal or a session loss removes it. Not proved by a tag of this row: that bgp-rpki turns an ASPA Invalid verdict into the ineligible decision, because all three tests inject that decision. Untagged TestASPARecoveryKeepsCurrentOriginVerdict and rpki-aspa-policy-reject.ci cover it.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -781,7 +781,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/adj_rib_in/draft_ietf_sidrops_aspa_verification_rib_aspa_retention_test.go#L68" title="internal/component/bgp/plugins/adj_rib_in/draft_ietf_sidrops_aspa_verification_rib_aspa_retention_test.go" target="_blank" rel="noopener"><code>TestASPARetainedPathReplayRecovery</code></a></td>
 <td>unit/verify</td>
-<td>not verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>negative</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/draft_ietf_sidrops_aspa_verification_rib_aspa_retention_test.go#L326" title="internal/component/bgp/plugins/rib/draft_ietf_sidrops_aspa_verification_rib_aspa_retention_test.go" target="_blank" rel="noopener"><code>TestASPARetentionReplacementWithdrawal</code></a></td>
@@ -791,7 +791,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/adj_rib_in/draft_ietf_sidrops_aspa_verification_rib_aspa_retention_test.go#L65" title="internal/component/bgp/plugins/adj_rib_in/draft_ietf_sidrops_aspa_verification_rib_aspa_retention_test.go" target="_blank" rel="noopener"><code>TestASPARetainedPathReplayRecovery</code></a></td>
 <td>unit/verify</td>
-<td>not verified</td>
+<td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/draft_ietf_sidrops_aspa_verification_rib_aspa_retention_test.go#L279" title="internal/component/bgp/plugins/rib/draft_ietf_sidrops_aspa_verification_rib_aspa_retention_test.go" target="_blank" rel="noopener"><code>TestASPARetentionReceiveRecovery</code></a></td>
@@ -1185,10 +1185,10 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
         <footer>
             <div class="footer-inner">
                 <div class="footer-bottom">
-                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <span class="footer-copyright">© 2025-2027 Thomas Mangin.</span>
                     <a href="../../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 18 December 2026 03:56 UTC · Updated 31 December 2026 09:53 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:56 UTC · Updated 2 January 2027 09:00 UTC</span>
                 </div>
             </div>
         </footer>

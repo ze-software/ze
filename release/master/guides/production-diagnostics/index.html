@@ -95,7 +95,10 @@ first check according to what you can reach.</p>
 <li><a href="#plugin-runtime-inspection">Plugin Runtime Inspection</a></li>
 <li><a href="#daemon-watchdog-and-hung-command-handlers">Daemon Watchdog and Hung Command Handlers</a></li>
 <li><a href="#reload-history-and-operation-correlation">Reload History and Operation Correlation</a></li>
-<li><a href="#dataplane-drift">Dataplane Drift</a></li>
+<li><a href="#dataplane-drift">Dataplane Drift</a>
+<ol>
+<li><a href="#background-checks">Background checks</a></li>
+</ol></li>
 <li><a href="#firewall-decision-trace">Firewall Decision Trace</a></li>
 <li><a href="#bad-packet-reproducers">Bad-Packet Reproducers</a></li>
 <li><a href="#recovered-task-panics">Recovered Task Panics</a></li>
@@ -285,7 +288,7 @@ angle brackets with your own. If you need help, <a href="#get-help">prepare a re
 </tr>
 <tr>
 <td><a href="#live-packet-capture">Packet-level debugging</a></td>
-<td><code>show capture interface eth0 format text tcp port 179 | first 10</code></td>
+<td><code>show capture interface uplink format text tcp port 179 | first 10</code></td>
 </tr>
 <tr>
 <td><a href="#13a-config-accepted-but-the-feature-does-nothing">Config commits but does nothing</a></td>
@@ -368,13 +371,13 @@ show capture raw action stop protocol bfd
 <p>The dump returns a base64-encoded pcap in <code>bfd-pcap</code>. If the BFD plugin is
 unavailable, the start command reports why it could not start the capture.</p>
 <h4 id="live-packet-capture">Live packet capture</h4>
-<p>Replace <code>eth0</code> and <code>179</code> with the interface and TCP port used by the peer.
+<p>Replace <code>uplink</code> and <code>179</code> with the interface and TCP port used by the peer.
 Choose the text summary for a quick look or a timed capture for later analysis.
 Capture filters accept IPv4/IPv6 addresses, CIDR prefixes, port names (such as
 <code>bgp</code>), and hardware addresses, and refuse hostnames before BPF compilation so
 live capture never performs a DNS lookup.</p>
-<pre><code>show capture interface eth0 format text tcp port 179 | first 20
-show capture interface eth0 duration 10s format pcap tcp port 179
+<pre><code>show capture interface uplink format text tcp port 179 | first 20
+show capture interface uplink duration 10s format pcap tcp port 179
 </code></pre>
 <h3 id="3-bgp-routes-not-received">3. BGP Routes Not Received</h3>
 <p>BGP session established but no routes? Check the address family and
@@ -1202,14 +1205,121 @@ show audit | limit operation &lt;id&gt;
 </code></pre>
 <p><code>show system reload | status</code> reports the reload generation, last outcome, completion time, and <code>last-operation-id</code>. <code>show system reload | history [| first &lt;1..32&gt;]</code> lists recent reload transactions newest first. Use <code>| limit operation &lt;id&gt;</code> across <code>show log recent</code>, <code>show event recent</code>, <code>show errors</code>, <code>show audit</code>, and <code>show system reload | history</code> to correlate one transaction across all five surfaces.</p>
 <h2 id="dataplane-drift">Dataplane Drift</h2>
-<p><code>show system drift</code> runs read-only intent-versus-actual checks across registered dataplane subsystems (<code>firewall</code>, <code>fib-kernel</code>, and <code>interface</code>).</p>
+<p><code>show system drift</code> runs read-only intent-versus-actual checks across registered dataplane subsystems. A subsystem is listed when its plugin runs:</p>
+<table>
+<thead>
+<tr>
+<th>Subsystem</th>
+<th>What is compared</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>firewall</code></td>
+<td>The firewall tables Ze applied</td>
+</tr>
+<tr>
+<td><code>fib-kernel</code></td>
+<td>The IP routes and MPLS labels Ze installed in the Linux kernel</td>
+</tr>
+<tr>
+<td><code>fib-vpp</code></td>
+<td>The IP routes and MPLS labels Ze installed in VPP</td>
+</tr>
+<tr>
+<td><code>interface</code></td>
+<td>The interfaces Ze configured</td>
+</tr>
+<tr>
+<td><code>ipsec</code></td>
+<td>The Child SAs of each connected IPsec peer. A Child SA that should exist and does not is a finding. An old one beside it is not, because a rekey holds both for a moment</td>
+</tr>
+</tbody>
+</table>
 <pre><code>show system drift
 show system drift | limit subsystem firewall
 show system drift | limit subsystem fib-kernel
+show system drift | limit subsystem fib-vpp
 show system drift | limit subsystem interface
+show system drift | limit subsystem ipsec
 </code></pre>
-<p>Each subsystem check runs with a 5-second timeout and returns up to 64 findings (<code>missing</code>, <code>extra</code>, or <code>mismatch</code>). Divergences and read errors also surface as <code>doctor-dataplane-drift</code> warnings in <code>show doctor</code>.</p>
-<p>The <code>fib-kernel</code> check compares every route table. A finding names a route of the main table by its prefix alone, and any other route by its prefix and table, such as <code>10.0.0.0/8 table 1001</code>.</p>
+<p>Each subsystem check has 15 seconds, which is enough for a full table on VPP, and returns up to 64 findings (<code>missing</code>, <code>extra</code>, or <code>mismatch</code>). All the checks of one run have 30 seconds together. A plugin that does not answer in time gives <code>error</code> for its own subsystems, and the others are still checked. When you interrupt a check, one that waits for its turn is not run, and one that already reads goes on to its end. Divergences and read errors also surface as <code>doctor-dataplane-drift</code> warnings in <code>show doctor</code>.</p>
+<p>With <code>firewall backend vpp</code>, the <code>firewall</code> check answers <code>unavailable</code> once tables are applied, because Ze does not read the firewall back from VPP. The answer names the <code>vppctl</code> commands that show what VPP holds.</p>
+<p>The <code>fib-kernel</code> check compares every route table. For a route, it compares the metric and, for each path, the next hop and the MPLS labels pushed on it. A route with labels is shown as <code>192.0.2.1 push 16001/24001</code>, and one with several paths as <code>192.0.2.1; 192.0.2.2</code>. A finding names a route of the main table by its prefix alone, and any other route by its prefix and table, such as <code>10.0.0.0/8 table 1001</code>. It names a label as <code>mpls label 1001</code>. <code>checked</code> counts routes and labels together, and the 64 findings cover both, routes first.</p>
+<h3 id="background-checks">Background checks</h3>
+<p>Ze also checks for drift by itself, every 300 seconds unless you change it, and
+raises the warning <code>doctor-dataplane-drift</code> when one finds drift. Read the warning
+with <code>show warnings</code>, and the findings with <code>show system drift</code>.</p>
+<pre><code class="language-ze">set system diagnostics drift-interval 60
+</code></pre>
+<p>The range is 0 to 86400 seconds, and 0 turns the background checks off. The
+variable <code>ze.system.diagnostics.drift-interval</code> overrides the configuration, and the
+option <code>--system-diagnostics-drift-interval</code> overrides both. A commit applies a new
+interval at once, with no restart. The first check runs one full interval after
+Ze starts or after the interval changes, so a router that is still installing its
+routes is not reported.</p>
+<p><strong>On a router that forwards with VPP, each check stops the traffic while VPP lists its
+routes:</strong> about 4.5 seconds for 1,000,000 routes, and less for a smaller table. A protocol that
+detects a failure in less time than the stop, such as BFD, can take it for a failure of
+the router. Set the interval to 0 if the table is large, and check by hand when a stop
+is acceptable.</p>
+<p>The background checks are not the only ones, and an interval of 0 does not turn these
+off:</p>
+<table>
+<thead>
+<tr>
+<th>Started by</th>
+<th>What to do</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>show system drift</code></td>
+<td>To check another subsystem without the stop, name it, as in <code>show system drift | limit subsystem ipsec</code></td>
+</tr>
+<tr>
+<td><code>show doctor</code>, and <code>show system diagnostics</code>, which includes it</td>
+<td>Do not run them from a script that repeats</td>
+</tr>
+<tr>
+<td>The MCP resource <code>ze://diagnostics</code>, which is the answer of <code>show system diagnostics</code></td>
+<td>Do not let a client poll it</td>
+</tr>
+<tr>
+<td><code>request support archive</code>, in its <code>drift</code> module</td>
+<td>Run it when a stop is acceptable, or name the other modules</td>
+</tr>
+</tbody>
+</table>
+<table>
+<thead>
+<tr>
+<th>The check finds</th>
+<th>The warning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Drift</td>
+<td>Is raised, one for each subsystem, and updated when the number of findings changes</td>
+</tr>
+<tr>
+<td>No drift</td>
+<td>Is cleared</td>
+</tr>
+<tr>
+<td>A dataplane it could not read</td>
+<td>Stays as it was, because nothing shows that the drift ended</td>
+</tr>
+<tr>
+<td>A subsystem that is gone, because its plugin was removed or stopped</td>
+<td>Is cleared after ten minutes</td>
+</tr>
+</tbody>
+</table>
+<p>With <code>drift-interval 0</code>, Ze withdraws these warnings at once, because nothing
+would correct them. The metrics of the background checks, and the alerts to write on
+them, are in <a href="../monitoring/#dataplane-drift-metrics">Prometheus metrics</a>.</p>
 <h2 id="firewall-decision-trace">Firewall Decision Trace</h2>
 <p><code>show firewall trace</code> evaluates a synthetic packet against the rulesets currently applied by the firewall component (<code>firewall.LastApplied()</code>).</p>
 <pre><code>show firewall trace table &lt;name&gt; protocol tcp source-address 192.0.2.10 destination-address 198.51.100.20 destination-port 443
@@ -1441,10 +1551,10 @@ show host | platform | json
         <footer>
             <div class="footer-inner">
                 <div class="footer-bottom">
-                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <span class="footer-copyright">© 2025-2027 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 31 December 2026 13:47 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 2 January 2027 09:00 UTC</span>
                 </div>
             </div>
         </footer>

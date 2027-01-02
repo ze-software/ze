@@ -8,23 +8,23 @@ Figures as of the last build, read from [data/rfc/profiles/vpn-concentrator.json
 
 ## Figures
 
-- **MUST bar**: Ze verified 556, OS verified 68, Not assessed 3, Not built 95
-- **Overview bar**: Ze MUST verified 556, OS verified 69, SHOULD verified 15, Tests awaiting verification 2, Not assessed 207, Not built 97
+- **MUST bar**: Ze verified 555, OS verified 68, Not assessed 3, Not built 97
+- **Overview bar**: Ze MUST verified 555, OS verified 69, SHOULD verified 15, Tests awaiting verification 2, Not assessed 207, Not built 99
 
 | Figure | Rows |
 |---|---|
 | RFCs | 17 |
 | Requirements not reviewed | 0 |
 | Mandatory requirements complete | not complete |
-| MUST rows | 722 |
-| MUST rows kept (the MUST bar) | 722 |
-| Ze verified | 556 |
+| MUST rows | 723 |
+| MUST rows kept (the MUST bar) | 723 |
+| Ze verified | 555 |
 | OS verified | 68 |
 | Tests awaiting verification | 0 |
 | OS testing gap | 0 |
 | Exclusion unchecked | 0 |
 | Not assessed | 3 |
-| Not built | 95 |
+| Not built | 97 |
 | MUST rows not owed | 0 |
 | MUST not owed: feature-declined | 0 |
 | MUST not owed: linux-limit | 0 |
@@ -78,7 +78,7 @@ The RFCs are listed with the standards they build on first. An RFC appears one l
 |---|---|---|---|---|
 | [RFC 3948](../../rfc3948/) (cycle with rfc3602, rfc4106, rfc4301, rfc4302, rfc4303, rfc4309, rfc5282, rfc7296, rfc8247) | UDP Encapsulation of IPsec ESP Packets | Ze verified 9, Not built 2 | Ze MUST verified 9, SHOULD verified 2, Not assessed 3, Not built 2 | vpn-concentrator: required by standards/rfc/short/rfc3948.md |
 | [RFC 4106](../../rfc4106/) (cycle with rfc3602, rfc3948, rfc4301, rfc4302, rfc4303, rfc4309, rfc5282, rfc7296, rfc8247) | The Use of Galois/Counter Mode (GCM) in IPsec Encapsulating Security Payload (ESP) | Ze verified 5, OS verified 3 | Ze MUST verified 5, OS verified 3, Not assessed 5 | vpn-concentrator: required by standards/rfc/short/rfc4106.md |
-| [RFC 4301](../../rfc4301/) (cycle with rfc3602, rfc3948, rfc4106, rfc4302, rfc4303, rfc4309, rfc5282, rfc7296, rfc8247) | Security Architecture for the Internet Protocol | Ze verified 66, OS verified 3, Not built 32 | Ze MUST verified 66, OS verified 4, SHOULD verified 1, Not assessed 1, Not built 32 | vpn-concentrator: required by standards/rfc/short/rfc4301.md |
+| [RFC 4301](../../rfc4301/) (cycle with rfc3602, rfc3948, rfc4106, rfc4302, rfc4303, rfc4309, rfc5282, rfc7296, rfc8247) | Security Architecture for the Internet Protocol | Ze verified 65, OS verified 3, Not built 34 | Ze MUST verified 65, OS verified 4, SHOULD verified 1, Not assessed 1, Not built 34 | vpn-concentrator: required by standards/rfc/short/rfc4301.md |
 | [RFC 4303](../../rfc4303/) (cycle with rfc3602, rfc3948, rfc4106, rfc4301, rfc4302, rfc4309, rfc5282, rfc7296, rfc8247) | IP Encapsulating Security Payload (ESP) | Ze verified 8, OS verified 1, Not built 14 | Ze MUST verified 8, OS verified 1, SHOULD verified 1, Not assessed 2, Not built 15 | vpn-concentrator: required by standards/rfc/short/rfc4303.md |
 | [RFC 5282](../../rfc5282/) (cycle with rfc3602, rfc3948, rfc4106, rfc4301, rfc4302, rfc4303, rfc4309, rfc7296, rfc8247) | Using Authenticated Encryption Algorithms with the Encrypted Payload of the Internet Key Exchange version 2 (IKEv2) Protocol | Ze verified 19 | Ze MUST verified 19, Not assessed 11 | vpn-concentrator: required by standards/rfc/short/rfc5282.md |
 | [RFC 7296](../../rfc7296/) (cycle with rfc3602, rfc3948, rfc4106, rfc4301, rfc4302, rfc4303, rfc4309, rfc5282, rfc8247) | Internet Key Exchange Protocol Version 2 (IKEv2) | Ze verified 234, Not built 2 | Ze MUST verified 234, SHOULD verified 4, Tests awaiting verification 2, Not assessed 3, Not built 2 | vpn-concentrator: required by standards/rfc/short/rfc7296.md |

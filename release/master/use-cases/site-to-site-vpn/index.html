@@ -68,6 +68,9 @@
 <h2 id="ze-configuration-route-based-ipsec-ikev2">Ze configuration: route-based IPsec IKEv2</h2>
 <p>Route-based IPsec binds an IKEv2 peer to an <code>xfrm</code> interface (<code>if-id 42</code>) and routes remote subnets into that interface (based on <code>demos/terminal/topics/ipsec/</code> and <code>test/interop-ipsec/scenarios/psk-site-to-site/ze.conf</code>):</p>
 <pre><code class="language-ze">interface {
+    ethernet uplink {
+        mac { match 00:00:5e:00:53:01; }
+    }
     xfrm vpn-xfrm {
         if-id 42;
         mtu 1400;
@@ -86,7 +89,8 @@ static {
 
 vpn {
     ipsec {
-        interface eth0;
+        interface uplink;
+        unmatched bypass;
         ike-group IKE-PSK {
             key-exchange ikev2;
             lifetime 28800;
@@ -130,6 +134,7 @@ vpn {
     }
 }
 </code></pre>
+<p><code>unmatched bypass</code> lets traffic that no IPsec rule names pass, as on a router without IPsec, so a firewall has to decide about it. Without the line Ze drops that traffic, and today it also drops the answers that the tunnel brings for the hosts of the LAN. What the route sends into <code>vpn-xfrm</code> goes through the tunnel or is dropped, with the line too.</p>
 <p>X.509 certificate authentication uses <code>pki { ca ...; certificate ...; }</code> with <code>authentication { mode x509; remote-id ...; ca-certificate ...; certificate ...; }</code> (see <code>test/interop-topology/cpe/ze-cpe.conf</code>). Set <code>remote-id</code> to the identity in the peer's certificate: without it, any certificate from that CA authenticates as the peer.</p>
 <h2 id="ze-configuration-wireguard-site-to-site">Ze configuration: WireGuard site-to-site</h2>
 <p>This template routes traffic for the remote LAN through <code>wg0</code>. Before validation,
@@ -258,10 +263,10 @@ show rib static
         <footer>
             <div class="footer-inner">
                 <div class="footer-bottom">
-                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <span class="footer-copyright">© 2025-2027 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 31 December 2026 09:21 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 2 January 2027 09:00 UTC</span>
                 </div>
             </div>
         </footer>

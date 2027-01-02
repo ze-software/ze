@@ -246,7 +246,7 @@ pki {
 
 vpn {
     ipsec {
-        interface eth0;
+        interface uplink;   # declared under the top-level interface block
 
         ike-group site-b-ike {
             key-exchange ikev2;
@@ -492,7 +492,7 @@ whichever order the two complete, so one tunnel remains.
 ```ze-security-psk
 vpn {
     ipsec {
-        interface eth0;
+        interface uplink;
         ike-group IKE-PSK {
             key-exchange ikev2;
             proposal 1 { encryption aes256gcm; hash sha256; dh-group 14; }
@@ -1459,9 +1459,11 @@ suite carrying the responder's group. RFC 7296 Section 1.2 requires that, becaus
 rejection is unauthenticated and a narrowed re-offer would let an attacker who forges one
 notify choose the cipher. Ze also refuses a group it never proposed, which stops the same
 attacker choosing the group. Both COOKIE and INVALID_KE_PAYLOAD retries share one budget
-of three per connection attempt, so two peers can never oscillate between them.
+of three per connection attempt, so two peers can never oscillate between them. An answer
+that asks for the cookie or the group Ze already sends is a copy of an earlier answer: Ze
+ignores it, and it uses none of the budget.
 
-<!-- source: internal/component/ike/engine/sa_init_retry.go -- retrySAInit, parseInvalidKEGroup, groupIsProposed -->
+<!-- source: internal/component/ike/engine/sa_init_retry.go -- retrySAInit, requestAlreadyCarries, parseInvalidKEGroup, groupIsProposed -->
 
 ## Rekeying
 
@@ -1547,9 +1549,268 @@ whatever its rank, so no peer entry can capture the exchange that builds and rek
 its SA. The range starts at 1 because the kernel breaks a tie by insertion order,
 and 0 is the rank of every policy installed without one.
 
+**Two branches that reach each other.** When the tunnels of two branches are up and the local
+side of each contains the network of the other, such as `10.0.0.0/8`, the branches reach each
+other through this router, whatever their `policy-priority` values.
+
+**Two branches that must stay apart** need a `discard` with an order before both tunnels:
+
+```ze
+set vpn ipsec policy spokes-apart action discard
+set vpn ipsec policy spokes-apart direction both
+set vpn ipsec policy spokes-apart local prefix 10.1.0.0/16
+set vpn ipsec policy spokes-apart remote prefix 10.2.0.0/16
+set vpn ipsec policy spokes-apart order 900
+```
+
+On the Linux kernel such an entry stops nothing when a tunnel takes the packets first. With
+`spoke-b` at 1000 and `spoke-a` at 2000:
+
+| The `order` of the entry | What the commit does |
+|---|---|
+| 900, before both | Accepts it. The branches are apart |
+| 1500, between the two | Refuses it, and names `order 999` |
+| 4000, behind both | Accepts it with a warning that names `order 999`. The entry drops a packet at most while the tunnel that the packet has to go into is down |
+
+```text
+vpn ipsec policy spokes-apart (discard, order 1500) does not stop what the tunnel of site-to-site peer spoke-a brings for site-to-site peer spoke-b, nor the other way round
+The policy-priority of spoke-b is 1000, so its tunnel takes these packets before the discard is tried
+set vpn ipsec policy spokes-apart order 999
+```
+
+An entry that names more than the two branches exchange is not refused between the tunnels,
+because it can also stop other packets. The commit warns, with the first tunnel that comes
+before the entry and the order before all of them. Behind every tunnel such an entry is
+accepted in silence: that is the place to say what happens to packets that no tunnel takes.
+
+**To stop the packets only while the tunnel is down**, which Ze does by itself unless a
+`bypass` of yours names them, give the entry `direction out` and an order behind both tunnels
+and before that `bypass`, such as 2500 with the `bypass` at 3000. The commit warns, because the
+entry stops nothing while both tunnels are up. When the `bypass` itself stands before the later
+tunnel, no such order exists. Give the `bypass` a higher order first.
+
+Ze starts with an entry that a commit would refuse, logs an error, and `ze doctor` reports it
+under `config-plugin-verify`.
+
+**A head office that can name a branch.** When the remote side of a head office contains the
+networks of both branches, such as `10.0.0.0/8`, a host there can send to `spoke-b` with a
+source address of `spoke-a`, if `spoke-b` has the lower `policy-priority`. If you do not trust
+the head office that far, give both branches the same `policy-priority`, or give the head office
+a remote side without their networks.
+
+### Traffic of a tunnel that is down
+
+On the Linux kernel, a packet that the `traffic-selector` of a tunnel names goes through a
+tunnel or is dropped, unless a `bypass` of yours passes it. For this each tunnel has an entry
+that drops its traffic, which Ze tries after all tunnels and all your `policy` entries:
+
+| Tried in this order | Example, for a packet from spoke B to spoke A |
+|---|---|
+| Your `policy` entries and the tunnels that are up, by `order` and `policy-priority` | The tunnel to spoke A, when it is up |
+| The entries that drop the traffic of each configured tunnel, role `tunnel-hold` | The packet stops here while that tunnel is down |
+| What the tunnels brought, on its way to the hosts behind this router | A packet from spoke B to your LAN passes here |
+| `vpn ipsec unmatched` | |
+
+A second tunnel with a later `policy-priority`, or a route-based tunnel (`vti bind`), still
+carries the traffic of the first one while that is down.
+
+**Name the networks of each tunnel.** A peer with no `traffic-selector` and no
+`virtual-ip-pool`, or with one prefix on both sides such as `0.0.0.0/0`, does not say which
+networks are behind it. Ze cannot drop its traffic while it is down. Beside another tunnel, or
+under `unmatched bypass`, that traffic then leaves in the clear. The commit warns, and
+`ze doctor` reports `doctor-ipsec-tunnel-unnamed`:
+
+```ze-security-peer-set
+set vpn ipsec site-to-site peer spoke-a traffic-selector 1 local prefix 10.0.0.0/8
+set vpn ipsec site-to-site peer spoke-a traffic-selector 1 remote prefix 10.1.0.0/16
+```
+
+**A head office and a spoke.** When the tunnel `head-office` has the remote side `10.0.0.0/8`,
+it also names your own LAN `10.0.0.0/24`. What `spoke-b` (`10.2.0.0/16`) sends to that LAN then
+goes to the head office, or is dropped. The commit warns. If the LAN is behind this router, say
+so with an entry before the head office. It needs `direction out`, because that is the
+direction in which the packet leaves this router:
+
+```ze-security-peer-set
+set vpn ipsec policy spoke-b-to-lan action bypass
+set vpn ipsec policy spoke-b-to-lan direction out
+set vpn ipsec policy spoke-b-to-lan local prefix 10.2.0.0/16
+set vpn ipsec policy spoke-b-to-lan remote prefix 10.0.0.0/24
+set vpn ipsec policy spoke-b-to-lan order 900
+set vpn ipsec site-to-site peer head-office icmp-error-check false
+```
+
+The `remote prefix` of this entry must not cover the network of another tunnel: the entry passes
+its traffic in the clear, also while that tunnel is up. A head office with no `traffic-selector`
+takes the same packets while it is up, and the commit warns about it too.
+
+`spoke-b` also needs a `policy-priority` lower than that of `head-office`.
+
+**Your own session.** A commit that gives the packets of your own SSH or web session to a
+tunnel is refused, because the session would end. Use `commit confirmed <seconds>`, which comes
+back when you do not confirm, or the `bypass` that the message names. A `bypass` with a
+`local port` counts only when that is the port of your session. Ze cannot warn you about a
+tunnel that does not name its networks: it can take your session when it comes up, so commit
+such a peer with `commit confirmed` too.
+
+**With `unmatched bypass`**, three things need a `bypass` of their own while a tunnel that
+names them is down: a WireGuard backup of that tunnel, an IPv6 packet of this router itself
+that a route-based backup would carry, and a question to a name server behind that tunnel.
+
 <!-- source: internal/component/ike/engine/child.go -- childPolicies -->
 <!-- source: internal/component/ike/ipsec/validate.go -- spdRankMin, ValidatePolicyOrder -->
+<!-- source: internal/component/ike/engine/discard_between_tunnels.go -- discardBetweenTunnelsRefusals, outrankedDiscardWarnings -->
+<!-- source: internal/component/ike/dataplane/forward_template_linux.go -- forwardEntryTemplates -->
 <!-- source: internal/component/ike/dataplane/dataplane.go -- PriorityChildSA -->
+
+### All traffic of a LAN through one tunnel
+
+On the Linux kernel, a policy-based tunnel (no `vti bind`) can carry all IPv4 traffic that the
+hosts of a LAN send, to the other office and to the Internet. IPv6 of the LAN is not in this
+tunnel, and follows `vpn ipsec unmatched`: under `bypass` it leaves in the clear. Name the LAN as
+the local side. With the LAN `10.0.0.0/24`:
+
+```ze-security-peer-set
+set vpn ipsec site-to-site peer head-office traffic-selector 1 local prefix 10.0.0.0/24
+set vpn ipsec site-to-site peer head-office traffic-selector 1 remote prefix 0.0.0.0/0
+set vpn ipsec site-to-site peer head-office icmp-error-check false
+set vpn ipsec policy lan-stays-here action bypass
+set vpn ipsec policy lan-stays-here order 900
+set vpn ipsec policy lan-stays-here local prefix 10.0.0.0/24
+set vpn ipsec policy lan-stays-here remote prefix 10.0.0.0/24
+```
+
+The `bypass` keeps the LAN and this router in reach of each other: `0.0.0.0/0` contains the LAN
+too, so without it the tunnel takes what this router sends to the LAN, and Ze drops what the LAN
+sends to this router, such as SSH and DNS. Its `order` has to be lower than the
+`policy-priority` of the peer, which is 2000 by default. The commit refuses this `bypass` unless
+the peer has `icmp-error-check false` (see [ICMP error messages](#icmp-error-messages)).
+
+The far end has to accept the same two prefixes, in the other order. What this router itself
+sends to the Internet is not in the tunnel, and follows `vpn ipsec unmatched`.
+
+This was tested with IPv4 packets on Linux 7.4, under both values of `unmatched`: the LAN
+reached a host behind the tunnel and the Internet, the answers arrived, and a clear packet from
+the WAN with a source address behind the tunnel was dropped. It was not tested with IPv6.
+
+**Do not write `0.0.0.0/0` on both sides of such a tunnel**, and do not leave the
+`traffic-selector` out when the far end accepts every address. Linux then cannot tell what your
+LAN sends from what the tunnel brings. While that tunnel is up, Ze drops what the LAN sends, and
+nobody reaches the router itself in the clear over IPv4, for example over SSH, from the LAN or
+from the Internet. Commit such a change with `commit confirmed <seconds>`.
+<!-- source: internal/component/ike/engine/icmp_overlap.go -- refuseICMPErrorBypass -->
+<!-- source: internal/component/ike/engine/child.go -- appendChildOutboundForwardPolicy, appendChildDeliveryPolicy -->
+<!-- test: internal/component/ike/engine/tunnel_every_address_integration_linux_test.go TestAllTrafficOfALANThroughATunnel, TestTunnelForEveryAddressCutsTheLANOff -->
+
+### When Ze restarts or stops
+
+This section is about the Linux kernel. For `vpn ipsec backend vpp`, see
+[When Ze restarts and VPP does not](../vpp/index.md#when-ze-restarts-and-vpp-does-not).
+
+At a restart Ze ends its tunnels and removes their keys, and leaves the IPsec rules in the
+kernel. So the traffic of a tunnel is dropped until the tunnel is up again, and does not leave in
+the clear. The next Ze removes the rules that its configuration does not have, and then starts
+the tunnels.
+
+| What happens | The traffic of the tunnels | What you do |
+|---|---|---|
+| `ze request restart` | Dropped until each tunnel is up again | Nothing |
+| `ze request plugin restart ike` | The same. The log can warn that the engine "ended unannounced", because Ze cannot tell this from a failure | Nothing, when the tunnels come back. Check with `ze show vpn ipsec` |
+| The IPsec plugin fails | Dropped | `ze request plugin restart ike` |
+| Ze is killed or crashes | The tunnels carry it until their keys expire, and then it is dropped | Start Ze again. See [the next section](#rules-that-a-killed-ze-leaves-in-the-linux-kernel) |
+| `ze request shutdown` or `systemctl stop ze` | **Leaves in the clear,** because a stop removes all rules | To keep it inside, block it on another device before you stop Ze |
+| `systemctl restart ze`, which the upgrade of a package also does | **Leaves in the clear** until the new Ze has its rules in. systemd sends Ze the same signal as for a stop | To restart Ze without that, use `ze request restart` |
+
+Under `unmatched bypass` two kinds of peer are open for a moment after a restart too, from the time
+that the new Ze has its rules in until the tunnel is up: a peer that names no networks, and one in
+transport mode. [Name the networks](#traffic-of-a-tunnel-that-is-down) of a peer where you can.
+
+Your own `policy` entries stay during a restart, so a `bypass` for your SSH session goes on
+working. An XFRM interface drops what is routed into it.
+
+When a stop could not remove a rule of an earlier Ze, the log names the rule and the command
+`sudo ze ipsec hold remove`.
+
+When you add `vpn ipsec` while the kernel still has the rules of an earlier Ze, and the commit is
+refused because another new plugin fails to start, those rules are back as they were, and the old
+tunnels drop their traffic.
+<!-- source: internal/component/ike/engine/engine_end.go -- rulesAtEnd, leaveSPD, takeOldRulesOut -->
+<!-- source: internal/component/ike/dataplane/leave_rules_linux.go -- LeaveRules, LeaveOldRules, StopLeavesRules -->
+<!-- test: internal/component/ike/engine/engine_end_test.go TestHowTheEngineEnds, TestUnannouncedEndIsAWarning -->
+
+**When no tunnel starts.** Ze starts no tunnel before it has dealt with the rules from before. Until
+then it refuses a commit that changes `vpn ipsec`, and tries again every 10 seconds. You can always
+run `delete vpn ipsec` and `commit`, to run this Ze without IPsec. You need no
+restart of Ze once the cause is gone, except to give it a capability. `ze show doctor` reports
+`doctor-ipsec-takeover-waits` with one of these messages:
+
+| The message starts with | What is true now, and what to do |
+|---|---|
+| `Ze cannot read the IPsec rules of the Linux kernel` | Ze put no rule in, and cannot tell whether old ones are there. When there are none, all traffic leaves in the clear, that of the tunnels too. Most often Ze runs without `CAP_NET_ADMIN`. Run the command that the finding gives |
+| `Ze starts no IPsec tunnel, because another Ze uses the IPsec rules of this Linux kernel` | The message names that process. Only one Ze can run IPsec in a network namespace. This one changes no rule of the other one, and until that one ends nothing protects the traffic of the tunnels in this configuration, unless a rule of the other one names it. Stop one of the two, or delete `vpn ipsec` in this one. When you stop the other one, this one starts its tunnels by itself. A restart of the other one counts as its end: this one can take over, and the other one then waits |
+| `an IPsec rule of an earlier Ze still lets packets pass` | The kernel refuses to remove that rule. The old rules still drop the traffic of the tunnels. Run the `ip xfrm policy delete` command that the finding gives |
+
+`doctor-ipsec-spd-undo-incomplete` is less urgent: the kernel keeps another old rule or key. The
+tunnels work beside it, and the finding gives the command that removes it.
+
+**A second Ze under an account of its own** is not recognized: when the first Ze runs neither as
+root, nor as the user `ze`, nor as the user of the second one, the second one takes its rules
+for old ones and removes them. Run IPsec from one Ze in each network namespace.
+<!-- source: internal/component/ike/dataplane/takeover_linux.go -- rulesInUseLocked, kernelNotListedError, kernelInUseError, kernelPassStaysError -->
+<!-- source: internal/component/ike/dataplane/rules_sign_linux.go -- describeHolder -->
+<!-- test: internal/component/ike/dataplane/takeover_in_use_linux_test.go TestTakeoverWaitsBesideARunningZe -->
+
+### Rules that a killed Ze leaves in the Linux kernel
+
+A Ze that was killed leaves its IPsec rules in the kernel, and so does one that
+[restarts](#when-ze-restarts-or-stops) and does not come back. They go on dropping the traffic of
+its tunnels, so that none of it leaves without protection, and with `unmatched discard` all other
+traffic that no entry lets pass. When Ze starts again with `vpn ipsec`, it takes them over, and
+removes those that its configuration does not have, such as the rule of a peer that you deleted
+meanwhile. When it does not, `sudo ze doctor` reports `doctor-ipsec-old-rules-kept`:
+
+| What you want | What to do |
+|---|---|
+| The tunnels | `sudo systemctl start ze`. When Ze runs without `vpn ipsec` because of a mistake in it, correct it and commit |
+| The traffic without protection | `sudo ze ipsec hold remove` |
+
+`ze ipsec hold remove` takes every IPsec policy of Ze and the keys that one of them names out of
+the kernel, lets the kernel forward again, and lists what went. It works while Ze is stopped, and
+it leaves the policies of OSPFv3 and those of other programs, with one exception:
+
+- **Run it before you start another IPsec program.** When that program writes a policy over a
+  rule of the killed Ze, the kernel still marks the policy as one of Ze's. The command, the
+  removal of the Ze package, and the next start of Ze with `vpn ipsec` can then remove it.
+- **With `unmatched discard`, run it from the console.** When it stops half way,
+  because the kernel refuses a step or after 4 seconds of work, the `bypass` for your SSH
+  session can be gone while the other rules still drop. The same command goes on with the rest.
+
+```text
+$ sudo ze ipsec hold remove
+The kernel holds IPsec rules of Ze. Ze now watches for 5 seconds whether an IPsec engine uses them, and removes them if none does.
+removed policy out discard 10.1.0.0/16 -> 10.2.0.0/16
+The kernel now forwards what no policy names. Before, it dropped that.
+The traffic that these rules named now follows the routes, without protection.
+```
+
+| What you see | Why, and what to do |
+|---|---|
+| `The kernel holds no IPsec rules of Ze. Nothing was changed.` | There is nothing to remove. The exit code is 0 |
+| `the IPsec rules stay in the kernel, because process 812 (ze) of user ze uses them` | An IPsec engine runs in this network namespace. To end IPsec, run `delete vpn ipsec` and `commit` in that Ze, which then removes the rules itself. The exit code is 1 |
+| `... because Ze cannot tell whether process 977 (python3) of user mallory uses them` | Another user's program has the name by which an engine says that it uses the rules. Find out what it is, stop it, and run the command again. The exit code is 1 |
+
+Add `'|' json`, `yaml` or `table` for the list in another form. The removal of the Ze package
+runs the command for you. `ze uninstall` does not, so run it first. On a host without Ze, these
+three commands do the same, and also delete what another program has there:
+
+```sh
+sudo ip xfrm policy deleteall
+sudo ip xfrm state deleteall
+sudo ip xfrm policy setdefault fwd accept
+```
+<!-- source: internal/component/ike/cmd/hold_remove.go -- runHoldRemove, holdRemoveRefusal, writeRemovedText -->
+<!-- source: internal/component/ike/dataplane/kernel_rules_linux.go -- RemoveKernelRules, checkOldKernelRules -->
+<!-- test: internal/component/ike/dataplane/kernel_rules_integration_linux_test.go TestHoldRemoveTakesZesOwnAlone -->
 
 ### ICMP error messages
 
@@ -1828,7 +2089,8 @@ checks a forwarded packet in its `fwd` policies and then in `out`, never in
 
 The allows beneath every other entry only keep the final disposition of
 `unmatched discard` from dropping what the entry passed: they never outrank a
-tunnel or another entry. `show vpn ipsec dataplane policy` lists every one of
+tunnel or another entry. So an `in` or `both` bypass does not pass forwarded traffic
+that a configured tunnel names. That takes `direction out`. `show vpn ipsec dataplane policy` lists every one of
 these with role `operator`. Linux tells which way a forwarded packet travels only
 by its addresses, so an entry whose local and remote prefixes overlap also
 decides the overlapping part of the other direction.
@@ -1873,6 +2135,19 @@ tunnels and carves its hole out of them. Raise it above 2000 to let a tunnel
 win instead. The order shares the range of `policy-priority` above, and no
 order captures Ze's own IKE exchange.
 
+A `discard` with an order after a peer also meets the packets that the tunnel of that peer
+brought, on their way to the hosts behind this router. Commit refuses it and names two ways out:
+a `local prefix` with the networks behind this router alone, or an `order` before every peer
+whose packets the entry names, when you do want to drop those packets. That order also stops what the entry names and this router or
+its hosts send into those tunnels. For a peer that does not name its networks it is a warning.
+
+A `discard` that names only what the tunnel of one peer brings for another peer is another case,
+in [SPD ordering](#spd-ordering). With an order after both peers it is accepted with a warning,
+because it stops nothing while both tunnels are up.
+
+A `bypass` with an order after a peer passes the traffic of that peer in the clear while its
+tunnel is down.
+
 The order must be total wherever it decides something (RFC 4301 Section 4.4.1:
 the management interface "MUST support (total) ordering of these entries").
 Two entries that overlap in selector and direction must carry different
@@ -1884,9 +2159,11 @@ overlap may share an order, because no packet matches both. Two entries that
 name the same selector in the same direction are refused whatever their
 orders, because the kernel holds one policy per selector and the second would
 replace the first. An entry and a site-to-site peer are refused for the same
-reason when a policy the entry installs, a forwarding one included, has the
-same selector and direction as a policy the peer installs: the entry would
-replace the policy that protects the peer's traffic. The refusal names both and
+reason when a policy the entry installs has the same selector and direction as the
+policy that protects the peer's traffic, the one that drops it while the tunnel is down, or
+the one that forwards it into the tunnel: the entry would replace it. To put an entry in the place of a peer, commit the deletion of
+the peer first and the entry after it. The `out` and `fwd`
+allows of a `bypass` that stand beneath every other entry do not count, because they wait. The refusal names both and
 `delete vpn ipsec policy <name>`. Where the peer negotiates a narrower selector
 than it configures, the kernel install is refused instead: the commit that adds
 the entry fails with the same fix, and `ze doctor` reports an entry or a tunnel
@@ -1903,10 +2180,10 @@ configuration the daemon starts with is never refused: an entry the kernel
 refuses at start is left out, logged at Error, and reported by `ze doctor`
 (`ipsec-spd-install`, code `doctor-ipsec-spd-install-refused`) with
 a restart of Ze (`sudo systemctl restart ze` under ze.service, otherwise `ze signal stop`, then start ze again the way it was started) as the retry; any commit that changes `vpn ipsec` retries it
-too. On the Linux kernel backend Ze also tries the entry again by itself, every 10
+too. Ze also tries the entry again by itself, every 10
 seconds while the catch-all is installed ([When the entry is not
 there](#when-the-entry-is-not-there)). Ze logs one cause once, and one line when
-the entry is in. On the VPP backend no timer runs. When the kernel also refuses a step that puts things back (the old form of
+the entry is in. When the kernel also refuses a step that puts things back (the old form of
 an entry after a refused commit, or a half written before the refusal), or a
 commit cannot remove the old form of an entry it changed or removed, the kernel
 is left holding something the running configuration does not: `ze doctor`
@@ -2002,6 +2279,39 @@ set vpn ipsec policy no-redirect local prefix 0.0.0.0/0
 set vpn ipsec policy no-redirect remote prefix 0.0.0.0/0
 ```
 
+An `in` entry with an order after a peer does not stop what the tunnel of that peer brings. This
+one has the default order 1000. Beside a peer with a lower `policy-priority`, such as 900,
+redirects that its tunnel brings pass, for another tunnel, for your LAN and for this router.
+So do redirects that go into its tunnel. When another peer has a higher `policy-priority`, such
+as 2000, the commit warns, and names an order before both:
+
+```text
+vpn ipsec policy no-redirect (discard, order 1000) does not stop the packets that it names when the tunnel of site-to-site peer spoke-b brings them or takes them. The policy-priority of spoke-b is 900, so its tunnel comes before the discard.
+```
+
+With that order the entry is tried before the tunnel of each policy-based peer that it meets, and
+stops the redirects there, unless an entry of yours with a lower order passes them. It does not
+cover a peer with `vti bind`: what such a tunnel carries meets no `vpn ipsec policy` entry at its
+interface. The commit is silent when every peer comes before the entry, so give it an order
+before all peers in that case too.
+
+To stop less, leave `no-redirect` as it is and write an entry of your own. This one stops the
+redirects that `spoke-a` (`10.1.0.0/16`) sends to `spoke-b` (`10.2.0.0/16`) and no others. In an
+`in` entry the sender is the remote side:
+
+```ze
+set vpn ipsec policy no-redirect-a-to-b action discard
+set vpn ipsec policy no-redirect-a-to-b direction in
+set vpn ipsec policy no-redirect-a-to-b protocol 1
+set vpn ipsec policy no-redirect-a-to-b icmp-type 5
+set vpn ipsec policy no-redirect-a-to-b local prefix 10.2.0.0/16
+set vpn ipsec policy no-redirect-a-to-b remote prefix 10.1.0.0/16
+set vpn ipsec policy no-redirect-a-to-b order 800
+```
+
+The warning about `no-redirect` stays, because the other redirects still pass.
+<!-- source: internal/component/ike/engine/discard_between_tunnels.go -- outrankedDiscardWarnings -->
+
 Section 6.1.2 asks for controls over ICMP error messages "received on the
 protected side of the boundary, and directed to the IPsec implementation". Write
 the same kind of `in` entry with the protected-side subnet as the remote prefix,
@@ -2062,7 +2372,9 @@ eight bits of the port and the code in the low eight; Ze programs the type and
 code from the sending side's value in each direction.
 
 On Linux a discard entry is an XFRM policy with action `block` and a bypass is
-`allow` with no template. `show vpn ipsec dataplane` reports the disposition of
+`allow` with no template. Ze's own entry that hands packets on into a tunnel is a bypass too.
+`ip xfrm policy` shows it in `dir fwd` with one template of `level use`, which no packet has to
+meet. `show vpn ipsec dataplane` reports the disposition of
 every installed policy, including one another daemon installed.
 
 On the VPP dataplane (`vpn ipsec backend vpp`), `vpn ipsec policy` entries
@@ -2138,7 +2450,9 @@ set vpn ipsec policy icmp6 remote prefix ::/0
 ```
 
 Order 3000 ranks these entries after a tunnel's default 2000, so ICMP that a
-tunnel's traffic selectors cover still goes through the tunnel. These entries
+tunnel's traffic selectors cover still goes through the tunnel. While that tunnel is
+down, the same ICMP leaves in the clear, because your entry passes it. To keep it inside, give
+the entries the prefixes that need ICMP in the clear instead of `0.0.0.0/0` and `::/0`. These entries
 carry ICMP errors in clear, so commit refuses them beside a site-to-site peer
 whose `icmp-error-check` is true and that has no `vti bind` (see ICMP error
 messages above): set `icmp-error-check false` on each such peer, and the
@@ -2248,7 +2562,9 @@ after the catch-all goes in, then every 10 seconds while the catch-all is
 installed, until the kernel accepts the entry. This matters most with `discard`,
 because a refused `bypass` entry can be the one that lets your SSH session in. Ze
 does not try these entries while the catch-all is missing. When an entry goes in,
-its `ze doctor` finding is gone and one log line names it.
+its `ze doctor` finding is gone and one log line names it. An entry that drops the
+traffic of a tunnel that is down is tried again every 10 seconds too, also while the
+catch-all is missing.
 <!-- source: internal/component/ike/engine/final_entry_retry.go -- retryRefusedFinalEntries, operatorEntryRetryClause -->
 <!-- test: internal/component/ike/engine/final_entry_retry_operator_test.go TestRefusedOperatorEntryRetriedUnderTheDiscard -->
 
@@ -2262,9 +2578,12 @@ those, the fix `ze doctor` names is needed. It restarts Ze: with
 `sudo systemctl restart ze` under ze.service, otherwise with `ze signal stop`,
 then a start of ze the way it was started.
 
-On the VPP backend Ze does not try again on a timer. There an address change on
-an interface, a commit that changes `vpn ipsec` or a restart of Ze installs the
-catch-all.
+On the VPP backend Ze tries again in the same way. While `vpn ipsec interface` names
+an interface that VPP does not have yet, each try looks for that interface first.
+
+On both backends, when Ze cannot take over the rules of an earlier Ze yet, each try repeats that
+takeover, and no tunnel starts before it succeeds ([on the Linux kernel](#when-ze-restarts-or-stops),
+[on VPP](../vpp/index.md#when-ze-restarts-and-vpp-does-not)).
 
 **When Ze holds the discard back.** A commit can be refused at the catch-all
 while Ze still tries to install the one from the start. That commit has already
@@ -2278,8 +2597,9 @@ kernel still passes unmatched traffic in the clear. There are two ways out:
 - Commit a change to `vpn ipsec`. When the kernel accepts it, the `policy`
   entries and the catch-all of the new configuration are in.
 
-Ze never holds back a `bypass` catch-all, because it drops nothing. The hold
-exists on the Linux kernel backend only, because it belongs to the timer.
+Ze never holds back a `bypass` catch-all, because it drops nothing. On the VPP backend
+the hold ends when VPP restarts, because Ze puts no IPsec rules in force without the
+catch-all.
 
 What happens in each situation:
 
@@ -2289,14 +2609,14 @@ What happens in each situation:
 | A build off Linux, or a kernel without XFRM | Refused at commit; a start runs without the entry and reports it, as in the row above | A commit is refused; a start runs without the entry, logs it at Error and `ze doctor` reports it. Fix: run Ze on a Linux kernel with XFRM (`CONFIG_XFRM_USER`) |
 | No dataplane loaded (the daemon logged that the load failed) | Refused at commit, and a start fails: the configure step returns the error | The apply fails, at start too. Fix: the cause the daemon logged |
 | The install itself fails when the configuration is applied, which includes a daemon without `CAP_NET_ADMIN`: it can open the XFRM socket, so the commit check passes, and the kernel refuses the install | A commit fails with the error and is not reported applied. A start installs every entry the kernel accepts, logs the failure at Error, and `ze doctor` reports that the default discard is not in force | Same as `discard`, the finding naming the bypass entry. Fix: the one for the kernel's answer, in the table below |
-| Before the first configuration is applied, and after the engine stops | The IPsec engine holds no SPD entry and no SA, so it is not acting as an IPsec implementation and no packet is looked up in an SPD of its own; the kernel passes traffic as it does with no IPsec configured. Two exceptions: an entry the engine could not remove on stop keeps the catch-all beneath it (the warning names both), and OSPFv3 authentication with manual keys installs its own SAs, protocol 89 PROTECT policies, and per-interface `ospf-catch-all` `DISCARD` entries | Same |
+| Before the first configuration is applied, and after Ze stops | The IPsec engine holds no SPD entry and no SA, so it is not acting as an IPsec implementation and no packet is looked up in an SPD of its own; the kernel passes traffic as it does with no IPsec configured. Three exceptions: an entry the engine could not remove on stop keeps the catch-all beneath it (the warning names both), the entries of a Ze that [restarts](#when-ze-restarts-or-stops), was killed or crashed stay in force in the kernel or in VPP until the next Ze has its own in ([how to remove them](#rules-that-a-killed-ze-leaves-in-the-linux-kernel)), and OSPFv3 authentication with manual keys installs its own SAs, protocol 89 PROTECT policies, and per-interface `ospf-catch-all` `DISCARD` entries | Same |
 
 A start of Ze and a later commit install the entries in a different order:
 
 | Step | Start of Ze | Commit on a running engine |
 |---|---|---|
-| 1 | the catch-all | the `policy` entries |
-| 2 | the `policy` entries | the catch-all |
+| 1 | the catch-all | the `policy` entries, then on the Linux kernel the entries that drop the traffic of a tunnel that is down |
+| 2 | the `policy` entries, then on the Linux kernel the entries that drop the traffic of a tunnel that is down | the catch-all |
 | 3 | the cookie threshold, then the peers | the cookie threshold, then the peers |
 
 The order of a start has a cost with `discard`. Between the catch-all and your
@@ -2318,7 +2638,7 @@ configuration.
 <!-- source: internal/component/ike/engine/apply.go -- applyConfigLocked, assertUnmatched, retryPolicyInterface -->
 <!-- source: internal/component/ike/engine/spd_policy.go -- reconcileSPDPolicies, installSPDPoliciesAtStart -->
 <!-- test: internal/component/ike/engine/final_entry_retry_test.go TestFinalEntryRetriedAfterStart -->
-<!-- test: internal/component/ike/engine/final_entry_retry_node_test.go TestOperatorEntriesFollowTheNodeWideEntry, TestRetryHoldsTheDiscardWhileARunningEntryIsMissing, TestNoTimedRetryOnABoundInterfaceBackend -->
+<!-- test: internal/component/ike/engine/final_entry_retry_node_test.go TestOperatorEntriesFollowTheNodeWideEntry, TestRetryHoldsTheDiscardWhileARunningEntryIsMissing, TestVPPFinalEntryRetriedKeepsTheTunnelEntries -->
 <!-- test: internal/component/ike/engine/final_entry_retry_kernel_linux_test.go TestFinalEntryRetryInstallsAgainstTheKernel -->
 
 #### Route-based tunnels under `discard`
@@ -2328,8 +2648,9 @@ catch-all lives at `if_id` 0, and a peer with `vti bind` installs its Child SA
 policies at the `if_id` of that XFRM interface. A packet routed into the
 interface is looked up at `if_id` 0 first, and only reaches the interface's own
 policies once it gets there. Under `discard` it would meet the catch-all on
-the way and be dropped. So for every XFRM interface a peer binds, Ze installs
-`bypass` entries at `if_id` 0, ranked just above the catch-all and below every
+the way and be dropped, and under both values the entry that drops the traffic of
+another tunnel that is down. So for every XFRM interface a peer binds, Ze installs
+`bypass` entries at `if_id` 0, ranked just before those and below every
 `policy` entry and every Child SA policy:
 
 | Entry | Matches | Why |
@@ -2337,8 +2658,15 @@ the way and be dropped. So for every XFRM interface a peer binds, Ze installs
 | out and fwd, IPv4 and IPv6 | any address, output device the XFRM interface | Forwarded traffic, and the router's own IPv4 traffic, carry the output device into the lookup |
 | out, IPv6 | source each IPv6 address the XFRM interface holds, any destination | The router's own IPv6 traffic is looked up before the kernel records the output device |
 
-None of these is installed under `unmatched bypass`, since the catch-all already
-passes the traffic.
+The first row is installed under both values of `unmatched`, the second under `discard`
+alone.
+
+**Known defect: under `discard` no answer reaches the LAN.** A host behind Ze can send into a
+route-based tunnel, and the answer that comes out of it is dropped at the `if_id` 0 catch-all
+(`XfrmOutPolBlock`). Ze's own traffic through the tunnel works. Until this is corrected, write
+`unmatched bypass` beside a route-based tunnel. What a route sends into the XFRM interface still
+goes through the tunnel or is dropped. Everything that no entry names then passes in the clear,
+so a firewall has to decide about it.
 
 Each bound XFRM interface's own database also gets final `discard` entries in
 IN and OUT for IPv4 and IPv6 at the interface's `if_id`, ranked last, so
@@ -2523,8 +2851,7 @@ only when Ze established that it runs under `ze.service`, otherwise the
 capabilities to start Ze with; the cgroup2 mount when no cgroup2 hierarchy is
 mounted; or `set vpn ipsec application-override allow`). Because
 `ipsec-application-override` is a runtime check declared by the IKE engine,
-`show doctor` and a daemon-answered `ze doctor` reach it in both internal and
-external engine modes, while an offline `ze doctor` with no running daemon
+`show doctor` and a daemon-answered `ze doctor` reach it, while an offline `ze doctor` with no running daemon
 reports `doctor-runtime-not-checked` instead of reading empty engine state as
 healthy.
 
@@ -3564,11 +3891,11 @@ the kernel refused, a state it expired, and a policy that outlived its owner.
 | Command | What it reads |
 |---|---|
 | `show vpn ipsec dataplane sa [\| limit spi <spi>]` | The Security Association Database: SPI, addresses, if-id, mode, algorithms, replay window, `esn`, counters, and timestamps. Each row also reports `df-bit`, `dscp-map`, and `icmp-error-check`. `\| limit spi <spi>` selects every matching SPI, which can occur under different destinations or interfaces. The short form `show vpn ipsec dataplane sa <spi>` runs the same read. SPI 0 is refused under RFC 4303 Section 2.1 |
-| `show vpn ipsec dataplane policy` | The Security Policy Database: selector prefixes and ports, direction, priority, upper-layer protocol, if-id, if-index, tunnel endpoints, and the peer that installed each policy. `spd` names the SPD holding the policy (`node` for if-id 0, the XFRM interface a peer binds with `vti bind`, or `if-id <n>` for one no bound interface has). On VPP, `spd` names the bound WAN interface or `vpp-spd-<id>`. `role` names the job Ze installed it for (`catch-all`, `interface-catch-all`, `interface-exemption`, `ike-bypass`, `tunnel-encap-bypass`, `child-sa`, `operator`, `ospf`, `ospf-catch-all`). A policy Ze did not install reports its owner and its role as unknown |
+| `show vpn ipsec dataplane policy` | The Security Policy Database: selector prefixes and ports, direction, priority, upper-layer protocol, if-id, if-index, tunnel endpoints, and the peer that installed each policy. `spd` names the SPD holding the policy (`node` for if-id 0, the XFRM interface a peer binds with `vti bind`, or `if-id <n>` for one no bound interface has). On VPP, `spd` names the bound WAN interface or `vpp-spd-<id>`. VPP does not say whether a policy is for IPv4 or IPv6. For a policy Ze did not install, `src` and `dst` can therefore show both readings, as in `0.0.0.1/32 or ::1/128`. `role` names the job Ze installed it for (`catch-all`, `interface-catch-all`, `interface-exemption`, `ike-bypass`, `tunnel-encap-bypass`, `child-sa`, `tunnel-hold`, `operator`, `ospf`, `ospf-catch-all`). A policy Ze did not install reports its owner and its role as unknown |
 | `show vpn ipsec dataplane drift` | Each expected Child SA identity absent from the kernel. The command exits non-zero when it finds drift, so a script can test it |
 <!-- source: internal/component/ike/cmd/show_dataplane.go -- handleShowVPNIPsecDataplaneSA, handleShowVPNIPsecDataplanePolicy, handleShowVPNIPsecDataplaneDrift, parseIPsecSPI -->
 <!-- source: internal/component/ike/dataplane/policy_role.go -- PolicyRoleTunnelEncapBypass, policyRoleNames, PolicyInfo.SPDName -->
-<!-- source: internal/component/ike/dataplane/vpp_readback.go -- policyInfoFromVPP, normalizedEncapBypassLocked -->
+<!-- source: internal/component/ike/dataplane/vpp_readback.go -- policyInfoFromVPP, recordedSPDEntriesLocked -->
 
 RFC 4301 Section 4.4 keeps the SPD and the SAD separate, and so does this command tree.
 
@@ -3609,7 +3936,9 @@ the catch-all's place, since it matches everything the catch-all would, and the 
 no `catch-all` row for that direction and address family. The `protect` row says so:
 `displaced-final-entry` reads `catch-all` (or `interface-catch-all` for a peer with
 `vti bind`) and `displaced-final-action` reads the disposition, `discard` or `bypass`, that Ze
-puts back when the peer's policy is removed. Every other row shows `none` in both.
+puts back when the peer's policy is removed. The outbound `protect` row of a tunnel that names
+its networks reads `tunnel-hold` and `discard`: the entry that drops its traffic once the
+tunnel is down. Every other row shows `none` in both.
 
 <!-- source: internal/component/ike/engine/spd_policy.go -- spdTransitPolicies -->
 <!-- source: internal/component/ike/dataplane/xfrm_linux.go -- saOptionsFromState, saDirFromKernel -->
@@ -3626,7 +3955,27 @@ the truth is that nobody asked the kernel.
 Drift compares expected SA identities: SPI, destination, protocol, and XFRM
 interface ID. Extra kernel SAs are permitted during rekey. RFC 7296 Section 2.8
 permits the old and new Child SAs to coexist until cleanup.
-<!-- source: internal/component/ike/engine/health_drift.go -- driftingPeersFrom -->
+<!-- source: internal/component/ike/engine/health_drift.go -- absentChildSAsFrom -->
+
+`show system drift` runs the same comparison under the subsystem name `ipsec`, beside
+the other dataplanes of the router:
+
+```
+show system drift | limit subsystem ipsec
+```
+
+| Status | Meaning |
+|---|---|
+| `clean` | The dataplane holds each Child SA that Ze expects. `checked` counts the peers that hold a Child SA |
+| `drifted` | One `missing` finding for each peer names the SPIs that are absent and the direction: inbound, outbound or both |
+| `unavailable` | Ze cannot compare now: a Child SA is being installed or removed, or no IPsec dataplane backend is loaded. `error` gives the reason |
+| `error` | Ze could not read the SAs. `error` gives the cause |
+
+A router with no `vpn` configuration has no `ipsec` row. `show doctor` reports the
+`drifted` and `error` answers as `doctor-dataplane-drift`.
+<!-- source: internal/component/ike/engine/drift_check.go -- answerDriftCheck, driftReadFailure, driftAnswerFrom -->
+<!-- source: internal/component/ike/engine/register.go -- runEngine, DriftSubsystems -->
+<!-- source: internal/core/drift/register.go -- checkDataplaneDrift -->
 
 `show vpn ipsec` and `show vpn ipsec | limit peer <name>` carry the kernel counters in each
 child SA object: `bytes-in`, `packets-in`, `bytes-out`, and `packets-out`. They come from
@@ -3677,7 +4026,9 @@ and carries no traffic.
 | `show vpn ipsec dataplane sa [\| limit spi <spi>]` | The SAs the kernel holds. See Reading the kernel dataplane |
 | `show vpn ipsec dataplane policy` | The policies the kernel holds |
 | `show vpn ipsec dataplane drift` | Child SAs the engine expects that the kernel does not hold. Exits non-zero on drift |
+| `show system drift \| limit subsystem ipsec` | The same comparison as a status with findings. Exits zero on drift |
 | `clear vpn ipsec sa all`, `clear vpn ipsec sa peer <name>` | Tear down and re-establish every SA, or one peer's. The bare `clear vpn ipsec sa` is refused and names both forms. Both forms refuse when no IKEv2 engine is running |
+| `sudo ze ipsec hold remove` | On the host itself: take the rules of a killed Ze out of the Linux kernel. See [Rules that a killed Ze leaves in the Linux kernel](#rules-that-a-killed-ze-leaves-in-the-linux-kernel) |
 | `monitor vpn ipsec` | Stream `sa-up`, `sa-down`, `child-up`, `child-down`, and `child-rekey` lifecycle events. Subscribes before `vpn ipsec` starts so operators can capture initial `sa-up` events |
 | `show pki certificates` | List loaded certificates with expiry information |
 
@@ -3780,6 +4131,11 @@ which Ze drops without answering and without changing the SA (RFC 7296 Section 2
 an out-of-window request on an established SA; and `held-successor-decrypt-failed` on a
 re-authenticated IKE SA held before adoption. A rising count means someone is sending
 datagrams under the SPIs of a live SA, or a path is damaging them.
+`sa-init-not-a-repeat` counts an IKE_SA_INIT that carries both SPIs of a handshake in
+progress and is not the message that opened it. Ze sends its first answer again only for
+the same message, octet for octet (RFC 7296 Section 2.1), so nobody can have that answer
+sent to an address of their choice.
+<!-- source: internal/component/ike/engine/responder.go -- resendResponderSAInit -->
 `ze doctor` warns under `ipsec-unauthenticated-input` for each peer whose handshake in
 progress dropped such a message, naming the peer, how many were dropped and the
 handshake state. The handshake keeps waiting for the peer's genuine answer, so the

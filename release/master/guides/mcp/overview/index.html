@@ -460,6 +460,11 @@ address it took from that entry. Authentication, OAuth discovery settings and TL
 when the listener starts: a reload that changes them, even a secret rotation
 within the same auth mode, is rejected with a restart-required error before
 listener migration.</p>
+<p>While MCP runs, a reload also refuses an enabled <code>environment mcp</code> block that
+names a non-loopback address without TLS, as <code>ze config validate</code> and a commit
+do. This holds even when <code>--mcp</code> or <code>ze.mcp.listen</code> supplies the address MCP
+binds: those outrank the block, so its address would not open. A revert to a
+configuration Ze already ran is not refused.</p>
 <p>Setting <code>enabled false</code> or removing the <code>environment mcp</code> block closes the open
 MCP listeners (unless <code>--mcp</code>, <code>ze.mcp.listen</code>, or <code>ze.mcp.enabled</code> keeps MCP
 active) while retaining the fixed boot credentials so re-enabling or rolling
@@ -1159,10 +1164,10 @@ tests version rejection (<code>-32022</code>). <code>probe-header MCP-Protocol-V
         <footer>
             <div class="footer-inner">
                 <div class="footer-bottom">
-                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <span class="footer-copyright">© 2025-2027 Thomas Mangin.</span>
                     <a href="../../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 31 December 2026 09:21 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 1 January 2027 20:55 UTC</span>
                 </div>
             </div>
         </footer>

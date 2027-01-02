@@ -133,7 +133,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <article class="rfc-card rfc-ok"><span>One polarity, unexcused</span><strong>0</strong><b>of 4 mandatory requirements</b><p>one direction is tested, the other is neither tested nor excused, and nothing states which</p></article>
 <article class="rfc-card rfc-ok"><span>Partial test coverage</span><strong>0</strong><b>of 4 mandatory requirements</b><p>scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit</p></article>
 <article class="rfc-card rfc-ok"><span>Declared gap or no test</span><strong>0</strong><b>of 4 mandatory requirements</b><p>the requirements the summary declares a gap for, which say what Ze does not do yet, plus the ones no test carries and no annotation excuses. The at-a-glance table lists them apart: declared gaps (at every level), and mandatory requirements with no test and no annotation</p></article>
-<article class="rfc-card rfc-ok"><span>Tests shown to detect a fault</span><strong>11</strong><b>11 of 11 tests linked to requirements</b><p>each test was observed to fail when the code it checks was deliberately broken. The test and its stated claim are checked against the saved record for changes (changing the implementation code alone does not invalidate the record); the deliberate fault is not run again. A requirement Ze&#39;s own code performs counts as Ze verified once at least one linked test covering it has a current fault-detection record (while the compliance gate still requires both positive and negative tests unless annotated), unless the Linux kernel or a library Ze uses performs the behavior</p></article>
+<article class="rfc-card rfc-ok"><span>Tests shown to detect a fault</span><strong>12</strong><b>12 of 12 tests linked to requirements</b><p>each test was observed to fail when the code it checks was deliberately broken. The test and its stated claim are checked against the saved record for changes (changing the implementation code alone does not invalidate the record); the deliberate fault is not run again. A requirement Ze&#39;s own code performs counts as Ze verified once at least one linked test covering it has a current fault-detection record (while the compliance gate still requires both positive and negative tests unless annotated), unless the Linux kernel or a library Ze uses performs the behavior</p></article>
 <article class="rfc-card rfc-ok"><span>Audit verdicts</span><strong>4</strong><b>of 4 mandatory requirements reviewed</b><p>0 weak, wrong or unimplemented, 0 no longer current. Each is named below under its own requirement id</p></article>
 </div>
 <h3>Neutral</h3>
@@ -247,16 +247,16 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>0</td>
 </tr>
 <tr><td>Test tags</td>
-<td>11</td>
+<td>12</td>
 </tr>
 <tr><td>Tests linked to requirements</td>
-<td>11</td>
+<td>12</td>
 </tr>
 <tr><td>Recorded audit verdicts</td>
 <td>4</td>
 </tr>
 <tr><td>Fault test records</td>
-<td>11</td>
+<td>12</td>
 </tr>
 <tr><td>Summary</td>
 <td><code>standards/rfc/short/rfc8893.md</code></td>
@@ -430,8 +430,9 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>1</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8893-1-1">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8893_egress_validation_test.go#L179" title="internal/component/bgp/reactor/rfc8893_egress_validation_test.go" target="_blank" rel="noopener"><code>TestRFC8893EgressValidationAppliesAfterEgressConfigAndPolicy</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rfc8893_policy_seam_test.go#L16" title="internal/component/bgp/plugins/rpki/rfc8893_policy_seam_test.go" target="_blank" rel="noopener"><code>TestRPKIPluginPublishesOriginValidatorSeam</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8893_egress_validation_test.go#L339" title="internal/component/bgp/reactor/rfc8893_egress_validation_test.go" target="_blank" rel="noopener"><code>TestRFC8893EgressValidationRejectsRouteInvalidAfterEgressConfigAndPolicy</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8893_stale_readvertise_test.go#L128" title="internal/component/bgp/reactor/rfc8893_stale_readvertise_test.go" target="_blank" rel="noopener"><code>TestRFC8893StaleReadvertiseKeepsRouteTurnedValid</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8893_egress_validation_test.go#L348" title="internal/component/bgp/reactor/rfc8893_egress_validation_test.go" target="_blank" rel="noopener"><code>TestRFC8893EgressValidationRejectsRouteInvalidAfterEgressConfigAndPolicy</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8893_stale_readvertise_test.go#L95" title="internal/component/bgp/reactor/rfc8893_stale_readvertise_test.go" target="_blank" rel="noopener"><code>TestRFC8893StaleReadvertiseWithdrawsRouteTurnedInvalid</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc8893-1-2">RFC8893-1-2</code></td><td colspan="3"><span class="rfc-subject">Any AS_PATH modifications resulting in effective origin AS change MUST be taken into account. (§1)</span></td></tr>
@@ -439,8 +440,8 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>1</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8893-1-2">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8893_egress_validation_test.go#L452" title="internal/component/bgp/reactor/rfc8893_egress_validation_test.go" target="_blank" rel="noopener"><code>TestRFC8893ASPathModificationsChangingEffectiveOriginAS</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8893_egress_validation_test.go#L574" title="internal/component/bgp/reactor/rfc8893_egress_validation_test.go" target="_blank" rel="noopener"><code>TestRFC8893ASPathModificationToUnauthorizedOriginIsRejected</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8893_egress_validation_test.go#L461" title="internal/component/bgp/reactor/rfc8893_egress_validation_test.go" target="_blank" rel="noopener"><code>TestRFC8893ASPathModificationsChangingEffectiveOriginAS</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8893_egress_validation_test.go#L583" title="internal/component/bgp/reactor/rfc8893_egress_validation_test.go" target="_blank" rel="noopener"><code>TestRFC8893ASPathModificationToUnauthorizedOriginIsRejected</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc8893-3-1">RFC8893-3-1</code></td><td colspan="3"><span class="rfc-subject">BGP implementations supporting RPKI-based origin validation MUST provide the same policy configuration primitives for decisions based on the validation state available for use in ingress, redistribution, and egress policies. (§3)</span></td></tr>
@@ -449,9 +450,9 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>3</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8893-3-1">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/redistribute/rfc8893_redistribute_validation_test.go#L24" title="internal/plugins/redistribute/rfc8893_redistribute_validation_test.go" target="_blank" rel="noopener"><code>TestRFC8893RedistributePolicyFiltersByRPKIValidationState</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8893_egress_validation_test.go#L648" title="internal/component/bgp/reactor/rfc8893_egress_validation_test.go" target="_blank" rel="noopener"><code>TestRFC8893SamePolicyPrimitiveAcrossIngressRedistributionAndEgress</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8893_egress_validation_test.go#L657" title="internal/component/bgp/reactor/rfc8893_egress_validation_test.go" target="_blank" rel="noopener"><code>TestRFC8893SamePolicyPrimitiveAcrossIngressRedistributionAndEgress</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/redistribute/rfc8893_redistribute_validation_test.go#L117" title="internal/plugins/redistribute/rfc8893_redistribute_validation_test.go" target="_blank" rel="noopener"><code>TestRFC8893RedistributeInactiveValidatorRefusesValidMatch</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8893_egress_validation_test.go#L711" title="internal/component/bgp/reactor/rfc8893_egress_validation_test.go" target="_blank" rel="noopener"><code>TestRFC8893ValidationStatePrimitiveRefusesInvalidConfigAndInactiveValidator</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8893_egress_validation_test.go#L720" title="internal/component/bgp/reactor/rfc8893_egress_validation_test.go" target="_blank" rel="noopener"><code>TestRFC8893ValidationStatePrimitiveRefusesInvalidConfigAndInactiveValidator</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc8893-3-2">RFC8893-3-2</code></td><td colspan="3"><span class="rfc-subject">When applied to egress policy, validation state MUST be determined using the effective origin AS of the route as it will (or would) be announced to the peer. (§3)</span></td></tr>
@@ -459,8 +460,8 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>3</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8893-3-2">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8893_egress_validation_test.go#L786" title="internal/component/bgp/reactor/rfc8893_egress_validation_test.go" target="_blank" rel="noopener"><code>TestRFC8893EgressValidationUsesEffectiveAnnouncedOriginAS</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8893_egress_validation_test.go#L872" title="internal/component/bgp/reactor/rfc8893_egress_validation_test.go" target="_blank" rel="noopener"><code>TestRFC8893EgressValidationDoesNotUseStaleReceivedOriginAS</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8893_egress_validation_test.go#L795" title="internal/component/bgp/reactor/rfc8893_egress_validation_test.go" target="_blank" rel="noopener"><code>TestRFC8893EgressValidationUsesEffectiveAnnouncedOriginAS</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8893_egress_validation_test.go#L881" title="internal/component/bgp/reactor/rfc8893_egress_validation_test.go" target="_blank" rel="noopener"><code>TestRFC8893EgressValidationDoesNotUseStaleReceivedOriginAS</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc8893-4-1">RFC8893-4-1</code></td><td colspan="3"><span class="rfc-subject">It SHOULD be possible to specify a selective origin validation policy to be applied after any existing non-validating outbound policies. (§4)</span></td></tr>
@@ -492,23 +493,28 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <p>A test reads not verified when no record shows it failing after a deliberate fault. Until then, the test has not been shown to detect a fault in the required behavior. A requirement the Linux kernel or a library Ze uses performs needs no such record.</p>
 <h3><a href="#rfc8893-1-1"><code>RFC8893-1-1</code></a></h3>
 <p>A validating BGP speaker MUST apply Route Origin Validation policy semantics (see Section 2 of [RFC6811] and Section 4 of [RFC8481]) after applying any egress configuration and policy. (§1)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Independent re-audit against RFC 8893 Section 1 (&#39;A validating BGP speaker MUST apply Route Origin Validation policy semantics (see Section 2 of [RFC6811] and Section 4 of [RFC8481]) after applying any egress configuration and policy&#39;) after stale batch split handling (settleStaleLoss) and filterAllowance plumbing landed in filter_ordered.go, filter_library.go, and stale_readvertise_chain.go. All three tagged tests are unchanged with verified mutant discrimination records; runEgressPolicyChainASN4ForPeer and runStaleChainWithMeta still skip RPKI validation during Pass 1 and invoke runPostEgressRPKIValidation strictly after non-validating egress policy and final judges, and validateOriginForPolicy, captureOriginatedFacts, traceLibraryChain, and traceLibraryChainWithGroups are unchanged.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Independent rejudgment 2027-01-01 by reading, no test and no break run by the auditor. RFC 8893 Section 1: &#39;A validating BGP speaker MUST apply Route Origin Validation policy semantics (see Section 2 of [RFC6811] and Section 4 of [RFC8481]) after applying any egress configuration and policy.&#39; Every place that runs an export chain holding rpki-validation-state members defers them and runs them last, and each is reached in both directions, Invalid that becomes Valid and Valid that becomes Invalid: runEgressPolicyChainASN4ForPeer, which the forward rails and the gate of originated routes share, also through a live forward with as-override; runStaleChainWithMeta, for a route Ze originates; traceLibraryChain, the dry run; and evaluateStaleForwardWholeChain, for a received route offered again after its export policy changed. The last one was the gap: TestRFC8893StaleReadvertiseKeepsRouteTurnedValid and TestRFC8893StaleReadvertiseWithdrawsRouteTurnedInvalid read the second send from the connection, require the validator to have been asked about the origin AS that is sent and no other, and repeat the offer with the authorization moved, so nothing else explains the answer. Their records break the deferral in the first pass and the last block. The remaining export-direction run, defaultOriginateFilterDecision, judges the condition of default-originate with one plugin filter and holds no validation member; the default route it admits still passes the export gate.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8893_egress_validation_test.go#L339" title="internal/component/bgp/reactor/rfc8893_egress_validation_test.go" target="_blank" rel="noopener"><code>TestRFC8893EgressValidationRejectsRouteInvalidAfterEgressConfigAndPolicy</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8893_egress_validation_test.go#L348" title="internal/component/bgp/reactor/rfc8893_egress_validation_test.go" target="_blank" rel="noopener"><code>TestRFC8893EgressValidationRejectsRouteInvalidAfterEgressConfigAndPolicy</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
-<tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rfc8893_policy_seam_test.go#L16" title="internal/component/bgp/plugins/rpki/rfc8893_policy_seam_test.go" target="_blank" rel="noopener"><code>TestRPKIPluginPublishesOriginValidatorSeam</code></a></td>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8893_stale_readvertise_test.go#L95" title="internal/component/bgp/reactor/rfc8893_stale_readvertise_test.go" target="_blank" rel="noopener"><code>TestRFC8893StaleReadvertiseWithdrawsRouteTurnedInvalid</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8893_egress_validation_test.go#L179" title="internal/component/bgp/reactor/rfc8893_egress_validation_test.go" target="_blank" rel="noopener"><code>TestRFC8893EgressValidationAppliesAfterEgressConfigAndPolicy</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8893_stale_readvertise_test.go#L128" title="internal/component/bgp/reactor/rfc8893_stale_readvertise_test.go" target="_blank" rel="noopener"><code>TestRFC8893StaleReadvertiseKeepsRouteTurnedValid</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -523,12 +529,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8893_egress_validation_test.go#L574" title="internal/component/bgp/reactor/rfc8893_egress_validation_test.go" target="_blank" rel="noopener"><code>TestRFC8893ASPathModificationToUnauthorizedOriginIsRejected</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8893_egress_validation_test.go#L583" title="internal/component/bgp/reactor/rfc8893_egress_validation_test.go" target="_blank" rel="noopener"><code>TestRFC8893ASPathModificationToUnauthorizedOriginIsRejected</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8893_egress_validation_test.go#L452" title="internal/component/bgp/reactor/rfc8893_egress_validation_test.go" target="_blank" rel="noopener"><code>TestRFC8893ASPathModificationsChangingEffectiveOriginAS</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8893_egress_validation_test.go#L461" title="internal/component/bgp/reactor/rfc8893_egress_validation_test.go" target="_blank" rel="noopener"><code>TestRFC8893ASPathModificationsChangingEffectiveOriginAS</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -543,7 +549,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8893_egress_validation_test.go#L711" title="internal/component/bgp/reactor/rfc8893_egress_validation_test.go" target="_blank" rel="noopener"><code>TestRFC8893ValidationStatePrimitiveRefusesInvalidConfigAndInactiveValidator</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8893_egress_validation_test.go#L720" title="internal/component/bgp/reactor/rfc8893_egress_validation_test.go" target="_blank" rel="noopener"><code>TestRFC8893ValidationStatePrimitiveRefusesInvalidConfigAndInactiveValidator</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -553,7 +559,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8893_egress_validation_test.go#L648" title="internal/component/bgp/reactor/rfc8893_egress_validation_test.go" target="_blank" rel="noopener"><code>TestRFC8893SamePolicyPrimitiveAcrossIngressRedistributionAndEgress</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8893_egress_validation_test.go#L657" title="internal/component/bgp/reactor/rfc8893_egress_validation_test.go" target="_blank" rel="noopener"><code>TestRFC8893SamePolicyPrimitiveAcrossIngressRedistributionAndEgress</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -573,12 +579,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8893_egress_validation_test.go#L872" title="internal/component/bgp/reactor/rfc8893_egress_validation_test.go" target="_blank" rel="noopener"><code>TestRFC8893EgressValidationDoesNotUseStaleReceivedOriginAS</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8893_egress_validation_test.go#L881" title="internal/component/bgp/reactor/rfc8893_egress_validation_test.go" target="_blank" rel="noopener"><code>TestRFC8893EgressValidationDoesNotUseStaleReceivedOriginAS</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8893_egress_validation_test.go#L786" title="internal/component/bgp/reactor/rfc8893_egress_validation_test.go" target="_blank" rel="noopener"><code>TestRFC8893EgressValidationUsesEffectiveAnnouncedOriginAS</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8893_egress_validation_test.go#L795" title="internal/component/bgp/reactor/rfc8893_egress_validation_test.go" target="_blank" rel="noopener"><code>TestRFC8893EgressValidationUsesEffectiveAnnouncedOriginAS</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -731,10 +737,10 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
         <footer>
             <div class="footer-inner">
                 <div class="footer-bottom">
-                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <span class="footer-copyright">© 2025-2027 Thomas Mangin.</span>
                     <a href="../../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 19 December 2026 12:23 UTC · Updated 31 December 2026 09:53 UTC</span>
+                    <span class="footer-published">Published 19 December 2026 12:23 UTC · Updated 2 January 2027 09:00 UTC</span>
                 </div>
             </div>
         </footer>

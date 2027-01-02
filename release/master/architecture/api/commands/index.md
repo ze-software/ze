@@ -2813,14 +2813,31 @@ Levels: `disabled`, `debug`, `info`, `warn`, `err`. Changes take effect immediat
 ```
 show metrics values       # Dump Prometheus text format output
 show metrics list         # List metric names only (no values)
-show metrics pool         # Per-attribute pool occupancy and dedup rates
+show metrics pool         # Use of each table of BGP route attributes, and dedup rates
 ```
 
-Requires telemetry to be enabled in config (`telemetry { prometheus { ... } }`). Returns error if metrics registry is not available.
+`show metrics values` and `show metrics list` require telemetry to be enabled in config (`telemetry { prometheus { ... } }`). They return an error if the metrics registry is not available. `show metrics pool` does not need telemetry.
 
-`show metrics pool` returns 13 per-attribute pools (Origin, AS-Path, LocalPref, MED, NextHop,
-Communities, LargeCommunities, ExtCommunities, ClusterList, OriginatorID, AtomicAggregate,
-Aggregator, OtherAttrs) with live/dead slots, bytes, intern count, dedup hit rate.
+`show metrics pool` returns one row for each of the 11 tables in which `bgp-rib` stores route
+attributes: `aggregator`, `as-path`, `attribute-list`, `cluster-list`, `communities`,
+`ext-communities`, `labels` (MPLS label stacks), `large-communities`, `next-hop`, `other-attrs` and
+`rib-out` (sent attribute blocks). Each value is stored once, and routes share it. An attribute that
+is a number, such as MULTI_EXIT_DISC or LOCAL_PREF, has no table: it is in `attribute-list`.
+<!-- source: internal/component/bgp/plugins/rib/pool/reference.go -- AllNamedPools, MakePaths, MakeLists -->
+<!-- source: internal/component/bgp/plugins/rib/pool/attributes.go -- the tables of the attributes -->
+
+| Key | Meaning | When to act |
+|-----|---------|-------------|
+| `live-slots`, `live-bytes` | Values in use | They follow the number of different attributes, not the number of routes |
+| `waiting-slots`, `waiting-bytes` | Values that nothing uses any more, not freed yet, because a read can still see them. They are freed when later values are released | Some always wait: up to 256 in a quiet table, and up to 512 in `as-path`. Act when the number grows and does not come down. One read then lasts too long, and after 30 seconds `ze show doctor` reports `doctor-bgp-rib-long-read` |
+| `free-slots`, `free-bytes` | Room in memory that Ze holds already, for the next values | No action. It grows when many routes are withdrawn, and new routes use it first |
+| `intern`, `hits` | Values stored since the start, and those of them that were there already | None |
+| `dedup-rate` | `hits` as a share of `intern` | None |
+
+The answer also has `count` (the number of rows) and a `total-` key for each of the eight numbers.
+<!-- source: internal/component/bgp/plugins/rib/poolcmd/pool_stats.go -- handlePoolStats, formatDedup -->
+<!-- source: internal/component/bgp/attrtable/section.go -- Figures, queueRest -->
+<!-- source: internal/component/bgp/plugins/rib/compaction.go -- reportLongRead -->
 
 <!-- source: internal/component/cmd/metrics/yang/ -- ze-bgp-cmd-metrics-api.yang -->
 
@@ -4179,7 +4196,7 @@ value are read there:
 | Value typed between two words of the path | Example | Read as |
 |--------------------------------------------|---------|---------|
 | The mandatory `selector` leaf, at any place | `clear edge1 bgp rib in` | Moved to its place |
-| A leaf the model anchors to the word in front of it: a container above the command declares it | `create interface name eth0 address 10.0.0.1/24` | The leaf, where its usage shows it |
+| A leaf the model anchors to the word in front of it: a container above the command declares it | `create interface name lan address 10.0.0.1/24` | The leaf, where its usage shows it |
 | A leaf the word in front of it names | `create interface dummy name lo1 unit 100`, `request config artifact <artifact> download begin` | The leaf, where its usage shows it |
 | Any other value | `request bgp-rib plugin restart`, `request edge1 peer ipv4/unicast refresh` | No command |
 
@@ -4209,7 +4226,7 @@ accounting and authorization (`placePathValues`):
 |-------|---------|
 | `update fleet divergence name adopt edge-01 version <v>` | `update fleet divergence name edge-01 adopt version <v>` |
 | `request config artifact set artifact <id> name <n> text <t>` | `request config artifact <id> set name <n> text <t>` |
-| `create interface name address name eth0 prefix 10.0.0.1/24` | `create interface name eth0 address prefix 10.0.0.1/24` |
+| `create interface name address name lan prefix 10.0.0.1/24` | `create interface name lan address prefix 10.0.0.1/24` |
 | `delete container volume name instance web data` | `delete container volume name data instance web` |
 
 An entry that names the value then covers every spelling, and an entry on the
@@ -4217,7 +4234,7 @@ command's words alone covers none of them, as for a selector that stands among t
 words. The handler reads the value as it reads one typed in place.
 
 Two lines stay as typed. One gives no one value for the leaf: `create interface
-name address eth0 10.0.0.1/24` holds two bare words, so the handler finds no name in the
+name address lan 10.0.0.1/24` holds two bare words, so the handler finds no name in the
 place it reads and refuses it. The other fills an optional leaf: `delete agent skill
 agent all` and `delete agent all skill` are two texts, and an entry on one does not
 match the other. The optional leaves named by a word inside their command are the
@@ -4478,7 +4495,7 @@ otherwise.
 
 A line is recognized as operational only when its command declares the form
 (`RecognizesCommand`), because the same words can be a configuration path: `delete
-network instance red interface eth0` stays the editor's.
+network instance red interface lan` stays the editor's.
 <!-- source: internal/component/command/instance_line.go -- SplitInstance, WithInstance, BareLine, InstanceLine -->
 <!-- source: internal/component/command/dispatch_line.go -- readDispatchLine -->
 <!-- source: internal/component/plugin/dispatch/instance_command.go -- deniesInstance, InstanceRefusal, InstanceTableOf -->
@@ -4728,7 +4745,7 @@ keyword, with no pipe form (`clear bgp rib out * ipv4/unicast` and
 `clear bgp rib out * family ipv4/unicast`; `keywordOnlyTaker`,
 `loneKeywordValue`). No word passes through to the validator unjudged: a command that
 declares no leaf and no default selector refuses every
-word that names none of its views (`show l2tp listeners eth0`), on a path
+word that names none of its views (`show l2tp listeners lan`), on a path
 whose model declares no definition as on any other, and
 `TestRegistryWalkStrayWord` types two stray words after every registered
 command to hold it. For a command with no default selector the refusal's why
@@ -7308,13 +7325,14 @@ sample commands declare no positional arguments or YANG input leaves.
 |---------|-------|------------------------|-------|
 | `show fleet sample latest` (`ze-managed:show-fleet-sample-latest`) | table | `limit device <name>`, `limit label <key=value>`, `limit figure <name>`, `limit rank <figure>`, `reduce` | Authorized device scope is projected locally before filtering, ranking, or reducing. `limit rank` drops rows missing the named figure and sorts descending then by device name (combine with generic `first N` for top-N). Apply `limit device`, `limit label` and `limit rank` before `reduce`. |
 | `show fleet sample series` (`ze-managed:show-fleet-sample-series`) | table | `limit declared <true\|false>`, `limit device <name>`, `limit label <key=value>`, `limit label-absent <key>`, `limit version <version>`, `limit figure <name>`, `limit from <RFC3339>`, `limit until <RFC3339>`, `reduce`, `points <1..2112>` | Half-open UTC range `[from, until)` crossing 1m fine (1d) and 15m coarse (up to 7d) resolutions with explicit gaps (`gap: true`) and aligned peaks (omitted on reduced set periods where any active minute lacks a contributor). Reduced set rows carry `whole-period` (present in at least `S-1` of `S` period sampling slots, including empty slots) and `part-period` counts alongside `contributors` and `missing`; `points` acts as a ceiling across whole sampling slots. Bounded to 4,096 rows and 4 MiB serialized output per answer, and subject to set-query concurrency limits. |
-| `show fleet sample storage` (`ze-managed:show-fleet-sample-storage`) | document | (generic pipes only) | Authorizes the exact storage path before exposing hub-wide capacity, retention, and checkpoint health; filters per-device `devices` rows through the caller's local device scope. |
+| `show fleet sample storage` (`ze-managed:show-fleet-sample-storage`) | document | (generic pipes only) | Gives the totals, the hub budget and the checkpoint health of the whole hub only to a caller authorized for the exact storage path that may also read every device, and says so in `whole-hub`; for any other caller the size and the oldest sample are of the devices it may read, and the hub's own figures are withheld. Filters per-device `devices` rows through the caller's local device scope. |
 | `show fleet alarm` (`ze-managed:show-fleet-alarm`) | tab (`ShapeTab`) | `limit severity <level>`, `limit kind <kind>`, `limit device <name>`, `limit hidden <true\|false>`, `limit cursor <token>`, `first <1..1024>` | Authorizes caller device scope before deriving same-device `hidden-behind` causes, filtering, counting, sorting, or issuing a snapshot-bound continuation cursor. Unfiltered returns all open alarms with `hidden-behind` on hidden rows (omitted on shown rows); `limit hidden true` selects hidden rows, `limit hidden false` selects shown rows, and other values are refused. Returns bounded pages (up to 1,024 rows) plus complete authorized `total` and severity/visibility `counts` (`visible`, `hidden`) across all pages. |
 | `show fleet alarm history` (`ze-managed:show-fleet-alarm-history`) | tab (`ShapeTab`) | `limit name <name>`, `limit cursor <token>`, `first <1..512>` | Returns newest-first bounded pages (up to 512 events) of one authorized device's open and closed alarm episodes with derived cause-overlap fields (`hidden`, `hidden-behind`, `hidden-unknown`), `retained-since`, `truncated`, and snapshot-bound continuation cursor; refuses unauthorized or unknown devices uniformly. |
 | `show fleet audit` (`ze-managed:show-fleet-audit`) | named envelope (`ShapeTab`) | `limit device <name>`, `limit type <event-type>`, `limit actor <name>`, `limit outcome <success\|error\|denied\|holding\|rejected>`, `limit since <RFC3339>`, `limit until <RFC3339>`, `limit task <task-id>`, `limit cursor <cursor>`, `first <1..1000>`, `count` | The `entries` array holds matching rows from one pinned published hub audit generation, newest first (`seq` descending). The hub authorizes each device through the caller's per-device scope (`show fleet device \| limit name <device>`) first, then applies exact `device`/`type`/`actor`/`outcome` and inclusive `since`/`until` selectors. One answer holds at most 1,000 rows. `has-more` is always present, and `cursor`, the `seq` of the last row, is present while older rows match. `limit cursor` answers the rows below it, with the filters repeated beside it. `count` answers every match, not the rows of one page. <!-- source: internal/component/managed/cmd_audit.go -- registerAuditCommands, handleFleetAudit, pageFleetAudit, countFleetAudit --> |
-| `show fleet task` (`ze-managed:show-fleet-task`) | tab (`ShapeTab`) | `limit id <task-id>`, `limit state <state>`, `limit kind <kind>`, `limit device <name>`, `limit actor <name>`, `limit cursor <token>` | Answers the `tasks` list, newest first, without results. With `limit id`, the default selector, it answers one task and its `results`, 128 devices a page. `limit cursor` needs `limit id`. The hub projects each task onto the devices the caller may read before it derives the state and the counts, and a task with no such device is refused as an unknown one. |
-| `request fleet task id <id> cancel` (`ze-managed:fleet-task-cancel`) | document | none | Cancels the pending and running targets the caller may read. A `config-push` or `divergence-resolution` task is refused. |
-| `request fleet task id <id> retry` (`ze-managed:fleet-task-retry`) | document | none | Opens a task over the failed and unknown targets, after a check of the caller's right to the original action on each device. Answers `id`, `retry-of`, `devices`, `left-out` and `covered-by`. The retry of a `relayed-command` task sends no command, so its targets stay `pending`. |
+| `show fleet task` (`ze-managed:show-fleet-task`) | tab (`ShapeTab`) | `limit id <task-id>`, `limit state <state>`, `limit kind <kind>`, `limit device <name>`, `limit actor <name>`, `limit cursor <token>` | Answers the `tasks` list, newest first, without results. With `limit id`, the default selector, it answers one task and its `results`, 128 devices a page. `limit cursor` needs `limit id`. The hub projects each task onto the devices the caller may read before it derives the state and the counts, and a task with no such device is refused as an unknown one. For a relay task, a caller without the relay read right on a device gets a note in `answer-note` in the place of its answer and failure reason, and a caller with that right on none of the devices of a `relayed-command` task gets a note in `command-note` and `summary` in the place of the command line. |
+| `request fleet task id <id> cancel` (`ze-managed:fleet-task-cancel`) | document | none | Cancels the pending and running targets the caller may read. The work on the other targets goes on. A `config-push` or `divergence-resolution` task is refused. |
+| `request fleet task id <id> retry` (`ze-managed:fleet-task-retry`) | document | none | Opens a task over the failed and unknown targets, after a check of the caller's right to the original action on each device. Answers `id`, `retry-of`, `devices`, `left-out` and `covered-by`. For `diagnostic-run` and unmasked/untruncated `relayed-command` tasks, retry re-runs the 6 start checks and dispatches the relay batch over the retried devices. |
+| `request fleet tool id <id> run <devices>` (`ze-managed:fleet-tool-run`) | document | none | Discovers qualifying `ze:related` tools (`inspect`/`diagnose`, no `${...}` placeholders), accepts one device name or a quoted space-separated list (`"<dev1> <dev2>"`) of 1–200 unique devices, enforces 6 ordered checks before sending (tool exists, 1–200 unique devices, declared & visible devices with uniform refusal wording, per-device `read` relay class, per-device `IsAuthorized` with no extra accounting and context cancellation checks, and active-task bounds), records whole-start/device audit refusals, and runs a cancellable `diagnostic-run` task across runnable devices (8 concurrent, 4 MiB group budget, 5m deadline). |
 
 On managed devices, each feature that contributes metric readings registers a
 hidden read-only command under `show fleet source <owner>` (`host`, `iface`,
@@ -7332,6 +7350,7 @@ forked plugin's `PluginConn`.
 <!-- source: internal/component/managed/cmd_alarms.go -- registerAlarmCommands, handleFleetAlarm, handleFleetAlarmHistory -->
 <!-- source: internal/component/managed/cmd_tasks.go -- registerTaskCommands, handleFleetTask -->
 <!-- source: internal/component/managed/cmd_tasks_actions.go -- registerTaskActionCommands, handleFleetTaskCancel, handleFleetTaskRetry -->
+<!-- source: internal/component/managed/cmd_tool.go -- registerToolCommands, DeviceWideTools, handleFleetToolRun, startRelayTaskExecution -->
 <!-- source: internal/component/managed/hub/managed_history.go -- ManagedHistoryLatest, ManagedHistorySeries, ManagedHistoryStorage, ReduceLatestRows, RankLatestRows -->
 <!-- source: internal/component/managed/hub/managed_alarms.go -- ManagedAlarmStore, QueryOpen, QueryHistory -->
 <!-- source: internal/component/managed/hub/fleet_sample_sources.go -- FleetSampleSourcePrefix, FleetSampleCollector -->

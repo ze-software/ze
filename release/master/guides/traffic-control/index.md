@@ -19,13 +19,14 @@ VPP that Ze started, and VPP forwards nothing until it is ready again
 ([VPP guide](../vpp/index.md#plugins-loaded-for-the-firewall-and-tunnels)).
 <!-- source: internal/plugins/traffic/vpp/register_startup.go -- policerPluginRequired -->
 
-Selection (matching the default `interface backend kernel`):
+Selection (matching the default `interface backend kernel`). `uplink` is an interface that you
+declare under the top-level `interface` block:
 
 ```ze
 traffic {
     control {
         backend kernel;
-        interface eth0 {
+        interface uplink {
             qdisc {
                 type htb;
                 class fast {
@@ -119,7 +120,7 @@ invented class:
 traffic {
     control {
         backend kernel
-        interface eth0 {
+        interface uplink {
             qdisc {
                 type tbf
                 rate 10mbit
@@ -165,7 +166,7 @@ Before Ze installs its own root qdisc on an interface, it records the one that i
 - **The kernel's own qdisc.** An interface that nobody configured has one, such as `noqueue` on a virtual interface or `mq` on a multi-queue card. Ze deletes its own root, and the kernel makes its default again. This needs no step from you. If you changed the sysctl `net.core.default_qdisc` in between, the interface gets the new default.
 - **A qdisc you installed**, for example with `tc qdisc add` or `tc qdisc replace`. Ze installs it again with the same handle and parameters. Ze refuses one that it cannot make again: a kind it does not know in full, such as `mq` or `cake`, a classful one that has classes, which a `prio` always has, and one with another qdisc below it.
 
-Ze also refuses either one when it has filters, because the filters would be lost. The commit then fails and names the command that gives the interface a qdisc Ze can restore, for example `tc qdisc replace dev eth0 root handle 2: fq`. That command removes the classes and filters that are there.
+Ze also refuses either one when it has filters, because the filters would be lost. The commit then fails and names the command that gives the interface a qdisc Ze can restore, for example `tc qdisc replace dev eth0 root handle 2: fq`. In the `tc` commands on this page, `eth0` is the Linux name of the card. That command removes the classes and filters that are there.
 
 If you changed a parameter of the kernel's own qdisc in place, with `tc qdisc change`, Ze does not keep that change.
 
@@ -210,7 +211,7 @@ interfaces, and `ze doctor` lists each one it left out:
 
 | Code | The interface | What to do |
 |------|---------------|------------|
-| `doctor-traffic-interface-missing` | does not exist | delete its entry if it is gone for good, for example `delete traffic control interface eth1`, and commit |
+| `doctor-traffic-interface-missing` | does not exist | delete its entry if it is gone for good, for example `delete traffic control interface office`, and commit |
 | `doctor-traffic-interface-refused` | has a qdisc that Ze could not put back | run the `tc qdisc` command of the finding |
 
 When the interface is back, or the command has run, Ze limits it at the next commit
@@ -289,8 +290,8 @@ Ze reads live queueing discipline and per-class runtime statistics (`bytes`, `pa
 
 ```
 ze show traffic control                      # Summary across all interfaces
-ze cli -c "show traffic control | limit name eth0 | json"   # Root stats and per-class stats for eth0
-ze traffic control show interface eth0       # Offline human-readable QoS + stats view
+ze cli -c "show traffic control | limit name uplink | json" # Root stats and per-class stats for uplink
+ze traffic control show interface uplink     # Offline human-readable QoS + stats view
 ```
 
 - **Works without `traffic { control { } }` on Linux.** The `kernel` backend registers a stateless read-only `QdiscReader` at startup. Even without `traffic { control { } }` or `interface { }`, `show traffic control` reports every Linux interface with its real kernel qdisc kind and live counters.

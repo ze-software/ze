@@ -2,7 +2,7 @@
 
 Vendor map last reviewed 21 December 2026. Check the family and session scope before a reset.
 
-565 live Ze commands. 153 have vendor CLI today. 187 have been reviewed for migration intent. Vendor commands are curated migration hints, not exhaustive vendor CLI catalogs.
+566 live Ze commands. 153 have vendor CLI today. 187 have been reviewed for migration intent. Vendor commands are curated migration hints, not exhaustive vendor CLI catalogs.
 
 ## Commands with vendor CLI
 
@@ -444,6 +444,7 @@ Only direct matches appear here. For filtered views, see the tasks above.
 | `request fleet enable` | daemon, offline | - | - | - | - | [details](request-fleet-enable/) |
 | `request fleet task id <id> cancel` | Daemon | - | - | - | - | [details](request-fleet-task-id-cancel/) |
 | `request fleet task id <id> retry` | Daemon | - | - | - | - | [details](request-fleet-task-id-retry/) |
+| `request fleet tool id <id> run <devices>` | Daemon | - | - | - | - | [details](request-fleet-tool-id-run/) |
 | `request halt` | Daemon | - | - | - | - | [details](request-halt/) |
 | `request l2tp outgoing-call remote <remote> called <called>` | Daemon | - | - | - | - | [details](request-l2tp-outgoing-call-remote-called/) |
 | `request log level <logger> <disabled\|debug\|info\|warn\|err>` | Daemon | - | - | - | - | [details](request-log-level/) |

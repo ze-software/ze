@@ -8,13 +8,13 @@
   "must": {
     "total": 91,
     "kept": 91,
-    "ze-proven": 37,
+    "ze-proven": 36,
     "os-verified": 0,
     "os-gap": 0,
     "proof-pending": 0,
     "exclusion-unchecked": 0,
     "not-assessed": 0,
-    "not-built": 54,
+    "not-built": 55,
     "not-owed": 0,
     "not-owed-by-kind": {}
   },
@@ -32,7 +32,7 @@
   },
   "proven-by-kind": {
     "functional": 1,
-    "unit": 36
+    "unit": 35
   },
   "unmet": [
     "RFC7950-11-1",
@@ -74,6 +74,7 @@
     "RFC7950-7.9.3-1",
     "RFC7950-7.9.4-1",
     "RFC7950-8.1-1",
+    "RFC7950-8.1-2",
     "RFC7950-8.1-4",
     "RFC7950-8.3.1-2",
     "RFC7950-8.3.2-1",

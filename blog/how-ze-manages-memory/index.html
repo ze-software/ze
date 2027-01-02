@@ -106,7 +106,7 @@
 <p>A pool occupies memory even while its buffers sit unused, so fewer allocations can come at the cost of keeping more memory between bursts. Ze's <a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/bufmux.go" target="_blank" rel="noopener">shared buffer pools</a> support a budget for growth and release surplus blocks when they have been returned and the remaining blocks have room. Those limits apply to the pools concerned, without bounding the daemon's total memory use, and growing storage still requires allocations.</p>
 <h2 id="store-repeated-route-attributes-once">Store repeated route attributes once</h2>
 <p>The routing information base, or RIB, keeps routes long after their receive buffers have been reused, so it needs independent storage. Keeping a copy of the whole packet would also keep bytes the RIB no longer uses. Giving every route its own attribute values avoids that waste but introduces another: many of those values are identical across the routing table.</p>
-<p>Routes often share an AS path or the same communities, the values operators attach to routes for policy. Ze's <a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/storage/attrparse.go" target="_blank" rel="noopener">RIB storage</a> stores common attributes individually, using an <a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/attrpool/pool.go" target="_blank" rel="noopener">attribute pool</a> to keep equal values together. The first occurrence is copied into independent storage, and later routes hold references to the existing value for as long as they use it. This technique is called interning.</p>
+<p>Routes often share an AS path or the same communities, the values operators attach to routes for policy. Ze's <a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rib/storage/attrparse.go" target="_blank" rel="noopener">RIB storage</a> stores common attributes individually, using <a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/attrtable/values.go" target="_blank" rel="noopener">attribute tables</a> to keep equal values together. The first occurrence is copied into independent storage, and later routes hold references to the existing value for as long as they use it. This technique is called interning.</p>
 <p>Sharing individual attributes lets two routes with different preferences still share the same AS path. Changing one value does not require another copy of all the others. Here, the saving concerns memory retained for the life of a route, as well as the temporary allocations avoided during message processing.</p>
 <h2 id="apply-the-same-approach-to-text">Apply the same approach to text</h2>
 <p>Many of these patterns will be familiar to anyone who has read code by Daniel J. Bernstein, usually known as DJB. Earlier in my career we used his mail server, <a href="https://cr.yp.to/qmail.html" target="_blank" rel="noopener">qmail</a>, and I worked on it for a long time, writing many patches. His approach to building text in reusable storage influenced how I write software.</p>
@@ -249,10 +249,10 @@
         <footer>
             <div class="footer-inner">
                 <div class="footer-bottom">
-                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <span class="footer-copyright">© 2025-2027 Thomas Mangin.</span>
                     <a href="../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 4 August 2026 · Updated 31 December 2026 21:04 UTC</span>
+                    <span class="footer-published">Published 4 August 2026 · Updated 2 January 2027 09:00 UTC</span>
                 </div>
             </div>
         </footer>

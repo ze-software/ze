@@ -1582,6 +1582,48 @@ at a time), 256 = saturated (processing full vectors). Production typically 4-16
 <td>2026-12-24</td>
 </tr>
 <tr>
+<td>In <code>sw_interface_details</code> of VPP v26.06 the admin-up flag is that of the interface itself. The link-up flag is that of the hardware interface under it, for a sub-interface and the end of a pipe too. Setting the hardware interface admin down clears its link-up flag.</td>
+<td>https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vnet/interface_api.c send_sw_interface_details, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vnet/interface_funcs.h vnet_get_sup_hw_interface, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vnet/devices/pipe/pipe.c pipe_create_sub_interface, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vnet/interface.c vnet_sw_interface_set_flags_helper</td>
+<td>verified: read in the VPP v26.06 source by a research agent, not run</td>
+<td>2027-01-02</td>
+</tr>
+<tr>
+<td>In VPP v26.06 the node <code>vnet_interface_output_node</code> drops a packet for an interface whose link-up flag is not set. Tunnels that send through <code>tunnel-output</code> were not read, and their link-up flag follows admin up.</td>
+<td>https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vnet/interface_output.c vnet_interface_output_node</td>
+<td>verified: read in the VPP v26.06 source by a research agent, not run</td>
+<td>2027-01-02</td>
+</tr>
+<tr>
+<td>In VPP v26.06 the link-up flag of a DPDK port is the state of its PHY, read when the port goes admin up and then every 3 seconds. That of a bond needs admin up and at least one active member. That of a loopback, a tunnel, a WireGuard interface, a pipe, an AF_PACKET port and a TAP follows admin up.</td>
+<td>https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/plugins/dpdk/device/device.c dpdk_interface_admin_up_down, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/plugins/dpdk/device/init.c dpdk_update_link_state, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/plugins/dpdk/device/dpdk.h DPDK_LINK_POLL_INTERVAL, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vnet/bonding/cli.c bond_hw_if_set_flags_cb, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vnet/bonding/device.c bond_interface_admin_up_down, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vnet/ethernet/interface.c simulated_ethernet_admin_up_down, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/plugins/gre/interface.c gre_interface_admin_up_down, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vnet/ipip/ipip.c ipip_interface_admin_up_down, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/plugins/vxlan/vxlan.c vxlan_interface_admin_up_down, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/plugins/wireguard/wireguard_if.c wg_if_admin_up_down, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vnet/ipsec/ipsec_itf.c ipsec_itf_admin_up_down, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/plugins/pppoe/pppoe.c pppoe_interface_admin_up_down</td>
+<td>verified: read in the VPP v26.06 source by a research agent, not run. <code>link-state-poll-interval</code> in the startup configuration changes the 3 seconds</td>
+<td>2027-01-02</td>
+</tr>
+<tr>
+<td>When only the link of a port changes, VPP v26.06 sends <code>sw_interface_event</code> for the index of the port, and for no sub-interface or pipe end over it. The flags of the event say what changed, and not what the state is: 0 when the link is lost, and link-up without admin-up when it is back.</td>
+<td>https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vnet/interface_api.c link_up_down_function, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vnet/interface_api.c send_sw_interface_event, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vnet/interface.c vnet_hw_interface_set_flags_helper</td>
+<td>verified: read in the VPP v26.06 source by a research agent, not run. That sub-interfaces get none follows from these functions: none of them walks the sub-interfaces</td>
+<td>2027-01-02</td>
+</tr>
+<tr>
+<td>VPP v26.06 joins the changes of one interface that fall in one batch into one event, so a link that goes up and down at once can give an event that reads as up.</td>
+<td>https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vnet/interface_api.c link_state_process</td>
+<td>verified: read in the VPP v26.06 source by a research agent, not run</td>
+<td>2027-01-02</td>
+</tr>
+<tr>
+<td>In VPP v26.06 the event for a sub-interface that goes admin up, and the one for the first admin-up of an AF_PACKET port or a TAP, carries admin-up without link-up.</td>
+<td>https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vnet/interface_api.c admin_up_down_function, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vnet/interface.c vnet_sw_interface_set_flags_helper</td>
+<td>unverified: inferred from the source and not run. A capture of <code>sw_interface_event</code> from a running VPP v26.06 settles it</td>
+<td>2027-01-02</td>
+</tr>
+<tr>
+<td>A static bond of VPP v26.06 whose members are all set admin down keeps its admin-up flag and loses its link-up flag.</td>
+<td>https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vnet/bonding/node.c bond_sw_interface_up_down, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vnet/bonding/cli.c bond_disable_collecting_distributing</td>
+<td>unverified: inferred from the source and not run. A bond on a running VPP v26.06, with its members set down and up again, settles it</td>
+<td>2027-01-02</td>
+</tr>
+<tr>
 <td>VPP v26.06 sets a new PPPoE session interface up when it creates it, and the PPPoE decapsulation code does not name the admin state.</td>
 <td>https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/plugins/pppoe/pppoe.c, https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/plugins/pppoe/pppoe_decap.c</td>
 <td>verified: read session creation, searched the decapsulation code for <code>admin</code>; not measured</td>
@@ -1799,9 +1841,9 @@ at a time), 256 = saturated (processing full vectors). Production typically 4-16
 </tr>
 <tr>
 <td>In VPP, <code>ip_route_v2_dump</code> is not thread safe, so a full route dump holds the worker barrier and stops forwarding for its whole run, and a <code>ControlPing</code> behind it waits. <code>sw_interface_dump</code> and <code>ip_address_dump</code> are thread safe, and no <code>linux-cp</code> message is. Route add and delete are thread safe and take the barrier only when a pool grows.</td>
-<td>https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vnet/ip/ip_api.c</td>
-<td>unverified: the last sentence, on pool growth, was read at v25.10 and not again at v26.06; the rest was read at the pinned v26.06 commit and not run. Reading the route add path at v26.06 settles the pool growth, and forwarding traffic through a full route replay while drops are counted settles the effect</td>
-<td>2026-12-24</td>
+<td>https://github.com/FDio/vpp c3200b88dc46bd380f00a49ca3392a102cc1980b src/vnet/ip/ip_api.c, internal/le/test/deployment/vpplifecycle/exec_scenarios.go runFreezeAdoptScenario, internal/le/test/deployment/vpplifecycle/fulltable_scenario.go runSystemdFullTableDump</td>
+<td>verified: in live VPP labs (pool-growth C source remains v25.10): <code>ip_api.c</code> at commit <code>c3200b88dc46bd380f00a49ca3392a102cc1980b</code> confirms <code>ip_route_v2_dump</code> takes the worker barrier while <code>sw_interface_dump</code> and <code>ip_address_dump</code> are thread safe; live <code>vpp-freeze-adopt</code> proved form-1 adoption of 200 Ze static routes emitted zero <code>ip_route_v2_dump</code> calls and zero packet drops outside the freeze window, and live <code>vpp-full-table-dump</code> proved <code>ip_route_v2_dump</code> across 1,000,000 IPv4 routes and 600 VRF tables (<code>4.494 s</code>) completed cleanly under declared long-read accounting (<code>alive-time 2 s</code>); only the v25.10 pool-growth note on route-add barrier acquisition was not re-read in v26.06 C source</td>
+<td>2026-12-31</td>
 </tr>
 <tr>
 <td>VPP v26.06 never closes a live, well-behaved client of its API socket, sends it no keepalive, and buffers its replies without a bound. A disconnect removes only the event registrations of the client: routes, interfaces and LCP pairs stay, and <code>want_interface_events</code> must be sent again.</td>
@@ -1888,10 +1930,10 @@ at a time), 256 = saturated (processing full vectors). Production typically 4-16
 <td>2026-12-28</td>
 </tr>
 <tr>
-<td>VPP v26.06 works with hugepages, and with a physical card, under a raised <code>RLIMIT_MEMLOCK</code> and with no <code>CAP_IPC_LOCK</code>.</td>
-<td>internal/le/test/deployment/vppiface.go</td>
-<td>unverified: neither lab uses hugepages or a card. A run of VPP as Ze's user with an unlimited locked-memory limit and without the capability, once with hugepages and once with a card, settles it</td>
-<td>2026-12-28</td>
+<td>VPP v26.06 works with hugepages, and with a physical/VFIO-PCI card, under a raised <code>RLIMIT_MEMLOCK</code> and with no <code>CAP_IPC_LOCK</code>.</td>
+<td>internal/le/test/deployment/vpplifecycle/systemd_scenarios.go runCapIPCLock</td>
+<td>verified: live Debian 13 (Linux 6.12) KVM proof <code>vpp-cap-ipc-lock</code> ran <code>ze</code> and <code>vpp_main</code> under <code>exec</code> (<code>TemporaryFileSystem=/run/systemd</code>) as unprivileged user <code>ze</code> with <code>LimitMEMLOCK=infinity</code> (<code>RLIMIT_MEMLOCK=unlimited</code>) and <code>CapEff=0000000000003000</code> (<code>CAP_NET_ADMIN</code> and <code>CAP_NET_RAW</code> only, zero <code>CAP_IPC_LOCK</code>): Run 1 allocated 2 MiB hugepages cleanly, and Run 2 bound an emulated IOMMU <code>virtio-pci</code> NIC to <code>vfio-pci</code> (<code>/dev/vfio/&lt;group&gt;</code> held open by <code>vpp_main</code>), brought up LCP TAP <code>zedpdk0</code>, and forwarded bidirectional ICMP pings</td>
+<td>2026-12-31</td>
 </tr>
 </tbody>
 </table>
@@ -2001,10 +2043,10 @@ the first release, and the rows about Ze's own VPP build hold for that release t
 <td>2026-12-24</td>
 </tr>
 <tr>
-<td>Ze's own VPP build is always shipped with Ze: on the appliance the image build places the built VPP bundle as files in <code>/usr/lib/ze/vpp</code> of the root file system; on Linux the single <code>ze</code> binary (<code>ze_vpp_runtime</code>) embeds the compressed VPP bundle and its SHA-256 manifest, unpacks it into <code>&lt;prefix&gt;/lib/ze/&lt;release&gt;/vpp</code> as user <code>ze</code> only when VPP is configured, verifies file hashes, and ships no VPP files beside <code>ze</code> in DEB/RPM/tarball packages (packages provide <code>ze-vpp@.service</code>, card helper, and polkit setup) ("embedded file system into the Z binary so it can be extracted", "We can install VPP as the user", "VPP should only be installed if the configuration is used", "On Debian or RPM or all other things we want to keep the same single binary and use a Debian install steps to set up the system")</td>
-<td>Shipping unpacked VPP files beside <code>ze</code> in Linux packages, unpacking VPP when VPP is disabled, embedding VPP inside the appliance root without <code>ZE_FOLDER=/usr/lib/ze</code>, or running unverified VPP binaries outside Ze's bundle manifest</td>
-<td>plan/records/ruling-vpp-control-and-recovery.md</td>
-<td>2026-12-24</td>
+<td>Ze's own VPP build is always shipped with Ze: on the appliance the image build places the built VPP bundle as files in <code>/usr/lib/ze/vpp</code> of the root file system; on Linux the single <code>ze</code> binary (<code>ze_vpp_runtime</code>) embeds the compressed VPP bundle and its SHA-256 manifest, starts VPP from those bytes in memory only when VPP is configured, verifies file hashes at every start, writes no VPP file to disk, and ships no VPP files beside <code>ze</code> in DEB/RPM/tarball packages (packages provide <code>ze-vpp@.service</code>, card helper, and polkit setup) ("embedded file system into the Z binary so it can be extracted", "We can install VPP as the user", "VPP should only be installed if the configuration is used", "On Debian or RPM or all other things we want to keep the same single binary and use a Debian install steps to set up the system"; on 2026-12-31: "the idea would be to not have to unpack it for some usages", "I want you to try to pass it through directly")</td>
+<td>Shipping unpacked VPP files beside <code>ze</code> in Linux packages, unpacking the VPP inside <code>ze</code> to disk, embedding VPP inside the appliance root without <code>ZE_FOLDER=/usr/lib/ze</code>, or running unverified VPP binaries outside Ze's bundle manifest</td>
+<td>plan/records/ruling-vpp-control-and-recovery.md, plan/records/ruling-vpp-runs-from-the-ze-binary.md</td>
+<td>2026-12-31</td>
 </tr>
 <tr>
 <td>Ze starts only its own VPP, the one installed with Ze. When Ze finds no VPP in its own folder it starts none: a VPP at /usr/bin/vpp is never started in its place. In Thomas's words (voice-transcribed), asked whether a VPP at /usr/bin/vpp is ever started when Ze finds none in its folder: "No, the only start is on VPP." This withdraws the fallback to an operator-installed /usr/bin/vpp that he kept on 2026-11-19</td>
@@ -2049,10 +2091,10 @@ the first release, and the rows about Ze's own VPP build hold for that release t
 <td>2026-12-24</td>
 </tr>
 <tr>
-<td>On a Linux server the <code>ze</code> program carries Ze's VPP and the hashes of its files, so one file is deployed. Ze writes VPP to disk, as the user it runs as, only when the configuration uses VPP, and checks the hashes. The installation gives that user the right to control the VPP service. In Thomas's words (voice-transcribed): "embedded file system into the Z binary so it can be extracted", "We can install VPP as the user", "VPP should only be installed if the configuration is used". This supersedes, for a Linux server, the clause of the row "Ze's own VPP build is always installed with Ze" that forbids the embedding; the appliance image keeps VPP as files. Correcting that row needs Thomas's decision-change</td>
-<td>On a Linux server, VPP files on disk while no configuration uses VPP, a second file to deploy, or running VPP files that do not match the hashes</td>
-<td>plan/records/ruling-vpp-control-and-recovery.md</td>
-<td>2026-12-24</td>
+<td>On a Linux server the <code>ze</code> program carries Ze's VPP and the hashes of its files, so one file is deployed. Ze starts VPP from those bytes, in memory, and writes no VPP file to disk. It checks the hashes at every start. The appliance and <code>ZE_FOLDER</code> keep VPP as files. The installation gives that user the right to control the VPP service. In Thomas's words (voice-transcribed): "embedded file system into the Z binary so it can be extracted", "We can install VPP as the user", "VPP should only be installed if the configuration is used"; on 2026-12-31: "the idea would be to not have to unpack it for some usages", "I want you to try to pass it through directly". This supersedes, for a Linux server, the clause of the row "Ze's own VPP build is always installed with Ze" that forbids the embedding; the appliance image keeps VPP as files. Correcting that row needs Thomas's decision-change</td>
+<td>On a Linux server, writing the VPP inside <code>ze</code> to disk, a second file to deploy, or running VPP files that do not match the hashes</td>
+<td>plan/records/ruling-vpp-control-and-recovery.md, plan/records/ruling-vpp-runs-from-the-ze-binary.md</td>
+<td>2026-12-31</td>
 </tr>
 <tr>
 <td>Without Ze's own VPP, Ze refuses to run the VPP backend. In Thomas's words (voice-transcribed): "if the user doesn't install our VPP, we refuse to run the backend"</td>
@@ -2114,10 +2156,10 @@ the first release, and the rows about Ze's own VPP build hold for that release t
         <footer>
             <div class="footer-inner">
                 <div class="footer-bottom">
-                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <span class="footer-copyright">© 2025-2027 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 31 December 2026 21:09 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 2 January 2027 09:00 UTC</span>
                 </div>
             </div>
         </footer>

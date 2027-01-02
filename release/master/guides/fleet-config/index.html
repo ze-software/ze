@@ -919,6 +919,12 @@ device that sent no report reads <code>not-reported</code>, and a device the hub
 remembers is marked <code>removed</code>. With <code>| limit name &lt;name&gt;</code> the answer is the same
 list with the row of that device, so a script reads the row under <code>data</code> in the
 JSON answer. <code>show fleet device</code> needs a name.</p>
+<p><code>show fleet sample storage</code> starts with <code>whole-hub</code>. When it is <code>true</code>, the
+totals are of the whole hub. When it is <code>false</code>, your account may not read every
+device: <code>used-bytes</code> and <code>oldest-sample</code> are then of the devices you may read,
+and the hub's budget, pressure, checkpoint state and refused reports are left at
+zero or <code>false</code> because your account may not see them, not because they were
+measured.</p>
 <p><code>show doctor</code> and <code>show errors</code> report on the whole hub, so they can name
 devices that an account limited to some devices may not read. Allow them only to
 an account that may know the name of every device.</p>
@@ -974,7 +980,7 @@ the same refusal, so it cannot be told from one the hub does not hold.</p>
 <td><code>retention-days</code></td>
 <td><code>1..7</code> days</td>
 <td><code>7</code></td>
-<td>Maximum days the hub retains coarse metric history per device before old buckets expire.</td>
+<td>Maximum days the hub retains coarse metric history per device before old buckets expire. The hub drops whole 15-minute slots, so a full-range query starts up to 15 minutes later than this many days ago, and a set query up to one sampling interval later than that when the interval does not divide 15 minutes.</td>
 </tr>
 <tr>
 <td><code>device-budget-bytes</code></td>
@@ -990,6 +996,10 @@ the same refusal, so it cannot be told from one the hub does not hold.</p>
 </tr>
 </tbody>
 </table>
+<p>Each figure also has a maximum that no router reaches, such as 1 PiB of memory
+or 10 Pbit/s of traffic. The hub refuses a whole sample report that holds a
+larger value, and the refusal names the figure and the limit. <code>rejected-reports</code>
+in <code>show fleet sample storage</code> counts refused reports.</p>
 <h4 id="what-a-set-total-covers-and-known-limits">What a set total covers and known limits</h4>
 <p>When <code>show fleet sample series</code> runs with <code>| reduce</code>, periods are a whole
 number of UTC sampling slots folded from per-minute readings using the longest
@@ -1050,16 +1060,15 @@ figures without counting against the waiting caps or busy timeout once
 admitted.</p>
 <p>Measured on a 16-core Mac (<code>./le test integration stress-fleet</code>,
 <code>TestFleetHistorySetQueryCost</code>, 4,096 devices with 4 labels each and 1 full week
-of 1-minute history): one reduced week-long estate query holds
-<code>ManagedHistoryStore.mu</code> for <code>305.8 ms</code> in total in slices of at most
-<code>1.18 ms</code>, holds <code>ManagedServer.mu</code> for <code>0.62 ms</code> to copy device metadata, and
-allocates <code>1.70 MiB</code> (<code>1,787,664 B</code>). With two estate-query streams running
-concurrently against <code>5,205</code> arriving sample reports over <code>6.26 s</code>, arriving
-samples waited at most <code>8.02 ms</code> for the store lock, server-lock probes waited
-at most <code>0.57 ms</code>, and the hub answered <code>191.8</code> set queries per minute. At three
-set queries per estate or group dashboard refreshing no faster than every
-60 seconds, that throughput sustains up to <code>63</code> concurrently open estate/group
-dashboards (above the 50 queries/minute / 16-dashboard design floor).</p>
+of 1-minute history), five runs on a quiet machine on 2027-01-01: one reduced
+week-long estate query holds <code>ManagedHistoryStore.mu</code> for <code>308</code> to <code>316 ms</code> in
+total, in slices of at most <code>0.75 ms</code>, and allocates about <code>1.8 MiB</code>. With two
+estate-query streams running against the sample reports of all 4,096 devices,
+arriving samples waited at most <code>14.8 ms</code> for the store lock, and the hub
+answered <code>185</code> to <code>193</code> set queries per minute. At three set queries per estate
+or group dashboard refreshing no faster than every 60 seconds, that throughput
+sustains about <code>60</code> concurrently open estate/group dashboards (above the
+50 queries/minute / 16-dashboard design floor). A busy hub machine answers fewer.</p>
 <h3 id="centralized-fleet-audit-log">Centralized Fleet Audit Log</h3>
 <p>The hub records fleet lifecycle events in an append-only, bounded audit log
 persisted in ZeFS pages under <code>meta/fleet/audit</code>. Tune retention under
@@ -1197,7 +1206,7 @@ unacknowledged mode changes occur while offline, the oldest receipts evict and
 the device reports the sequence gap (<code>fleet.receipt.gap</code>) on reconnect.</p>
 <h3 id="fleet-tasks">Fleet Tasks</h3>
 <p>The hub keeps a task for each piece of work it does on its devices, with one
-result for each device. Three kinds of work open a task:</p>
+result for each device. Four kinds of work open a task:</p>
 <table>
 <thead>
 <tr>
@@ -1215,8 +1224,12 @@ result for each device. Three kinds of work open a task:</p>
 <td><code>update fleet divergence name &lt;client&gt; adopt</code> and <code>request fleet divergence name &lt;client&gt; revert</code></td>
 </tr>
 <tr>
+<td><code>diagnostic-run</code></td>
+<td><code>request fleet tool id &lt;tool&gt; run &lt;devices&gt;</code> and the Fleet UI <strong>Run diagnostic</strong> action (at most 200 devices)</td>
+</tr>
+<tr>
 <td><code>relayed-command</code></td>
-<td><code>request fleet command label &lt;key=value&gt; run</code>, recorded when the devices have answered</td>
+<td><code>request fleet command label &lt;key=value&gt; run</code>, recorded with per-device answers. Ze refuses the command, and asks no device, when the hub cannot record its task</td>
 </tr>
 </tbody>
 </table>
@@ -1229,8 +1242,10 @@ show fleet task | limit id task-12
 <code>actor</code>, <code>cursor</code>, <code>device</code>, <code>id</code>, <code>kind</code> and <code>state</code>. One answer holds the results of
 at most 128 devices. When <code>has-more</code> is true, repeat the command with <code>| limit id</code> and
 <code>| limit cursor &lt;cursor&gt;</code>. You see a task only when you may read one of its devices,
-and its counts cover only the devices you may read. The answers of a
-<code>relayed-command</code> task also need the right to run read commands on the device.</p>
+and its counts cover only the devices you may read. The answers and the failure reasons
+of a <code>diagnostic-run</code> or <code>relayed-command</code> task also need the right to run read commands
+on the device, and the command line of a <code>relayed-command</code> task needs that right on one
+of its devices. Without it, Ze shows a note that says so.</p>
 <p>A task is <code>pending</code>, <code>running</code>, <code>waiting</code>, <code>succeeded</code>, <code>failed</code>, <code>partly-failed</code> or
 <code>canceled</code>. A configuration push to a device that is not connected is <code>waiting</code>: the
 device takes the version when it connects. A connected device that gives no answer
@@ -1242,12 +1257,19 @@ task. Ze opens a new task that names the first one in <code>retry-of</code>:</p>
 </code></pre>
 <p>You need the right to do the same work on each device again. The answer lists the
 devices it left out and why. A device that a newer retry already covers is not tried
-twice. A divergence is retried only while the device and the hub still hold the
-versions that the decision named.</p>
-<p>Do not retry a <code>relayed-command</code> task: Ze opens the new task and sends no command, so it
-stays <code>pending</code>. That part is not built yet. Type the <code>request fleet command label</code> line
-again. <code>request fleet task id &lt;id&gt; cancel</code> ends such a task. It does not stop a
-configuration push or a divergence decision.</p>
+twice. A configuration push is retried with the configuration the hub holds for the
+device now, not the one that failed. A divergence is retried only while the device and
+the hub still hold the versions that the decision named.</p>
+<p><code>request fleet task id &lt;id&gt; retry</code> re-runs a <code>diagnostic-run</code> task using the
+tool's current registered command (refused if the tool no longer exists), and
+re-runs a <code>relayed-command</code> task when its kept command line was neither masked
+nor truncated at 1,024 JSON bytes (at most 200 devices; otherwise type
+<code>request fleet command label</code> again). <code>request fleet task id &lt;id&gt; cancel</code> stops
+an active <code>diagnostic-run</code> or <code>relayed-command</code> task on the devices that you may read,
+and the work on its other devices goes on. The results of those then decide how the task
+ends. The task is <code>canceled</code> when an account that may read all its devices cancels it,
+or when every one of its devices was canceled. A cancel does not stop a configuration
+push or a divergence decision.</p>
 <p>The hub saves its tasks in its store. Set how many finished tasks it keeps under
 <code>bus { hub { tasks { ... } } }</code>. A reload applies the value, and removes the oldest
 finished tasks above it:</p>
@@ -1736,10 +1758,10 @@ before, and reports <code>doctor-managed-relay-profile-invalid</code>. Correct t
 the hub, in the client's configuration. If the client already holds a change
 made on the client itself, the correction applies only when
 <a href="#end-the-hold">the hold ends</a>.</p>
-<p>Before you grant a profile that allows <code>update data key</code>, such as <code>admin</code>, note
-that this command can also write the password of the client's local
-administrator. That password still works after you remove <code>relay-profile</code>. To keep
-the hub from it, grant <code>read-only</code>, or a profile that denies <code>update data key</code>.</p>
+<p>A profile that allows <code>update data key</code> or <code>delete data key</code> still cannot change
+the client's local administrator login (<code>meta/auth/local/</code>), its hub-link
+settings (<code>meta/instance/</code>), or its managed state (<code>meta/managed/</code>): the device
+refuses those commands when the hub sends them.</p>
 <p>On the hub, check <code>relay-grant</code> and <code>relay-profile</code> in <code>show fleet devices</code> or
 <code>show fleet device | limit name &lt;name&gt;</code>, then run commands with <code>request fleet command device &lt;name&gt; run "&lt;cmd&gt;"</code>, <code>operate "&lt;cmd&gt;"</code>, <code>help ["&lt;prefix&gt;"]</code>,
 <code>request fleet command label &lt;k=v&gt; run "&lt;cmd&gt;"</code>, or <code>monitor fleet command device &lt;name&gt; run "&lt;cmd&gt;"</code> (each execution bounded to 4 concurrent device slots,
@@ -1882,10 +1904,10 @@ MIIB...
         <footer>
             <div class="footer-inner">
                 <div class="footer-bottom">
-                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <span class="footer-copyright">© 2025-2027 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 31 December 2026 22:15 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 2 January 2027 09:26 UTC</span>
                 </div>
             </div>
         </footer>

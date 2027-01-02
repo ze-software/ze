@@ -15556,7 +15556,7 @@
             "type": "string"
           },
           {
-            "description": "When Ze starts as root, it switches to this user before crashlog init,\nstore open, plugin forks, engine start, and PID creation. On Linux, Ze keeps\nits held daemon capabilities across all threads and forked plugins. Both user\nnames and numeric UIDs work, using the primary group unless ze.group is set.\nThe config and PID directories must be writable by this user. On vendor\nkernels, run ze kernel module load beforehand. Bare ze start requires ZE_USER\nin the environment, and omitting this leaf keeps root.",
+            "description": "When Ze starts as root, it switches to this user before crashlog init,\nstore open, plugin forks, engine start, and PID creation. On Linux, Ze keeps\nits held daemon capabilities across all threads and forked plugins. Both user\nnames and numeric UIDs work, using the primary group unless ze.group is set.\nThe config and PID directories must be writable by this user. On vendor\nkernels, run ze kernel module load beforehand. Omitting this leaf keeps root.\nZe reads this leaf in time only when it starts from a file or from stdin. Bare\nze start opens its store first, so set ZE_USER in the environment instead. A Ze\nthat runs as root on its store refuses a commit of this leaf, and a start that\nfinds it stored ignores it, stays root and reports it in ze doctor.",
             "kind": "leaf",
             "name": "user",
             "short-help": "System user for privilege drop",
@@ -17847,7 +17847,7 @@
           {
             "children": [
               {
-                "description": "Each entry is a kernel interface name. The flowtable takes flows from those\ninterfaces alone, and a flowtable that names none takes nothing.",
+                "description": "Each entry is an interface of your configuration. The flowtable takes flows from those\ninterfaces alone, and a flowtable that names none takes nothing.",
                 "kind": "leaf-list",
                 "name": "device",
                 "short-help": "Devices for offload",
@@ -49936,10 +49936,10 @@
       {
         "children": [
           {
-            "description": "Give one exact Linux interface name (1 to 15 bytes) per entry.\nWildcards with '*' are refused here. Groups cannot include other groups.",
+            "description": "Give one interface name of your configuration (1 to 15 bytes) per entry.\nWildcards with '*' are refused here. Groups cannot include other groups.",
             "kind": "leaf-list",
             "name": "interface",
-            "short-help": "List exact Linux interface names (1 to 15 bytes, no wildcard).",
+            "short-help": "List exact names of your interfaces (1 to 15 bytes, no wildcard).",
             "source": "config",
             "type": "interface-member"
           }
@@ -49947,7 +49947,7 @@
         "description": "Use @name on an interface match leaf to include the group's interfaces.\nYou can reserve an empty group and add members later before referencing it.",
         "kind": "list[name]",
         "name": "interface-group",
-        "short-help": "Name a group of exact Linux interface names.",
+        "short-help": "Name a group of interfaces of the configuration.",
         "source": "config"
       },
       {
@@ -55229,6 +55229,23 @@
       {
         "children": [
           {
+            "description": "Ze compares what it programmed with what the dataplane holds,\nand waits this long between two such checks. A difference\nraises the warning doctor-dataplane-drift. 0 turns the\nbackground checks off, and show system drift still checks on\ndemand. Overridden by ze.system.diagnostics.drift-interval and\nby the command-line option of the same path.",
+            "kind": "leaf",
+            "name": "drift-interval",
+            "short-help": "Seconds between background dataplane drift checks, 0 for none (default: 300).",
+            "source": "config",
+            "type": "uint32"
+          }
+        ],
+        "description": "The container holds the settings of the checks that Ze runs in the\nbackground. They do not change what a show command checks when\nan operator asks.",
+        "kind": "container",
+        "name": "diagnostics",
+        "short-help": "Background checks that Ze runs on its own state.",
+        "source": "config"
+      },
+      {
+        "children": [
+          {
             "description": "The cache holds this many answers at most, and 0 disables\nit. The range is 0 to 1000000, and the default is 10000.",
             "kind": "leaf",
             "name": "cache-size",
@@ -56114,6 +56131,40 @@
         "kind": "container",
         "name": "rir",
         "short-help": "Regional Internet Registry delegation table settings.",
+        "source": "config"
+      },
+      {
+        "children": [
+          {
+            "children": [
+              {
+                "description": "Ze sends one heartbeat in each interval. Raise it on a\nrouter behind a slow or unreliable line.",
+                "kind": "leaf",
+                "name": "interval",
+                "short-help": "Seconds between two heartbeats. The default is 1.",
+                "source": "config",
+                "type": "uint8"
+              },
+              {
+                "description": "Ze rolls the change back after this many lost heartbeats\nin a row, or when a new login does not work within as many\nintervals. The interval times this limit must be shorter\nthan the SSH idle timeout.",
+                "kind": "leaf",
+                "name": "loss-limit",
+                "short-help": "Losses in a row that roll a change back. The default is 3.",
+                "source": "config",
+                "type": "uint8"
+              }
+            ],
+            "description": "commit monitored sends heartbeats to the client of the\noperator, and rolls the change back when they are lost. The\noperator can set the same two values on their own side. Ze\nuses the two values of one side and never mixes them: those\nwhose interval times loss-limit is longer, so neither side\ncan shorten the time that the other asked for.",
+            "kind": "container",
+            "name": "heartbeat",
+            "short-help": "Heartbeats of commit monitored.",
+            "source": "config"
+          }
+        ],
+        "description": "The container holds the SSH settings that belong to the router.\nThe other SSH settings are under environment ssh.",
+        "kind": "container",
+        "name": "ssh",
+        "short-help": "SSH settings of the router.",
         "source": "config"
       },
       {

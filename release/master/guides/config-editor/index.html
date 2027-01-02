@@ -68,6 +68,14 @@
 <li><a href="#editing-modes">Editing Modes</a></li>
 <li><a href="#yang-completion">YANG Completion</a></li>
 <li><a href="#commit-confirmed">Commit Confirmed</a></li>
+<li><a href="#commit-monitored">Commit Monitored</a>
+<ol>
+<li><a href="#where-it-works">Where it works</a></li>
+<li><a href="#how-long-the-period-must-be">How long the period must be</a></li>
+<li><a href="#on-a-slow-or-a-bad-line">On a slow or a bad line</a></li>
+<li><a href="#during-the-period">During the period</a></li>
+<li><a href="#what-it-does-not-promise">What it does not promise</a></li>
+</ol></li>
 <li><a href="#rollback">Rollback</a></li>
 <li><a href="#exit-codes">Exit Codes</a></li>
 <li><a href="#example-workflow">Example Workflow</a></li>
@@ -251,6 +259,10 @@ candidate intact. See <a href="../web-interface/#collections-and-configuration-a
 <td>Commit with N-second auto-revert window (1-3600)</td>
 </tr>
 <tr>
+<td><code>commit monitored &lt;N&gt;</code></td>
+<td>Commit, and roll back if the change cuts you off within N seconds (<a href="#commit-monitored">Commit Monitored</a>)</td>
+</tr>
+<tr>
 <td><code>commit accept</code></td>
 <td>Make a pending confirmed commit permanent</td>
 </tr>
@@ -402,8 +414,8 @@ The help overlay (<code>help</code>), Tab completion and <code>ze config edit --
 one command table, so their wording for a command is the same.</p>
 <p><code>commit</code> always takes a subcommand: a bare <code>commit</code>, a bare <code>force</code>, or an
 unknown word is refused with the list of subcommands, so a typo never applies a
-configuration. <code>force</code> is a modifier that only follows <code>commit now</code> or
-<code>commit confirmed &lt;seconds&gt;</code>. While a confirmed commit is pending, <code>commit now</code>
+configuration. <code>force</code> is a modifier that only follows <code>commit now</code>,
+<code>commit confirmed &lt;seconds&gt;</code> or <code>commit monitored &lt;seconds&gt;</code>. While a confirmed commit is pending, <code>commit now</code>
 and a second <code>commit confirmed</code> are refused: answer the window first with
 <code>commit accept</code> or <code>commit abort</code>. The SSH editor, <code>ze config edit</code> and the web
 terminal share this grammar.
@@ -446,9 +458,23 @@ capabilities via <code>EventVerifyAbort</code> without changing running state.</
 <code>"risk"</code> (for example, a BGP, OSPF, IS-IS, static, interface, firewall, or policy-route
 change that affects the committing session's egress path), Ze stops before apply
 and lists each warning and fix (<code>commit confirmed &lt;seconds&gt;</code> or
-<code>commit now force</code>). <code>force</code> overrides plugin <code>"risk"</code> warnings only; direct
+<code>commit now force</code>). Ze looks for the route of your session in the network instance you
+connected to. When it cannot tell which protocol owns that route, each of them warns
+about a change that could affect it. When it cannot find the route at all, OSPF, IS-IS and
+BGP warn about a change to any interface or peer that could carry your session, and the
+warning says that it may. <code>force</code> overrides plugin <code>"risk"</code> warnings only; direct
 service ACL and interface-VRF lockouts remain hard-gated on <code>commit confirmed</code>.
-Local console commits proceed and still report the warnings.
+Local console commits proceed and still report the warnings.</p>
+<p>For BGP, the warning covers the peer that gave the route, its group, and the settings of the
+<code>bgp</code> level. Any change there counts, unless it is known to be harmless, such as a new
+description or one more route to announce. A new static route gives a warning too, when it
+covers your address and would take over from the route you use now.</p>
+<p>No warning is not a promise that you stay connected. Ze gives none when you change the route
+that leads to the next hop of your route, the content of a filter that the peer names, a
+<code>bgp healthcheck</code>, or the value of a TCP MD5 password. It gives none when you correct a static
+route that did not work before, for the first static route of a router that had none, or for a
+change in another network instance from which your route is leaked.
+When you are not sure, use <code>commit monitored</code> or <code>commit confirmed</code>.
 They judge the configuration the daemon loads, without its
 deactivated entries: a deactivated peer beside an active one at the same
 remote address is no duplicate, and a list entry written beside a deactivated
@@ -1653,7 +1679,7 @@ and refuses the commits of other users. Correct what the refusal names and run
 <code>commit abort</code>, or restart Ze, which reverts the commit before it reads the
 configuration.</p>
 <p>An interface or an address can be on the router before a commit names it, for
-example the management address that the installer gave <code>eth0</code>. When the
+example the management address that the installer gave the management card. When the
 configuration reverts, Ze leaves that interface and that address in place, so your
 connection stays. Ze removes what the unconfirmed commits added, and gives back the
 addresses and the routes of the system that they removed. This is also so when Ze
@@ -1689,7 +1715,8 @@ the daemon's one commit-confirm worker. A Ze defect met during one write ends
 that write only: its caller gets an error saying the write may be partly
 applied and naming the <code>ze show crashes</code> record, and the worker serves the
 next write and keeps the open window's deadline. A <code>commit confirmed</code> whose
-apply met the defect still opens its window, so its deadline, or <code>commit abort</code>, reverts whatever part of it applied. The panic is counted in
+apply met the defect still opens its window, so its deadline, or <code>commit abort</code>, reverts whatever part of it applied. A <code>commit monitored</code> is rolled
+back before its caller gets the answer. The panic is counted in
 <code>ze_task_panics_total{component="config-confirm",task="write"}</code>
 (<a href="../monitoring/">Monitoring</a>, "Contained Panics").</p>
 <p>In an SSH session editor or the web editor of the daemon's own
@@ -1725,7 +1752,11 @@ session". In an SSH session these lines, like every notice of the two-second
 check for changes by other sessions, take the status line and never replace a
 command's answer on screen: a conflict list, a <code>show</code> or an error with its fix
 stays until your next command or Esc, and the configuration view drawn then
-holds the configuration the window left.</p>
+holds the configuration the window left. How a window ended is shown over the
+error of an earlier command, in <code>ze cli</code> and in <code>ze ssh</code>: that error moves to
+the line below, and a newer one appears there too. The line stays until you enter
+the next line.</p>
+<!-- test: internal/component/cli/model_window_outcome_test.go TestWindowOutcomeOverAnEarlierError, TestWindowOutcomeOverAnEarlierErrorInLocalClient -->
 <p>A web user with a page open sees the same lines in the
 notification bar, refreshed every second over the page's live-update stream:
 the countdown or whose window is pending, and how a window ended unless the
@@ -1759,7 +1790,7 @@ the commit answers with the store's error and says to run <code>commit accept</c
 <code>commit abort</code>. The SSH session editor and the web editor report such a commit
 as committed, with its countdown, and show that answer after it as one warning
 on the same line: the advice first, then the store's error.
-A commit whose apply met a Ze defect keeps the deadline it was
+A <code>commit confirmed</code> whose apply met a Ze defect keeps the deadline it was
 given before the apply began, so a part-applied commit reverts no later than
 the countdown you asked for.</p>
 <p>If the revert at the deadline fails, the window stays open and its record
@@ -1880,6 +1911,200 @@ These are the authored walkthrough steps. Runtime validation and recording
 must succeed before this source is published as a recording.</code></pre>
   </details>
 </figure>
+<h2 id="commit-monitored">Commit Monitored</h2>
+<p><code>commit monitored &lt;seconds&gt;</code> is for a change that can cut you off from a remote
+router. Ze applies it at once and then checks that you can still reach the router. It
+rolls the change back as soon as you cannot, and keeps it when you could until the end
+of the period. You type no second command.</p>
+<pre><code>commit monitored 60
+</code></pre>
+<p>Ze tests two things. Heartbeats on the connection that you already have show that the
+router can still be reached. One new connection shows that a new login still works, for
+example after a firewall change.</p>
+<table>
+<thead>
+<tr>
+<th>Step</th>
+<th>What happens</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>The change applies</td>
+<td>The period starts when the change has applied, as for <code>commit confirmed</code></td>
+</tr>
+<tr>
+<td>A new login</td>
+<td>Your client opens a new SSH connection, and closes it once the login has worked. It asks you nothing</td>
+</tr>
+<tr>
+<td>Heartbeats</td>
+<td>The router sends a heartbeat to your client each second, on the connection of your session</td>
+</tr>
+<tr>
+<td>3 heartbeats in a row get no answer</td>
+<td>The router rolls back: "Connectivity lost: 3 heartbeats in a row got no answer. Configuration automatically rolled back."</td>
+</tr>
+<tr>
+<td>The new login does not work in 3 seconds</td>
+<td>The router rolls back: "A new login did not work within 3s. Configuration automatically rolled back."</td>
+</tr>
+<tr>
+<td>The connection of your session closes</td>
+<td>The router rolls back at once</td>
+</tr>
+<tr>
+<td>The period ends, and the last heartbeat is answered</td>
+<td>The change is permanent: "Connectivity held for 60s: the configuration is saved permanently."</td>
+</tr>
+</tbody>
+</table>
+<p>The router decides alone, so a client that is cut off has to do nothing. A heartbeat
+that is answered late sets the count of losses back to zero.</p>
+<p>A change can cut you off before the answer to the command reaches you. Your screen then
+shows nothing new, and no count of losses, because your client has not heard a heartbeat
+yet. Wait: when the router has rolled back and your connection carries data again, the
+message that says why appears.</p>
+<h3 id="where-it-works">Where it works</h3>
+<p>It works in <code>ze cli</code>, <code>ze config edit &lt;name&gt;</code> and <code>ze ssh</code>, for the configuration that
+the daemon runs. OpenSSH, the web editor and <code>ze config edit -f</code> have no heartbeat: the
+command is refused there, nothing is applied, and the message names the commit that
+works. It is also refused for a session from the router itself, because such a session
+stays up when the router cannot be reached.</p>
+<p>A risk warning, such as a route change that can affect your session, does not stop a monitored commit. A change that would certainly lock you out,
+such as one that removes your address from <code>allow-from</code>, is refused: use <code>commit confirmed &lt;seconds&gt;</code>.</p>
+<h3 id="how-long-the-period-must-be">How long the period must be</h3>
+<p>The period must be longer than the time that Ze needs to see that you are cut off, which is
+the interval times the loss limit. Otherwise the period could end before Ze knows. With the
+defaults that time is 3 seconds, so the lowest value is 4. The highest is 3600.</p>
+<p>Ze refuses a shorter period, or one that is equal, before it applies anything. For example,
+an interval of 5 seconds and a loss limit of 3 need 15 seconds, so <code>commit monitored 10</code>
+answers:</p>
+<pre><code>this session accepts a monitored commit of 16 to 3600 seconds, not 10
+</code></pre>
+<p>The message also says whether the values come from the router or from your client, and names
+the shortest command that works, here <code>commit monitored 16</code>. Your changes stay in the
+editor, so you can type it at once.</p>
+<p>The interval times the loss limit must also be shorter than the
+<a href="../cli/#ssh-idle-timeout">SSH idle timeout</a>, 600 seconds by default. Otherwise SSH could
+close your session before Ze has decided, so Ze refuses the commit and names the setting to
+change.</p>
+<h3 id="on-a-slow-or-a-bad-line">On a slow or a bad line</h3>
+<p>The interval and the loss limit can be set on the router, for a bad line to that router,
+and on your side, for a bad connection of yours. One side's pair applies whole: the one
+whose interval times loss limit is longer. For example, a router at 1 second and 10 losses
+waits 10 seconds, and a client at 5 seconds and 3 losses waits 15, so 5 and 3 apply. The
+answer to the command names the values in force. They stay the same until the period ends,
+also when the change itself sets others.</p>
+<p>On the router:</p>
+<pre><code class="language-ze">set system ssh heartbeat loss-limit 10
+</code></pre>
+<p>On your machine:</p>
+<pre><code>ze --system-ssh-heartbeat-loss-limit 20 cli
+</code></pre>
+<p>Raise the loss limit when a good change needs more than about 3 seconds to work:</p>
+<table>
+<thead>
+<tr>
+<th>The change</th>
+<th>Loss limit with an interval of 1 second</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Your path crosses a switch with the classic spanning tree protocol</td>
+<td>60</td>
+</tr>
+<tr>
+<td>Your path crosses a switch with the rapid spanning tree protocol</td>
+<td>10</td>
+</tr>
+<tr>
+<td>The route to you comes from OSPF or IS-IS, and the adjacency starts again</td>
+<td>60</td>
+</tr>
+</tbody>
+</table>
+<p>A higher loss limit also needs a longer period: with 60, the lowest value is
+<code>commit monitored 61</code>.</p>
+<h3 id="during-the-period">During the period</h3>
+<p>The message line above the prompt shows the seconds left and the heartbeat:</p>
+<pre><code>Monitored commit: 42s left, heartbeat ok
+Monitored commit: 40s left, heartbeat lost 2 of 3
+</code></pre>
+<p>The second form wears the warning color. While a question, an error or the answer to a
+command is on that line, the state is on the line below it. <code>ze cli</code> counts the lost
+heartbeats itself, so it goes on while the router cannot be reached. <code>ze ssh</code> keeps its
+last screen then, because the router draws it. At the end, that line says how the commit
+ended, also when an error was on it: the error is then on the line below. It stays until
+you enter the next line. When the change cuts you off before the router has answered the command, <code>ze cli</code>
+shows nothing new until the connection works again. The outcome then follows the answer.</p>
+<p>When you quit the session that started the commit, the CLI asks first, because your
+connection closes with the session and Ze then rolls the change back:</p>
+<table>
+<thead>
+<tr>
+<th>Key</th>
+<th>What happens</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>a</code></td>
+<td>Ze runs <code>commit accept</code>, keeps the change and quits. If the accept fails, the session stays and shows the error</td>
+</tr>
+<tr>
+<td><code>y</code></td>
+<td>The session ends and Ze rolls the change back. You do not see the result</td>
+</tr>
+<tr>
+<td>Any other key, Escape included</td>
+<td>You stay</td>
+</tr>
+</tbody>
+</table>
+<p>Leaving configuration mode for operational mode asks nothing and stops nothing. Another
+session of yours can quit at any time.</p>
+<p>Inside your own window, <code>commit monitored &lt;seconds&gt; force</code> and <code>commit confirmed &lt;seconds&gt; force</code> apply your new changes and start the period again. The newest command
+decides how the window ends, and a rollback goes back to before the first commit. A new
+monitored commit needs a new login of its own. <code>commit accept</code> keeps the change at once
+and <code>commit abort</code> rolls it back at once, from any of your sessions. For everything else
+the rules of <a href="#commit-confirmed">Commit Confirmed</a> hold: other users and other writers are
+refused, and a daemon that stops during the period rolls back when it starts. Other users
+read "A monitored commit by <user> is pending: <N>s left." A defect in Ze that ends a
+heartbeat counts as a closed connection, so the change is rolled back.</p>
+<p>When a rollback fails, Ze tries again as for a confirmed commit, and a heartbeat that is
+answered meanwhile never keeps the change. When the period ended well but the store does
+not let Ze make the change permanent, the change stays in use, the status line shows the
+error and the commands that end it, and Ze tries again with the same waits. A restart in that state rolls back. In both
+cases <code>show doctor</code> reports <code>doctor-commit-window-stuck</code> until the window ends.</p>
+<p>When a defect in Ze stops the change before it is complete, Ze rolls it back at once, and
+not at the end of the period. Inside an earlier window it goes back to before the first
+commit. The answer says so, and names the command that shows the crash record. When that
+rollback fails, Ze tries again as above, and a restart also rolls back. Until then you can
+only run <code>commit abort</code>: Ze refuses <code>commit accept</code> and every new commit, because a part
+of a change is never kept.</p>
+<h3 id="what-it-does-not-promise">What it does not promise</h3>
+<ul>
+<li><strong>The new login is checked once</strong>, just after the change. A login that stops working
+later in the period is not noticed while your session stays up.</li>
+<li><strong>A login that cannot work twice is a failed login.</strong> With a one-time password, or when
+the change is your own password, use <code>commit confirmed</code>. When the authentication server
+needs more than 3 seconds, raise the loss limit.</li>
+<li><strong>A long output can delay a heartbeat</strong> on a slow line, because both use one connection.
+Raise the loss limit if that rolls back a good change.</li>
+<li><strong>The answer can come after the period.</strong> Without an answer to the last heartbeat, or
+while the new login is undecided, the window stays open until that is decided. Nothing is
+kept without proof.</li>
+<li><strong>A rollback after a defect in Ze can be incomplete</strong> when the defect is in the part of Ze
+that applies a change to all of its plugins. If <code>ze show crashes</code> has a record of that
+time and the router does not behave as before, restart Ze: it then starts from the
+configuration that it rolled back to.</li>
+<li><strong>With the SSH idle timeout turned off and a very long loss time</strong>, the operating system
+can close the connection before the loss limit is reached. Ze then rolls back at once.</li>
+</ul>
+<!-- test: internal/component/cli/model_monitored_test.go TestMessageLineShowsHeartbeat, TestQuitQuestionDuringMonitoredCommit -->
+<!-- test: internal/component/config/confirm/monitored_test.go TestMonitoredWindowKeepsAtEnd, TestMonitoredWindowRevertsAtLossLimit, TestMonitoredWindowNeedsNewLogin, TestMonitoredCommitStoppedByADefectIsUndoneAtOnce, TestMonitoredCommitStoppedByADefectIsNeverKept -->
 <h2 id="rollback">Rollback</h2>
 <p>The editor automatically saves a rollback revision before each commit. Inside the editor, use <code>show | history</code> to list revisions and <code>rollback &lt;N&gt;</code> to restore. From the shell: <code>ze config history &lt;file&gt;</code> and <code>ze config rollback &lt;N&gt; &lt;file&gt;</code>.</p>
 <p>Stored daemon history includes the active version, so its newest entry can
@@ -2007,10 +2232,10 @@ ze config archive prod             # Archive the daemon's config to the prod des
         <footer>
             <div class="footer-inner">
                 <div class="footer-bottom">
-                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <span class="footer-copyright">© 2025-2027 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 31 December 2026 09:21 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 2 January 2027 09:00 UTC</span>
                 </div>
             </div>
         </footer>

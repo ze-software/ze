@@ -284,6 +284,10 @@ message, with the count, the last source and destination, and the command to run
 <td><code>doctor-rsvpte-address-lookup-failed</code></td>
 <td>Run <code>ze show interface</code>. If it fails too, run <code>ze request restart</code></td>
 </tr>
+<tr>
+<td><code>doctor-rsvpte-lsp-table-full</code></td>
+<td>Ze holds 10,000 LSPs that other routers set up, and refuses new ones. Run <code>ze show rsvp-te lsp</code> and check that the senders are your routers. Then permit only those with <code>reservation-policy</code> and <code>default-action deny</code></td>
+</tr>
 </tbody>
 </table>
 <p>Admission control reserves the requested bandwidth per interface. If a RESV
@@ -473,10 +477,10 @@ path handles these messages and programs the kernel label through <code>fib-kern
         <footer>
             <div class="footer-inner">
                 <div class="footer-bottom">
-                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <span class="footer-copyright">© 2025-2027 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 31 December 2026 09:21 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 1 January 2027 20:55 UTC</span>
                 </div>
             </div>
         </footer>

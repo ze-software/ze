@@ -502,7 +502,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST NOT</td>
 <td>5 - Operations</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC8950-5-1">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/forward_rr_test.go#L257" title="internal/component/bgp/reactor/forward_rr_test.go" target="_blank" rel="noopener"><code>TestReactorForwardRRPreservesExtendedNextHop</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/forward_rr_test.go#L265" title="internal/component/bgp/reactor/forward_rr_test.go" target="_blank" rel="noopener"><code>TestReactorForwardRRPreservesExtendedNextHop</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
 </div><p class="rfc-mark"><strong>{single-polarity}:</strong> ze never changes an unchanged next hop from one address form to another, so no input gives a negative case. fwdReencodeMPAttributes (internal/component/bgp/reactor/forward_body.go) rewrites MP_REACH_NLRI only when the NLRI framing differs, and then writes the same addresses in the same form, with a zero RD before each for SAFI 128. The link-local address is decided apart: applyEgressNextHopScope (forward_next_hop.go) adds or removes it by the common-subnet condition of RFC 2545 Section 3, so the length of the field can change. That is ze&#39;s reading of this sentence, which RFC 8950 does not settle: it binds the form of the address, not whether a link-local address follows. TestReactorForwardRRPreservesExtendedNextHop proves a 16-octet next hop reflected byte-identical</p></td>
 </tr>
@@ -634,7 +634,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc8950-4-2"><code>RFC8950-4-2</code></a></h3>
 <p>A BGP speaker that wishes to advertise an IPv6 next hop for IPv4 NLRI or for VPN-IPv4 NLRI to a BGP peer as per this specification MUST use the Capability Advertisement procedures defined in [RFC5492] with the Extended Next Hop Encoding capability to determine whether its peer supports this for the NLRI AFI/SAFI pair(s) of interest. (§4)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Independent re-audit against RFC 8950 Section 4 after doc-comment period cleanup in TestNegotiateExtendedNextHop and TestNegotiateExtendedNextHopMismatch. Together with TestRFC8950PeerSupportDecidedPerPair and TestRFC8950PeerWithoutThePairGetsNoIPv6NextHop, the four tagged tests prove per-AFI/SAFI Extended Next Hop negotiation across both Negotiated and EncodingCaps for &lt;1,1,2&gt; and &lt;1,128,2&gt;: returning AFIIPv6 when both peers advertise the pair, and returning AFI(0) when the peer omits the capability, advertises only the other pair (&lt;1,1,2&gt; without &lt;1,128,2&gt;), or advertises a different Next Hop AFI (&lt;1,128,1&gt;). Backed by verified mutant discrimination records on internal/core/bgp/capability/negotiated.go::Negotiate and negotiateExtendedNextHop.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Independent rejudgment 2027-01-02 by reading the tree, no test and no break run by the auditor. RFC 8950 Section 4: a speaker &#39;MUST use the Capability Advertisement procedures defined in [RFC5492] with the Extended Next Hop Encoding capability to determine whether its peer supports this for the NLRI AFI/SAFI pair(s) of interest.&#39; Only the comment of TestRFC8950PeerWithoutThePairGetsNoIPv6NextHop changed, by a tag for RFC5549-4-2; its assertions and the producer are the same. The four tagged tests give the IPv6 next hop for a pair that both sides list, through Negotiated and EncodingCaps, and refuse it for a peer with no capability, with the other pair alone or with another next-hop AFI. The records break Negotiate and negotiateExtendedNextHop.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -754,13 +754,13 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc8950-5-1"><code>RFC8950-5-1</code></a></h3>
 <p>When a next-hop address needs to be passed along unchanged (e.g., as a Route Reflector (RR) would do), its encoding MUST NOT be changed. (§5)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Re-judged against committed HEAD for RFC 8950 Section 5 (&#34;When a next-hop address needs to be passed along unchanged (e.g., as a Route Reflector (RR) would do), its encoding MUST NOT be changed.&#34;). TestReactorForwardRRPreservesExtendedNextHop migrated rrForward to Bus and updated tag comments without weakening its check: reflecting an IPv4-unicast route with a 16-octet IPv6 next hop from an iBGP RR client to a non-client injects ORIGINATOR_ID and CLUSTER_LIST while asserting MP_REACH_NLRI (attrs[14] and next-hop bytes 4:20) is byte-identical, backed by a verified discrimination record on reactorForwardRSSectionResult. Single-polarity positive stands under the row&#39;s {single-polarity} annotation because Ze never converts an unchanged next hop from one address form to another (RFC 2545 Section 3 link-local inclusion is handled separately in applyEgressNextHopScope).</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), shifted: internal/component/bgp/reactor/forward_rr_test.go::TestReactorForwardRRPreservesExtendedNextHop moved. Re-judged against committed HEAD for RFC 8950 Section 5 (&#34;When a next-hop address needs to be passed along unchanged (e.g., as a Route Reflector (RR) would do), its encoding MUST NOT be changed.&#34;). TestReactorForwardRRPreservesExtendedNextHop migrated rrForward to Bus and updated tag comments without weakening its check: reflecting an IPv4-unicast route with a 16-octet IPv6 next hop from an iBGP RR client to a non-client injects ORIGINATOR_ID and CLUSTER_LIST while asserting MP_REACH_NLRI (attrs[14] and next-hop bytes 4:20) is byte-identical, backed by a verified discrimination record on reactorForwardRSSectionResult. Single-polarity positive stands under the row&#39;s {single-polarity} annotation because Ze never converts an unchanged next hop from one address form to another (RFC 2545 Section 3 link-local inclusion is handled separately in applyEgressNextHopScope).</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/forward_rr_test.go#L257" title="internal/component/bgp/reactor/forward_rr_test.go" target="_blank" rel="noopener"><code>TestReactorForwardRRPreservesExtendedNextHop</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/forward_rr_test.go#L265" title="internal/component/bgp/reactor/forward_rr_test.go" target="_blank" rel="noopener"><code>TestReactorForwardRRPreservesExtendedNextHop</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -964,10 +964,10 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
         <footer>
             <div class="footer-inner">
                 <div class="footer-bottom">
-                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <span class="footer-copyright">© 2025-2027 Thomas Mangin.</span>
                     <a href="../../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 18 December 2026 03:56 UTC · Updated 31 December 2026 21:09 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:56 UTC · Updated 2 January 2027 09:00 UTC</span>
                 </div>
             </div>
         </footer>

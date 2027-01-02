@@ -79,7 +79,8 @@ user-facing behaviour; the wire format is documented in
 <code>uplink</code> names the logical interface in Ze. By default
 the logical name equals the kernel device, but an interface configured with an
 <code>os-name</code> selector binds a logical name to a different kernel device; IS-IS resolves
-the name to its kernel device through the shared iface resolver. See
+the name to its kernel device through the shared iface resolver. Declare each interface
+that an example names under <code>interface</code>. See
 <a href="../configuration-model/#logical-name-and-the-os-name-selector">Logical Name and the <code>os-name</code> Selector</a>.</p>
 </blockquote>
 <p>IS-IS runs in the default instance and inside any named
@@ -93,7 +94,8 @@ instance.</p>
 <p>Configure IS-IS inside a named network instance by placing an <code>isis</code> block under
 <code>network { instance &lt;name&gt; }</code>:</p>
 <pre><code class="language-ze">interface {
-  ethernet eth1 {
+  ethernet customer {
+    mac { match 00:00:5e:00:53:01; }
     unit 0 {
       ipv4 { address [ 192.0.2.1/30 ] }
       ipv6 { address [ 2001:db8:1::1/64 ] }
@@ -111,7 +113,7 @@ policy {
 network {
   instance red {
     table 1001
-    interface [ eth1 ]
+    interface [ customer ]
     static {
       route 198.51.100.0/24 { blackhole { } }
     }
@@ -119,7 +121,7 @@ network {
       net [ 49.0001.0000.0000.0001.00 ]
       level l1-l2
       interfaces {
-        interface eth1 {
+        interface customer {
           circuit-type point-to-point
           address-family ipv6-unicast { }
         }
@@ -248,7 +250,7 @@ narrow-only:</p>
   net 49.0001.0000.0000.0001.00
   metric-style narrow
   interfaces {
-    interface eth0 {
+    interface uplink {
       metric 20
     }
   }
@@ -260,8 +262,8 @@ both families from every LSP and keeps the lower cost of a link described twice.
 <p>Under <code>narrow</code> and <code>transition</code> a circuit <code>metric</code>, or a <code>level-1</code> / <code>level-2</code>
 <code>metric</code>, above 63 is refused at commit, because the 6-bit narrow metric cannot
 carry it:</p>
-<pre><code>isis: interface "eth0" metric 100 does not fit metric-style narrow, whose narrow
-metric is 1 to 63 (RFC 3787 section 5): set "isis interfaces interface eth0 metric 63"
+<pre><code>isis: interface "uplink" metric 100 does not fit metric-style narrow, whose narrow
+metric is 1 to 63 (RFC 3787 section 5): set "isis interfaces interface uplink metric 63"
 or lower, or set "isis metric-style wide" once every router in the domain supports wide metrics
 </code></pre>
 <p>A prefix metric Ze did not take from a circuit, such as the fixed redistribution
@@ -386,7 +388,7 @@ priority per interface (and optionally per level) to steer which router becomes 
 DIS:</p>
 <pre><code class="language-ze">isis {
   interfaces {
-    interface eth0 {
+    interface office {
       circuit-type broadcast
       priority 100        # prefer this router as the LAN DIS
     }
@@ -479,7 +481,7 @@ logs, or backups. Replace each placeholder with the secret agreed for that chain
     key-chain domain-key     # L2 LSP/CSNP/PSNP
   }
   interfaces {
-    interface eth0 {
+    interface uplink {
       level-1 {
         key-chain iih-key    # L1 Hellos on this circuit
       }
@@ -736,7 +738,7 @@ IPv6 reachability:</p>
   net 49.0001.0000.0000.0001.00
   level l1-l2
   interfaces {
-    interface eth0 {
+    interface uplink {
       address-family ipv4-unicast { }
       address-family ipv6-unicast { }   # enable IPv6 on this circuit
     }
@@ -801,8 +803,8 @@ finds matching link-state packets at both levels. Each pair below gives
 the same result.</p>
 <pre><code class="language-text">show isis neighbor 0001.0002.000a
 show isis neighbor | limit system-id 0001.0002.000a
-show isis interface eth0
-show isis interface | limit name eth0
+show isis interface uplink
+show isis interface | limit name uplink
 show isis database 0001.0002.000a.00-01
 show isis database | limit lsp-id 0001.0002.000a.00-01
 </code></pre>
@@ -1004,10 +1006,10 @@ level or the interface is removed. Check the interface with
         <footer>
             <div class="footer-inner">
                 <div class="footer-bottom">
-                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <span class="footer-copyright">© 2025-2027 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 31 December 2026 09:21 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 1 January 2027 20:55 UTC</span>
                 </div>
             </div>
         </footer>

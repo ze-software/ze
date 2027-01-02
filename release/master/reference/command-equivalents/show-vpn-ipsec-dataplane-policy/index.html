@@ -67,7 +67,7 @@
 <div><dt>Address fields</dt><dd>src, dst, tunnel-src, tunnel-dst</dd></div>
 <div><dt>Column order</dt><dd>direction, action, src, dst, src-port, dst-port, upper-proto, priority, spd, role, mode, if-id, if-index, reqid, tunnel-src, tunnel-dst, owner, owner-known, icmp-error-return, icmp-error-yield, icmp-error-payload, displaced-final-entry, displaced-final-action</dd></div>
 </dl>
-<h3>Description</h3><p>Lists each policy with its selector prefixes<br>and ports, direction, priority, upper-layer protocol, if_id, interface index,<br>tunnel endpoints, and the peer that installed it. Each policy also names the SPD<br>that holds it (spd: node for if_id 0, the bound XFRM interface, or if-id and the<br>number) and the job Ze installed it for (role), which reads unknown for a policy<br>Ze did not install. A per-socket policy, which overrides every SPD entry for its one<br>socket, reads spd socket, its direction in, out or fwd, and role esp-form-socket for<br>Ze&#39;s own ESP form reader, ike-bypass for its IKE sockets, ospf for an OSPFv3 socket<br>that requires IPsec, or socket-override for any other process&#39;s. A policy with no matching SA is the failure<br>this command exists to show. RFC 4301 Section 4.4 keeps the SPD and the SAD<br>separate, and so does this tree.</p>
+<h3>Description</h3><p>Lists each policy with its selector prefixes<br>and ports, direction, priority, upper-layer protocol, if_id, interface index,<br>tunnel endpoints, and the peer that installed it. Each policy also names the SPD<br>that holds it (spd: node for if_id 0, the bound XFRM interface, or if-id and the<br>number) and the job Ze installed it for (role), which reads unknown for a policy<br>Ze did not install. On VPP the role tunnel-hold is an entry that drops the traffic of a<br>peer whose tunnel an earlier ze had, until that tunnel is back. A per-socket policy, which overrides every SPD entry for its one<br>socket, reads spd socket, its direction in, out or fwd, and role esp-form-socket for<br>Ze&#39;s own ESP form reader, ike-bypass for its IKE sockets, ospf for an OSPFv3 socket<br>that requires IPsec, or socket-override for any other process&#39;s. A policy with no matching SA is the failure<br>this command exists to show. RFC 4301 Section 4.4 keeps the SPD and the SAD<br>separate, and so does this tree.</p>
 <h3>Arguments</h3>
 <p>No command-specific arguments listed.</p>
 </details>
@@ -139,10 +139,10 @@
         <footer>
             <div class="footer-inner">
                 <div class="footer-bottom">
-                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <span class="footer-copyright">© 2025-2027 Thomas Mangin.</span>
                     <a href="../../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 28 December 2026 00:22 UTC</span>
+                    <span class="footer-published">Published 28 December 2026 00:22 UTC · Updated 1 January 2027 20:55 UTC</span>
                 </div>
             </div>
         </footer>

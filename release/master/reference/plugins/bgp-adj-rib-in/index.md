@@ -1,6 +1,6 @@
 # `bgp-adj-rib-in` plugin
 
-Adj-RIB-In storage (raw hex replay)
+Adj-RIB-In storage (replay of received routes)
 
 ## At a glance
 

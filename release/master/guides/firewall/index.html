@@ -76,6 +76,7 @@ the kernel firewall backend lowers them to nftables kernel expressions.</p>
 <li><a href="#protocol-names">Protocol names</a></li>
 <li><a href="#icmp-type-names">ICMP Type Names</a></li>
 <li><a href="#tcp-flags">TCP Flags</a></li>
+<li><a href="#the-card-of-an-interface">The card of an interface</a></li>
 <li><a href="#interface-wildcard">Interface Wildcard</a></li>
 <li><a href="#network-instances-and-enslaved-interfaces">Network Instances and Enslaved Interfaces</a></li>
 </ol></li>
@@ -148,7 +149,8 @@ keyword. Removing the conditions would create a catch-all within the same scope.
 <p>Use an isolated table and keep console access. Pick one packet the rule
 should match and one it should leave alone. Record both verdicts before
 changing the rule. For a remote edit, use a
-<a href="../config-editor/#commit-confirmed">confirmed commit</a>.</p>
+<a href="../config-editor/#commit-confirmed">confirmed commit</a> or a
+<a href="../config-editor/#commit-monitored">monitored commit</a>.</p>
 <p>At the Ze prompt, use <a href="#cli"><code>show firewall trace</code></a> to evaluate both packets
 against the applied rules without sending traffic. Check the verdict and
 the term that matched. If another term wins, check the
@@ -379,7 +381,10 @@ management network. Add a term for each protocol the router itself serves or
 speaks, such as BGP, OSPF, DHCP or DNS. Then commit with a confirmation window,
 for example <code>commit confirmed 120</code>: if you lose access and cannot type
 <code>commit accept</code>, Ze restores the previous configuration by itself. See
-<a href="../config-editor/#commit-confirmed">Commit Confirmed</a>. The examples on this page
+<a href="../config-editor/#commit-confirmed">Commit Confirmed</a>. In <code>ze cli</code> or <code>ze ssh</code>,
+<a href="../config-editor/#commit-monitored"><code>commit monitored 120</code></a> also finds a rule that blocks
+only new SSH logins while your open session still works. It checks your own access and no
+other service. The examples on this page
 accept SSH from <code>192.0.2.0/24</code>: replace it with your own management network.</p>
 <p>Ze owns all tables whose kernel name starts with <code>ze_</code>. A table contains one or
 more chains; a base chain has a type, hook, priority, and default policy.</p>
@@ -1136,6 +1141,81 @@ TCP ACL flag masks. The leaf is valid in <code>ip</code>, <code>ip6</code>, and 
 verify refuses it in <code>arp</code> tables. CLI text formatting (<code>show firewall ruleset</code>)
 renders masked flag matches with named flags and masks (such as <code>tcp flags syn/syn,rst</code> and <code>tcp flags none/syn,rst</code>), while the web UI renders hexadecimal
 flag/mask summaries (such as <code>tcp flags 0x2/0x6</code> and <code>tcp flags 0x0/0x6</code>).</p>
+<h3 id="the-card-of-an-interface">The card of an interface</h3>
+<p>A rule names an interface of the configuration, and it acts on the card of that
+interface, whatever Linux or VPP calls the card:</p>
+<pre><code class="language-ze">interface {
+    ethernet uplink {
+        mac { match a0:36:9f:12:34:56; }
+    }
+}
+firewall {
+    table filter {
+        family inet;
+        chain input {
+            type filter; hook input; priority 0; policy accept;
+            term no-telnet {
+                when { input-interface uplink; protocol tcp; destination-port 23; }
+                then { drop; }
+            }
+        }
+    }
+}
+</code></pre>
+<p>This holds for <code>input-interface</code>, <code>output-interface</code> and NAT, for the members of an
+interface group and of a network instance, for the devices of a <code>flowtable</code>, for a VLAN
+such as <code>uplink.100</code>, and for <code>firewall irr interface</code>. <code>show firewall group</code> prints
+<code>uplink</code>, and so does <code>show firewall ruleset</code> for the members of an interface group. It
+prints no interface for a rule. <code>show firewall trace</code> takes the name <code>uplink</code>.
+<code>ze firewall show</code> reads the kernel, so it prints the name that Linux gives the card.</p>
+<p>Ze finds the card each time that it loads the rules, at a start and at a commit. While it
+runs, Ze also looks again when an interface comes or goes, at the end of each commit, and
+every 5 seconds. When the card is another one, or has another name, Ze loads the rules
+again by itself. So the rules act on a card that you plug in again within 5 seconds, with
+no commit.</p>
+<table>
+<thead>
+<tr>
+<th>Ze finds</th>
+<th>The rules on <code>uplink</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>The card</td>
+<td>Act on it</td>
+</tr>
+<tr>
+<td>No card with this MAC address</td>
+<td>Stay in the ruleset and match no packet, also when Linux calls another card <code>uplink</code>. A flowtable and an interface group are without it</td>
+</tr>
+<tr>
+<td>Two cards with this MAC address, or interfaces that cannot be read</td>
+<td>Stay on the card that they had. After a start they have none, and match no packet. <code>ze show warnings</code> and the log have a warning with the code <code>doctor-firewall-interface-device</code></td>
+</tr>
+</tbody>
+</table>
+<p>Two cards with the same MAC address are found while Ze runs too. The warning comes within
+5 seconds after the second card, and goes when one of the two is gone.</p>
+<p>A <code>flowtable</code> is also without a device that does not exist, such as a PPPoE client whose
+session is down. Its connections take the ordinary path through the rules. Ze puts the
+device into the flowtable within 5 seconds after the session is up.</p>
+<p>What to expect when a card comes back or changes its name:</p>
+<ul>
+<li>Until Ze has loaded the rules, packets of the new card pass by the other rules of the
+table and by its policy.</li>
+<li>The counters of each table that names the interface start again. The other tables keep
+theirs. For a PPPoE client in a flowtable this happens once for each new session, and not
+when the session goes.</li>
+<li>When the kernel or VPP refuses the rules, the ones from before stay active, and they act
+on the card from before. <code>ze show warnings</code> then has <code>doctor-firewall-reapply</code> with the
+name of the interface, the cause and the fix. Ze tries again every 30 seconds, and the
+warning goes when a load succeeds. When no answer came, or when the rules were lost, the
+warning says so, and Ze loads them again also when the old card is back.</li>
+</ul>
+<p>A commit that gives <code>uplink</code> another <code>mac match</code> can load the rules before the interface
+changes. They are right within 1 second after the commit ends, also when the commit is
+refused.</p>
 <h3 id="interface-wildcard">Interface Wildcard</h3>
 <p>A trailing <code>*</code> on an interface name produces a prefix match. For example,
 <code>input-interface "ppp*"</code> matches any interface whose name starts with <code>ppp</code>
@@ -1148,6 +1228,16 @@ rule. Do not write <code>ppp*</code> for the client: the kernel names <code>pppN
 subscriber sessions of an L2TP LNS or a PPPoE access concentrator, which have
 no configured name. On such a box, <code>ppp*</code> matches the subscribers and never the
 client.</p>
+<p>The kernel compares a pattern with its own names, and not with those of your
+configuration. So with the kernel backend a commit refuses a pattern that fits the
+name of an interface with a <code>mac match</code> or an <code>os-name</code>, or the name of its VLAN,
+such as <code>"up*"</code> beside <code>ethernet uplink { mac { match a0:36:9f:12:34:56; } }</code>. Put the
+interface in a group and name the group:</p>
+<pre><code class="language-ze-security-term-set">set policy interface-group up-interfaces interface [ uplink ]
+set firewall table filter chain input term no-telnet when input-interface @up-interfaces
+</code></pre>
+<p>A start does not refuse it. Ze loads every rule, and <code>ze show warnings</code> has
+<code>doctor-firewall-interface-pattern</code> with the same commands.</p>
 <h3 id="network-instances-and-enslaved-interfaces">Network Instances and Enslaved Interfaces</h3>
 <p>You filter traffic across <code>default</code> and named <a href="../network-instances/">network instances</a>
 from the single top-level <code>firewall { }</code> block rather than per-instance firewall
@@ -1803,7 +1893,7 @@ under <code>policy</code> by type and keep the <code>@&lt;name&gt;</code> refere
 <tr>
 <td><code>type ifname</code></td>
 <td><code>policy interface-group &lt;name&gt; { interface [ ... ]; }</code></td>
-<td>Exact Linux interface names (1-15 bytes, no <code>*</code> wildcard).</td>
+<td>Exact interface names of the configuration (1-15 bytes, no <code>*</code> wildcard).</td>
 </tr>
 <tr>
 <td><code>type mark</code></td>
@@ -3320,6 +3410,12 @@ apply rebuilds the interface binding.</li>
 interface pool binding, or NAT interface feature, the commit is refused
 before any write. A colliding foreign static mapping is refused the same way.
 The error prints the <code>vppctl</code> command that removes the foreign object.</li>
+<li><strong>No drift check of the firewall on VPP:</strong> Ze does not read the firewall back
+from VPP, so it does not detect a rule that VPP lost or changed. Once a
+firewall is applied, <code>show system drift | limit subsystem firewall</code> answers
+<code>unavailable</code> with the reason. To see the rules VPP holds, run
+<code>vppctl -s /run/ze-vpp/cli.sock show acl-plugin acl</code>. For NAT, run the same
+command with <code>show nat44 static mappings</code> and with <code>show nat44 addresses</code>.</li>
 </ul>
 <h3 id="rate-limits-on-vpp">Rate limits on VPP</h3>
 <p>VPP limits the packets that the terms accept, and drops one that is over the rate.
@@ -3597,10 +3693,10 @@ tries to withdraw its drop rule whatever the option says. A crash bypasses this 
         <footer>
             <div class="footer-inner">
                 <div class="footer-bottom">
-                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <span class="footer-copyright">© 2025-2027 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 31 December 2026 11:03 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 2 January 2027 09:26 UTC</span>
                 </div>
             </div>
         </footer>

@@ -729,6 +729,7 @@ opposite of what was configured. Ze logs an error naming the peer.</p>
 <h2 id="standalone-sessions">Standalone sessions</h2>
 <p>Some paths have no protocol client. For those, pin the session explicitly
 in the top-level <code>bfd</code> block. It exists for the lifetime of the config.</p>
+<p>Here <code>uplink</code> is an interface that you declare under <code>interface</code>:</p>
 <pre><code class="language-ze">bfd {
     profile gateway {
         desired-min-tx      200000;
@@ -738,7 +739,7 @@ in the top-level <code>bfd</code> block. It exists for the lifetime of the confi
 
     single-hop-session 192.0.2.254 {
         local       192.0.2.1;
-        interface   eth0;
+        interface   uplink;
         profile     gateway;
     }
 
@@ -780,7 +781,7 @@ profile from <a href="#standalone-sessions">Standalone sessions</a>.</p>
 <pre><code class="language-ze-bfd">bfd {
     single-hop-session 192.0.2.254 {
         local       192.0.2.1;
-        interface   eth0;
+        interface   uplink;
         profile     gateway;
         shutdown true;
     }
@@ -1291,12 +1292,12 @@ link in <code>interface</code>, in the default network instance and in any other
 be in use on every link, and the interface is what says which one. One peer on
 two links is two entries:</p>
 <pre><code class="language-ze">bfd {
-    single-hop-session fe80::b { interface eth0; }
-    single-hop-session fe80::b { interface eth1; }
+    single-hop-session fe80::b { interface peering-a; }
+    single-hop-session fe80::b { interface peering-b; }
 }
 </code></pre>
 <p>Ze refuses a link-local entry with no <code>interface</code>, and refuses a <code>peer</code> or
-<code>local</code> written with a zone (<code>fe80::b%eth0</code>): write the address without the
+<code>local</code> written with a zone (<code>fe80::b%peering-a</code>): write the address without the
 zone and the link in <code>interface</code>. A global IPv6 or an IPv4 peer needs no
 <code>interface</code>.</p>
 <p>Any IPv6 peer also needs <code>bfd { bind-v6 true; }</code>. The leaf defaults to false,
@@ -1507,10 +1508,10 @@ how protocol clients share sessions.</p>
         <footer>
             <div class="footer-inner">
                 <div class="footer-bottom">
-                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <span class="footer-copyright">© 2025-2027 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 31 December 2026 09:21 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 1 January 2027 20:55 UTC</span>
                 </div>
             </div>
         </footer>

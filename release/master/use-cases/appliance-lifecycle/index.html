@@ -154,6 +154,7 @@ commit accept
 # Or revert immediately:
 commit abort
 </code></pre>
+<p>If you work in <code>ze cli</code> or <code>ze ssh</code>, <code>commit monitored 120</code> can watch the connection for you. Ze rolls the change back when your session no longer answers or a new SSH login does not work, and keeps it when both held for the 120 seconds, with no <code>commit accept</code>. It checks your own access and nothing else, so test routing yourself before the time ends, and type <code>commit abort</code> if it is wrong. Ze refuses the command from another SSH client, such as OpenSSH, and in the web editor. It also cannot work with a one-time password, because your client logs in twice. See <a href="../../guides/config-editor/#commit-monitored">Commit Monitored</a> for the time it needs and its other limits.</p>
 <p>To restore a previous store snapshot on the running appliance:</p>
 <pre><code class="language-text">request data restore path /perm/ze/pre-upgrade.zefs config
 # Or replace the full store (clean shutdown + restart):
@@ -170,6 +171,7 @@ request data restore path /perm/ze/pre-upgrade.zefs full
 <li><strong>SSH <code>config-push</code> + reboot persistence in QEMU:</strong> <code>./le test qemu appliance-config</code> (<code>internal/le/test/qemu/install_config_push.go</code>)</li>
 <li><strong>Appliance functional tests:</strong> <code>./le test functional appliance</code> (<code>test/appliance/</code>)</li>
 <li><strong>Commit-confirmed timeout, accept, abort, disconnect, and restart tests:</strong> <code>./le test bgp plugin --pattern session-editor-commit-confirmed</code> (<code>test/plugin/session-editor-commit-confirmed-*.ci</code>)</li>
+<li><strong>Commit-monitored tests in QEMU, each over real SSH between network namespaces (a route change that cuts the operator off, a blocked new login, a change that is kept, a daemon that is killed):</strong> <code>./le test qemu ci test test/plugin/commit-monitored-route-loss.ci</code>, and the same command for each other <code>test/plugin/commit-monitored-*.ci</code></li>
 <li><strong>Live and offline backup/restore tests:</strong> <code>test/plugin/data-backup.ci</code>, <code>test/plugin/data-backup-live.ci</code>, <code>test/plugin/data-backup-refused-live.ci</code></li>
 </ul>
 <h2 id="current-limits">Current limits</h2>
@@ -222,10 +224,10 @@ request data restore path /perm/ze/pre-upgrade.zefs full
         <footer>
             <div class="footer-inner">
                 <div class="footer-bottom">
-                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <span class="footer-copyright">© 2025-2027 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 31 December 2026 22:15 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 2 January 2027 09:00 UTC</span>
                 </div>
             </div>
         </footer>

@@ -30,7 +30,7 @@ Generated group for registry entries mapped to the BGP area. Config roots: `bgp`
 | Plugin | Used for | Config | Depends on | Source path |
 |--------|----------|--------|------------|-------------|
 | [`bgp`](bgp/index.md) | BGP routing daemon | `bgp`, `network/instance/*/bgp` | `policy` | `internal/component/bgp/plugin` |
-| [`bgp-adj-rib-in`](bgp-adj-rib-in/index.md) | Adj-RIB-In storage (raw hex replay) | `bgp/pre-policy-rib`, `network/instance/*/bgp/pre-policy-rib` | None | `internal/component/bgp/plugins/adj_rib_in` |
+| [`bgp-adj-rib-in`](bgp-adj-rib-in/index.md) | Adj-RIB-In storage (replay of received routes) | `bgp/pre-policy-rib`, `network/instance/*/bgp/pre-policy-rib` | None | `internal/component/bgp/plugins/adj_rib_in` |
 | [`bgp-aigp`](bgp-aigp/index.md) | Accumulated IGP Metric (RFC 7311) | None | None | `internal/component/bgp/plugins/aigp` |
 | [`bgp-bmp`](bgp-bmp/index.md) | BMP receiver and sender (RFC 7854, 8671) | `bgp/bmp`, `environment/bmp` | None | `internal/component/bgp/plugins/bmp` |
 | [`bgp-capa`](bgp-capa/index.md) | Core BGP capability decoding (multiprotocol, asn4, add-path, paths-limit, extended-nexthop, extended-message) | None | None | `internal/component/bgp/plugins/capa` |

@@ -458,6 +458,12 @@ changes will be dropped unless their new address is admitted.</li>
 <li><strong>Monitoring:</strong> Socket service refusals are exported per service as
 <code>ze_&lt;service&gt;_source_refused_total{reason="denied"|"not-allowed"}</code> and never
 logged above debug level per packet. See <a href="../monitoring/#service-source-access-refusal-metrics">Monitoring</a>.</li>
+<li><strong>Connection limits:</strong> Each listener of the web interface, REST, gRPC, gNMI, MCP,
+SSH, the looking glass, the metrics exporter, the image server and the BMP
+receiver holds at most 4096 connections, and at most 256 from one source. A source
+is one IPv4 address or one IPv6 /64. Loopback has no limit of its own, so a
+reverse proxy on the router can carry every client. A connection past a limit is
+closed at once and counted with <code>reason="full"</code> or <code>reason="per-source"</code>.</li>
 </ul>
 </div>
 </div>
@@ -509,10 +515,10 @@ logged above debug level per packet. See <a href="../monitoring/#service-source-
         <footer>
             <div class="footer-inner">
                 <div class="footer-bottom">
-                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <span class="footer-copyright">© 2025-2027 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 31 December 2026 09:21 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 1 January 2027 20:55 UTC</span>
                 </div>
             </div>
         </footer>

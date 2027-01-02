@@ -64,9 +64,9 @@
 <div><dt>Pipes, while streaming</dt><dd>log</dd></div>
 <div><dt>Pipes, local process only</dt><dd>save</dd></div>
 <div><dt>Answer shape</dt><dd>doc</dd></div>
-<div><dt>Column order</dt><dd>interval-seconds, configured-retention-days, effective-retention-seconds, used-bytes, hub-budget-bytes, device-budget-bytes, capacity-pressure, oldest-sample, device-count, last-checkpoint-at, last-checkpoint-age-seconds, checkpoint-failed, last-checkpoint-error, corrupt-shards, rejected-reports, rate-limited-reports, devices; device, used-bytes, latest-bytes, shard-bytes, oldest-sample, newest-sample, capacity-pressure, effective-retention-seconds</dd></div>
+<div><dt>Column order</dt><dd>whole-hub, interval-seconds, configured-retention-days, effective-retention-seconds, used-bytes, hub-budget-bytes, device-budget-bytes, capacity-pressure, oldest-sample, device-count, last-checkpoint-at, last-checkpoint-age-seconds, checkpoint-failed, last-checkpoint-error, corrupt-shards, rejected-reports, rate-limited-reports, devices; device, used-bytes, latest-bytes, shard-bytes, oldest-sample, newest-sample, capacity-pressure, effective-retention-seconds</dd></div>
 </dl>
-<h3>Description</h3><p>Show hub-wide metric history storage usage, configured and effective retention, budget caps, capacity pressure, checkpoint health, and caller-scoped per-device byte usage.</p>
+<h3>Description</h3><p>Show metric history storage usage, configured and effective retention, budget caps, capacity pressure, checkpoint health, and per-device byte usage. The whole-hub field says whether the totals are of the whole hub or only of the devices the caller may read; the hub budget, capacity pressure and checkpoint health are given only for the whole hub.</p>
 <h3>Arguments</h3>
 <p>No command-specific arguments listed.</p>
 </details>
@@ -130,10 +130,10 @@
         <footer>
             <div class="footer-inner">
                 <div class="footer-bottom">
-                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <span class="footer-copyright">© 2025-2027 Thomas Mangin.</span>
                     <a href="../../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 28 December 2026 00:22 UTC</span>
+                    <span class="footer-published">Published 28 December 2026 00:22 UTC · Updated 1 January 2027 20:55 UTC</span>
                 </div>
             </div>
         </footer>

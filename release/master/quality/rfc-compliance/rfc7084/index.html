@@ -526,7 +526,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>4.2</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC7084-4.2-6">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go#L622" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go" target="_blank" rel="noopener"><code>TestDHCPv6DefaultDUIDStable</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go#L638" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go" target="_blank" rel="noopener"><code>TestDHCPv6DefaultDUIDStable</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
 </div><p class="rfc-mark"><strong>{single-polarity}:</strong> the row asks for a persistent DUID, which only its use across messages and restarts can show</p></td>
 </tr>
@@ -536,7 +536,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>4.2</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC7084-4.2-7">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go#L623" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go" target="_blank" rel="noopener"><code>TestDHCPv6DefaultDUIDStable</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go#L639" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go" target="_blank" rel="noopener"><code>TestDHCPv6DefaultDUIDStable</code></a></span></div>
 </div><p class="rfc-mark"><strong>{single-polarity}:</strong> the row forbids a DUID change, which only the absence of a change across a restart can show</p></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc7084-4.2-8">RFC7084-4.2-8</code></td><td colspan="3"><span class="rfc-subject">WLL-1: If the WAN interface supports Ethernet encapsulation, then the IPv6 CE router MUST support IPv6 over Ethernet [RFC2464]. (§4.2)</span></td></tr>
@@ -1275,7 +1275,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go#L622" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go" target="_blank" rel="noopener"><code>TestDHCPv6DefaultDUIDStable</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go#L638" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go" target="_blank" rel="noopener"><code>TestDHCPv6DefaultDUIDStable</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -1290,7 +1290,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go#L623" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go" target="_blank" rel="noopener"><code>TestDHCPv6DefaultDUIDStable</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go#L639" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go" target="_blank" rel="noopener"><code>TestDHCPv6DefaultDUIDStable</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -1923,10 +1923,10 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
         <footer>
             <div class="footer-inner">
                 <div class="footer-bottom">
-                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <span class="footer-copyright">© 2025-2027 Thomas Mangin.</span>
                     <a href="../../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 2 December 2026 15:19 UTC · Updated 31 December 2026 09:53 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 15:19 UTC · Updated 1 January 2027 20:55 UTC</span>
                 </div>
             </div>
         </footer>

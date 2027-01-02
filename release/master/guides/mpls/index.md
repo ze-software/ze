@@ -26,7 +26,8 @@ accept labeled packets:
 
 ```ze
 interface {
-    ethernet eth0 {
+    ethernet core {
+        mac { match 00:00:5e:00:53:01; }
         unit 0 {
             mpls {
                 enabled true
@@ -36,7 +37,7 @@ interface {
 }
 ```
 
-This sets `net.mpls.conf.eth0.input=1`. The global label-table size is the
+This sets `net.mpls.conf.<device>.input=1`, where `<device>` is the Linux name of the card. The global label-table size is the
 `net.mpls.platform_labels` sysctl. It defaults to 0, which disables MPLS
 entirely, so ze writes the full 20-bit space (1048575) once, immediately before
 it programs its first label. An operator value set in the `sysctl {}` block is
@@ -137,6 +138,41 @@ table 0 and VPP's labeled IP routes under `vpp`.
 <!-- source: internal/core/mplsfib/forwarding.go -- RegisterForwardingReader, ForwardingReaderFor -->
 <!-- source: internal/plugins/fib/vpp/mplsforwarding.go -- readMPLSForwarding -->
 
+## Checking the kernel against Ze
+
+Another program can change or remove a label entry in the kernel. To compare the
+entries Ze installed with the ones the kernel holds:
+
+```
+ze show system drift | limit subsystem fib-kernel
+```
+
+The answer covers the IP routes and the swap and pop entries. A label finding has a
+subject such as `mpls label 1001` and one of three kinds:
+
+- `missing`: the kernel lost an entry that Ze installed
+- `extra`: the kernel has an entry of Ze that Ze does not want
+- `mismatch`: the outgoing labels, the next hop, the interface or the route table of
+  a pop differ. `detail` says which.
+
+A push is an IP route, so its subject is the prefix. The check compares the next hop
+and the labels of each path, and shows both sides, such as `192.0.2.1 push 16001`
+against `192.0.2.1 push 16009`, or `192.0.2.1` alone when the labels are gone.
+
+Entries that an earlier run of Ze left are not in this answer: `ze show errors` lists
+the ones that Ze cannot remove, under `doctor-fib-sweep-incomplete`.
+
+A commit that removes a network instance can wait for a check that runs: Ze cannot take
+out a route with several next hops while the check lists the next hops of the kernel.
+<!-- source: internal/plugins/fib/kernel/fibkernel.go -- retireTables -->
+<!-- source: internal/plugins/fib/kernel/nexthop_object_linux.go -- dumpAndSync, releaseGroup -->
+
+On a kernel without MPLS, the check covers the IP routes. If Ze has label entries
+there, the status is `unavailable` and `error` gives the reason.
+<!-- source: internal/plugins/fib/kernel/drift.go -- checkDriftWhile, compareRoute -->
+<!-- source: internal/plugins/fib/kernel/routepaths.go -- wantedForwarding, pathForwarding -->
+<!-- source: internal/plugins/fib/kernel/mplsdrift.go -- checkLabelDrift, mplsDifferences -->
+
 ## Metrics
 
 - `ze_fibkernel_mpls_routes_installed` -- current MPLS labeled-route count.
@@ -156,15 +192,15 @@ Two label-distribution protocols are available (both experimental):
 ldp {
     lsr-id 10.0.0.1
     transport-address 10.0.0.1
-    interfaces eth0
-    interfaces eth1
+    interfaces core
+    interfaces branch
 }
 ```
 
 - `lsr-id` -- this router's LSR identifier (IPv4 address format).
 - `transport-address` -- address advertised for the LDP TCP session.
 - `interfaces` -- a list entry per interface on which LDP Hello discovery runs
-  (repeat the leaf for each interface).
+  (repeat the leaf for each interface, which you declare under `interface`).
 - `hello-interval` / `hello-hold-time` / `keepalive-time` -- optional soft-state
   timers (defaults 5s / 15s / 60s).
 - `hop-count-max` -- the largest Hop Count TLV value a Label Mapping can carry

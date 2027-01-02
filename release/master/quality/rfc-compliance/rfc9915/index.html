@@ -132,7 +132,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <article class="rfc-card rfc-ok"><span>One polarity plus reason</span><strong>79</strong><b>of 129 mandatory requirements</b><p>the requirement admits no counter-case, so one polarity plus a recorded reason supplies the complete test coverage required</p></article>
 <article class="rfc-card rfc-ok"><span>One polarity, unexcused</span><strong>0</strong><b>of 129 mandatory requirements</b><p>one direction is tested, the other is neither tested nor excused, and nothing states which</p></article>
 <article class="rfc-card rfc-ok"><span>Partial test coverage</span><strong>0</strong><b>of 129 mandatory requirements</b><p>scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit</p></article>
-<article class="rfc-card rfc-ok"><span>Tests shown to detect a fault</span><strong>103</strong><b>103 of 107 tests linked to requirements, 4 with no fault record, 0 with a recorded reason for having no fault test and 0 with outdated fault tests</b><p>each test was observed to fail when the code it checks was deliberately broken. The test and its stated claim are checked against the saved record for changes (changing the implementation code alone does not invalidate the record); the deliberate fault is not run again. A requirement Ze&#39;s own code performs counts as Ze verified once at least one linked test covering it has a current fault-detection record (while the compliance gate still requires both positive and negative tests unless annotated), unless the Linux kernel or a library Ze uses performs the behavior</p></article>
+<article class="rfc-card rfc-ok"><span>Tests shown to detect a fault</span><strong>104</strong><b>104 of 108 tests linked to requirements, 4 with no fault record, 0 with a recorded reason for having no fault test and 0 with outdated fault tests</b><p>each test was observed to fail when the code it checks was deliberately broken. The test and its stated claim are checked against the saved record for changes (changing the implementation code alone does not invalidate the record); the deliberate fault is not run again. A requirement Ze&#39;s own code performs counts as Ze verified once at least one linked test covering it has a current fault-detection record (while the compliance gate still requires both positive and negative tests unless annotated), unless the Linux kernel or a library Ze uses performs the behavior</p></article>
 </div>
 <h3>Negative</h3>
 <p>what Ze owes</p>
@@ -250,16 +250,16 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>0</td>
 </tr>
 <tr><td>Test tags</td>
-<td>107</td>
+<td>108</td>
 </tr>
 <tr><td>Tests linked to requirements</td>
-<td>107</td>
+<td>108</td>
 </tr>
 <tr><td>Recorded audit verdicts</td>
 <td>0</td>
 </tr>
 <tr><td>Fault test records</td>
-<td>103</td>
+<td>104</td>
 </tr>
 <tr><td>Summary</td>
 <td><code>standards/rfc/short/rfc9915.md</code></td>
@@ -496,7 +496,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST NOT</td>
 <td>11</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC9915-11-2">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L92" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section163AdvertiseValidation</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L93" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section163AdvertiseValidation</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
 </div><p class="rfc-mark"><strong>{single-polarity}:</strong> a DUID type cannot be restricted by an input ze refuses, so the conforming acceptance is the only observable outcome</p></td>
 </tr>
@@ -577,7 +577,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>12</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC9915-12-2">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L384" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section12IAIDStable</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L382" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section12IAIDStable</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
 </div><p class="rfc-mark"><strong>{single-polarity}:</strong> the IAID is a pure function of the MAC, so no input makes a restart change it</p></td>
 </tr>
@@ -595,7 +595,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>14.1</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC9915-14.1-2">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L361" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section141LimitIsPerInterface</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L359" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section141LimitIsPerInterface</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
 </div><p class="rfc-mark"><strong>{single-polarity}:</strong> one client runs per interface, so no input makes two interfaces share a window to assert negatively</p></td>
 </tr>
@@ -604,7 +604,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>14.2</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC9915-14.2-1">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go#L803" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section142ZeroTimersChosenByClient</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go#L819" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section142ZeroTimersChosenByClient</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
 </div><p class="rfc-mark"><strong>{single-polarity}:</strong> the timers are chosen by the client, so the zero T1/T2 input is itself the case asserted</p></td>
 </tr>
@@ -613,7 +613,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST NOT</td>
 <td>14.2</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC9915-14.2-2">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go#L804" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section142ZeroTimersChosenByClient</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go#L820" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section142ZeroTimersChosenByClient</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
 </div><p class="rfc-mark"><strong>{single-polarity}:</strong> the timers are chosen by the client, so the zero T1/T2 input is itself the case asserted</p></td>
 </tr>
@@ -668,7 +668,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>16.2</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC9915-16.2-1">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L29" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section16ClientDiscardsOtherMessageTypes</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L30" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section16ClientDiscardsOtherMessageTypes</code></a></span></div>
 </div><p class="rfc-mark"><strong>{single-polarity}:</strong> the obligation is a discard, and a client has no Solicit to accept</p></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc9915-16.2-2">RFC9915-16.2-2</code></td><td colspan="3"><span class="rfc-subject">Servers MUST discard any Solicit messages that do not include a Client Identifier option or that do include a Server Identifier option. (§16.2)</span></td></tr>
@@ -686,7 +686,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>16.3</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC9915-16.3-1">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L88" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section163AdvertiseValidation</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L89" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section163AdvertiseValidation</code></a></span></div>
 </div><p class="rfc-mark"><strong>{single-polarity}:</strong> the accepted Advertise is the positive control in RFC9915-18.2.1-6</p></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc9915-16.4-1">RFC9915-16.4-1</code></td><td colspan="3"><span class="rfc-subject">Clients MUST discard any received Request messages. (§16.4)</span></td></tr>
@@ -695,7 +695,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>16.4</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC9915-16.4-1">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L30" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section16ClientDiscardsOtherMessageTypes</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L31" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section16ClientDiscardsOtherMessageTypes</code></a></span></div>
 </div><p class="rfc-mark"><strong>{single-polarity}:</strong> the obligation is a discard, and a client has no Request to accept</p></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc9915-16.5-1">RFC9915-16.5-1</code></td><td colspan="3"><span class="rfc-subject">Clients MUST discard any received Confirm messages. (§16.5)</span></td></tr>
@@ -704,7 +704,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>16.5</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC9915-16.5-1">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L31" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section16ClientDiscardsOtherMessageTypes</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L32" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section16ClientDiscardsOtherMessageTypes</code></a></span></div>
 </div><p class="rfc-mark"><strong>{single-polarity}:</strong> the obligation is a discard, and a client has no Confirm to accept</p></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc9915-16.6-1">RFC9915-16.6-1</code></td><td colspan="3"><span class="rfc-subject">Clients MUST discard any received Renew messages. (§16.6)</span></td></tr>
@@ -713,7 +713,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>16.6</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC9915-16.6-1">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L32" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section16ClientDiscardsOtherMessageTypes</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L33" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section16ClientDiscardsOtherMessageTypes</code></a></span></div>
 </div><p class="rfc-mark"><strong>{single-polarity}:</strong> the obligation is a discard, and a client has no Renew to accept</p></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc9915-16.7-1">RFC9915-16.7-1</code></td><td colspan="3"><span class="rfc-subject">Clients MUST discard any received Rebind messages. (§16.7)</span></td></tr>
@@ -722,7 +722,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>16.7</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC9915-16.7-1">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L33" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section16ClientDiscardsOtherMessageTypes</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L34" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section16ClientDiscardsOtherMessageTypes</code></a></span></div>
 </div><p class="rfc-mark"><strong>{single-polarity}:</strong> the obligation is a discard, and a client has no Rebind to accept</p></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc9915-16.8-1">RFC9915-16.8-1</code></td><td colspan="3"><span class="rfc-subject">Clients MUST discard any received Decline messages. (§16.8)</span></td></tr>
@@ -731,7 +731,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>16.8</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC9915-16.8-1">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L34" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section16ClientDiscardsOtherMessageTypes</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L35" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section16ClientDiscardsOtherMessageTypes</code></a></span></div>
 </div><p class="rfc-mark"><strong>{single-polarity}:</strong> the obligation is a discard, and a client has no Decline to accept</p></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc9915-16.9-1">RFC9915-16.9-1</code></td><td colspan="3"><span class="rfc-subject">Clients MUST discard any received Release messages. (§16.9)</span></td></tr>
@@ -740,7 +740,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>16.9</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC9915-16.9-1">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L35" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section16ClientDiscardsOtherMessageTypes</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L36" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section16ClientDiscardsOtherMessageTypes</code></a></span></div>
 </div><p class="rfc-mark"><strong>{single-polarity}:</strong> the obligation is a discard, and a client has no Release to accept</p></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc9915-16.10-1">RFC9915-16.10-1</code></td><td colspan="3"><span class="rfc-subject">Clients MUST discard any received Reply message that meets any of the following conditions: (§16.10)</span></td></tr>
@@ -776,7 +776,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>16.11</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC9915-16.11-2">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L39" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section16ClientDiscardsOtherMessageTypes</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L40" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section16ClientDiscardsOtherMessageTypes</code></a></span></div>
 </div><p class="rfc-mark"><strong>{single-polarity}:</strong> ze accepts no Reconfigure at all, so no conforming Reconfigure exists to assert positively</p></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc9915-16.12-1">RFC9915-16.12-1</code></td><td colspan="3"><span class="rfc-subject">Clients MUST discard any received Information-request messages. (§16.12)</span></td></tr>
@@ -785,7 +785,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>16.12</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC9915-16.12-1">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L36" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section16ClientDiscardsOtherMessageTypes</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L37" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section16ClientDiscardsOtherMessageTypes</code></a></span></div>
 </div><p class="rfc-mark"><strong>{single-polarity}:</strong> the obligation is a discard, and a client has no Information-request to accept</p></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc9915-16.13-1">RFC9915-16.13-1</code></td><td colspan="3"><span class="rfc-subject">Clients MUST discard any received Relay-forward messages. (§16.13)</span></td></tr>
@@ -794,7 +794,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>16.13</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC9915-16.13-1">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L37" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section16ClientDiscardsOtherMessageTypes</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L38" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section16ClientDiscardsOtherMessageTypes</code></a></span></div>
 </div><p class="rfc-mark"><strong>{single-polarity}:</strong> the obligation is a discard, and a client has no Relay-forward to accept</p></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc9915-16.14-1">RFC9915-16.14-1</code></td><td colspan="3"><span class="rfc-subject">Clients and servers MUST discard any received Relay-reply messages. (§16.14)</span></td></tr>
@@ -803,7 +803,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>16.14</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC9915-16.14-1">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L38" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section16ClientDiscardsOtherMessageTypes</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L39" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section16ClientDiscardsOtherMessageTypes</code></a></span></div>
 </div><p class="rfc-mark"><strong>{single-polarity}:</strong> the obligation is a discard, and a client has no Relay-reply to accept</p></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc9915-18-1">RFC9915-18-1</code></td><td colspan="3"><span class="rfc-subject">The client MUST NOT be using any of the addresses or delegated prefixes for which it tries to obtain the bindings by sending the Solicit message. (§18)</span></td></tr>
@@ -811,7 +811,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST NOT</td>
 <td>18</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC9915-18-1">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go#L487" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section1825ExpiryRemovesAndSolicits</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go#L492" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section1825ExpiryRemovesAndSolicits</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
 </div><p class="rfc-mark"><strong>{single-polarity}:</strong> the client starts a Solicit only from an empty or expired lease, so no input yields a Solicit for an address in use to assert negatively</p></td>
 </tr>
@@ -820,7 +820,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST NOT</td>
 <td>18.2</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC9915-18.2-1">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L42" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section16ClientDiscardsOtherMessageTypes</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L43" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section16ClientDiscardsOtherMessageTypes</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
 </div><p class="rfc-mark"><strong>{single-polarity}:</strong> ze discards every Reconfigure, so no input makes it abandon a resource on one</p></td>
 </tr>
@@ -829,7 +829,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>18.2.1</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC9915-18.2.1-1">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L148" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section1821SolicitContents</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L149" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section1821SolicitContents</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
 </div><p class="rfc-mark"><strong>{single-polarity}:</strong> the Client ID is written by the client, so no input removes it</p></td>
 </tr>
@@ -838,7 +838,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>18.2.1</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC9915-18.2.1-2">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L149" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section1821SolicitContents</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_elapsed_time_linux_test.go#L30" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_elapsed_time_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915SolicitSentCarriesElapsedTime</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
 </div><p class="rfc-mark"><strong>{single-polarity}:</strong> the Elapsed Time is written by the client, so no input removes it</p></td>
 </tr>
@@ -910,7 +910,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>18.2.2</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC9915-18.2.2-3">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L187" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section1822RequestContents</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_elapsed_time_linux_test.go#L59" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_elapsed_time_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915RequestSentCarriesElapsedTime</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
 </div><p class="rfc-mark"><strong>{single-polarity}:</strong> the Elapsed Time is written by the client, so no input removes it</p></td>
 </tr>
@@ -919,7 +919,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>18.2.2</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC9915-18.2.2-4">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L188" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section1822RequestContents</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L187" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section1822RequestContents</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
 </div><p class="rfc-mark"><strong>{single-polarity}:</strong> the ORO is a constant the client writes, so no input removes SOL_MAX_RT from it</p></td>
 </tr>
@@ -955,7 +955,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>18.2.4</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC9915-18.2.4-1">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go#L828" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section1824EarliestT1AcrossIAs</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go#L844" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section1824EarliestT1AcrossIAs</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
 </div><p class="rfc-mark"><strong>{single-polarity}:</strong> the earliest-T1 selection is the client&#39;s own arithmetic, so the multi-IA input is itself the case asserted</p></td>
 </tr>
@@ -1001,7 +1001,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>18.2.4</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC9915-18.2.4-7">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L309" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section1824RenewOmitsExpiredLeases</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L307" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section1824RenewOmitsExpiredLeases</code></a></span></div>
 </div><p class="rfc-mark"><strong>{single-polarity}:</strong> the address still valid is the control of the same test</p></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc9915-18.2.6-1">RFC9915-18.2.6-1</code></td><td colspan="3"><span class="rfc-subject">The client MUST include an Elapsed Time option (see Section 21.9) to indicate how long the client has been trying to complete the current DHCP message exchange. (§18.2.6)</span></td></tr>
@@ -1045,7 +1045,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>18.2.7</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC9915-18.2.7-1">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L276" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section1827ReleaseContents</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L275" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section1827ReleaseContents</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
 </div><p class="rfc-mark"><strong>{single-polarity}:</strong> the Server ID is written by the client, so no input removes it</p></td>
 </tr>
@@ -1054,7 +1054,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>18.2.7</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC9915-18.2.7-2">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L277" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section1827ReleaseContents</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L276" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section1827ReleaseContents</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
 </div><p class="rfc-mark"><strong>{single-polarity}:</strong> the Client ID is written by the client, so no input removes it</p></td>
 </tr>
@@ -1063,7 +1063,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>18.2.7</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC9915-18.2.7-3">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L278" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section1827ReleaseContents</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_elapsed_time_linux_test.go#L123" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_elapsed_time_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915ReleaseSentCarriesElapsedTime</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
 </div><p class="rfc-mark"><strong>{single-polarity}:</strong> the Elapsed Time is written by the client, so no input removes it</p></td>
 </tr>
@@ -1072,7 +1072,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>18.2.7</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC9915-18.2.7-4">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L279" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section1827ReleaseContents</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L277" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section1827ReleaseContents</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
 </div><p class="rfc-mark"><strong>{single-polarity}:</strong> the Release carries every held lease by construction, so no input drops one</p></td>
 </tr>
@@ -1090,7 +1090,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>18.2.7</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC9915-18.2.7-6">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go#L650" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go" target="_blank" rel="noopener"><code>TestDHCPv6ReleaseOnStop</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go#L666" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go" target="_blank" rel="noopener"><code>TestDHCPv6ReleaseOnStop</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
 </div><p class="rfc-mark"><strong>{single-polarity}:</strong> the removal order is fixed in internal/plugins/iface/dhcp/dhcp_v6_linux.go::shutdown, so no input reorders it</p></td>
 </tr>
@@ -1099,7 +1099,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>18.2.7</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC9915-18.2.7-7">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go#L651" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go" target="_blank" rel="noopener"><code>TestDHCPv6ReleaseOnStop</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go#L667" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go" target="_blank" rel="noopener"><code>TestDHCPv6ReleaseOnStop</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
 </div><p class="rfc-mark"><strong>{single-polarity}:</strong> the removal order is fixed in internal/plugins/iface/dhcp/dhcp_v6_linux.go::shutdown, so no input reorders it</p></td>
 </tr>
@@ -1172,7 +1172,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>18.2.9</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC9915-18.2.9-1">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L90" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section163AdvertiseValidation</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L91" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section163AdvertiseValidation</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
 </div><p class="rfc-mark"><strong>{single-polarity}:</strong> applying a valid SOL_MAX_RT has no wrong input but the out-of-range one, row RFC9915-21.24-3</p></td>
 </tr>
@@ -1182,7 +1182,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>18.2.9</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC9915-18.2.9-2">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L89" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section163AdvertiseValidation</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L90" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section163AdvertiseValidation</code></a></span></div>
 </div><p class="rfc-mark"><strong>{single-polarity}:</strong> the Advertise carrying a lease is the control in RFC9915-18.2.1-6</p></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc9915-18.2.9-3">RFC9915-18.2.9-3</code></td><td colspan="3"><span class="rfc-subject">MUST process an included SOL_MAX_RT option and (§18.2.9)</span></td></tr>
@@ -1190,7 +1190,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>18.2.9</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC9915-18.2.9-3">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L91" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section163AdvertiseValidation</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L92" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section163AdvertiseValidation</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
 </div><p class="rfc-mark"><strong>{single-polarity}:</strong> applying a valid SOL_MAX_RT has no wrong input but the out-of-range one, row RFC9915-21.24-3</p></td>
 </tr>
@@ -1236,7 +1236,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST NOT</td>
 <td>18.2.10.1</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC9915-18.2.10.1-3">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go#L415" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go" target="_blank" rel="noopener"><code>TestDHCPv6LeaseHeldAcrossFiveRenewals</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go#L419" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go" target="_blank" rel="noopener"><code>TestDHCPv6LeaseHeldAcrossFiveRenewals</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
 </div><p class="rfc-mark"><strong>{single-polarity}:</strong> the prefix length is a constant ze installs, so no input yields another length</p></td>
 </tr>
@@ -1255,7 +1255,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>18.2.11</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC9915-18.2.11-1">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L40" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section16ClientDiscardsOtherMessageTypes</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L41" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section16ClientDiscardsOtherMessageTypes</code></a></span></div>
 </div><p class="rfc-mark"><strong>{single-polarity}:</strong> ze accepts no Reconfigure at all, so no validated Reconfigure exists to assert positively</p></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc9915-18.2.11-2">RFC9915-18.2.11-2</code></td><td colspan="3"><span class="rfc-subject">Once the client has received a Reconfigure, the client proceeds with the message exchange (retransmitting the Renew, Rebind, or Information-request message if necessary); the client MUST ignore any additional Reconfigure messages until the exchange is complete. (§18.2.11)</span></td></tr>
@@ -1320,7 +1320,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>18.3.5</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC9915-18.3.5-1">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go#L755" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section182101ValidZeroDiscarded</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go#L771" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section182101ValidZeroDiscarded</code></a></span></div>
 </div><p class="rfc-mark"><strong>{single-polarity}:</strong> a lease with a non-zero valid lifetime is recorded in every exchange test</p></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc9915-18.3.9-1">RFC9915-18.3.9-1</code></td><td colspan="3"><span class="rfc-subject">If the server will not assign any prefixes to an IA_PD in subsequent Request messages from the client, the server MUST include the IA_PD option (see Section 21.21) in the Advertise message with no prefixes in the IA_PD option and a Status Code option encapsulated in the IA_PD containing status code NoPrefixAvail. (§18.3.9)</span></td></tr>
@@ -1382,7 +1382,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>21.6</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC9915-21.6-3">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go#L416" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go" target="_blank" rel="noopener"><code>TestDHCPv6LeaseHeldAcrossFiveRenewals</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go#L420" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go" target="_blank" rel="noopener"><code>TestDHCPv6LeaseHeldAcrossFiveRenewals</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
 </div><p class="rfc-mark"><strong>{single-polarity}:</strong> installing the lease&#39;s lifetimes has no wrong input but preferred above valid, the separate row RFC9915-21.6-4</p></td>
 </tr>
@@ -1392,7 +1392,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>21.6</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC9915-21.6-4">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go#L773" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section216PreferredAboveValidDiscarded</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go#L789" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section216PreferredAboveValidDiscarded</code></a></span></div>
 </div><p class="rfc-mark"><strong>{single-polarity}:</strong> the valid address is recorded in every exchange test</p></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc9915-21.7-1">RFC9915-21.7-1</code></td><td colspan="3"><span class="rfc-subject">A client MUST include an Option Request option in a Solicit, Request, Renew, Rebind, or Information-request message to inform the server about options the client wants the server to send to the client. (§21.7)</span></td></tr>
@@ -1400,7 +1400,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>21.7</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC9915-21.7-1">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L223" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section217OptionRequestEveryMessage</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L222" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section217OptionRequestEveryMessage</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
 </div><p class="rfc-mark"><strong>{single-polarity}:</strong> the ORO is a constant the client writes, so no input removes it</p></td>
 </tr>
@@ -1409,7 +1409,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST NOT</td>
 <td>21.7</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC9915-21.7-2">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L224" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section217OptionRequestEveryMessage</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L223" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section217OptionRequestEveryMessage</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
 </div><p class="rfc-mark"><strong>{single-polarity}:</strong> the ORO is a constant the client writes, so no input adds a forbidden code</p></td>
 </tr>
@@ -1418,7 +1418,8 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>21.9</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC9915-21.9-1">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L226" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section217OptionRequestEveryMessage</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_elapsed_time_linux_test.go#L93" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_elapsed_time_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915RebindSentCarriesElapsedTime</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L225" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section217OptionRequestEveryMessage</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
 </div><p class="rfc-mark"><strong>{single-polarity}:</strong> the Elapsed Time is written by the client, so no input removes it</p></td>
 </tr>
@@ -1482,7 +1483,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>21.22</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC9915-21.22-2">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L335" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section2122PrefixPreferredAboveValidDiscarded</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L333" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section2122PrefixPreferredAboveValidDiscarded</code></a></span></div>
 </div><p class="rfc-mark"><strong>{single-polarity}:</strong> the valid prefix is the control of the same test</p></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc9915-21.23-1">RFC9915-21.23-1</code></td><td colspan="3"><span class="rfc-subject">A DHCP client MUST request this option in the Option Request option (see Section 21.7) when sending Information-request messages. (§21.23)</span></td></tr>
@@ -1499,7 +1500,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST NOT</td>
 <td>21.23</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC9915-21.23-2">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L225" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section217OptionRequestEveryMessage</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L224" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section217OptionRequestEveryMessage</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
 </div><p class="rfc-mark"><strong>{single-polarity}:</strong> the ORO is a constant the client writes, so no input adds the option</p></td>
 </tr>
@@ -1581,7 +1582,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>22.3</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC9915-22.3-1">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>no test</code></span><span role="cell">no positive test</span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L41" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section16ClientDiscardsOtherMessageTypes</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L42" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section16ClientDiscardsOtherMessageTypes</code></a></span></div>
 </div><p class="rfc-mark"><strong>{single-polarity}:</strong> ze accepts no Reconfigure at all, so no authenticated Reconfigure exists to assert positively</p></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc9915-a-1">RFC9915-A-1</code></td><td colspan="3"><span class="rfc-subject">Legacy implementations MAY support them, but implementations conformant to this document MUST NOT rely on them. (§A)</span></td></tr>
@@ -1878,7 +1879,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L92" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section163AdvertiseValidation</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L93" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section163AdvertiseValidation</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -1947,7 +1948,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L384" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section12IAIDStable</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L382" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section12IAIDStable</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -1977,7 +1978,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L361" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section141LimitIsPerInterface</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L359" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section141LimitIsPerInterface</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -1992,7 +1993,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go#L803" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section142ZeroTimersChosenByClient</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go#L819" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section142ZeroTimersChosenByClient</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -2007,7 +2008,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go#L804" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section142ZeroTimersChosenByClient</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go#L820" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section142ZeroTimersChosenByClient</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -2086,7 +2087,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L29" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section16ClientDiscardsOtherMessageTypes</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L30" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section16ClientDiscardsOtherMessageTypes</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -2121,7 +2122,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L88" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section163AdvertiseValidation</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L89" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section163AdvertiseValidation</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -2136,7 +2137,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L30" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section16ClientDiscardsOtherMessageTypes</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L31" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section16ClientDiscardsOtherMessageTypes</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -2151,7 +2152,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L31" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section16ClientDiscardsOtherMessageTypes</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L32" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section16ClientDiscardsOtherMessageTypes</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -2166,7 +2167,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L32" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section16ClientDiscardsOtherMessageTypes</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L33" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section16ClientDiscardsOtherMessageTypes</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -2181,7 +2182,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L33" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section16ClientDiscardsOtherMessageTypes</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L34" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section16ClientDiscardsOtherMessageTypes</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -2196,7 +2197,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L34" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section16ClientDiscardsOtherMessageTypes</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L35" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section16ClientDiscardsOtherMessageTypes</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -2211,7 +2212,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L35" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section16ClientDiscardsOtherMessageTypes</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L36" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section16ClientDiscardsOtherMessageTypes</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -2260,7 +2261,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L39" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section16ClientDiscardsOtherMessageTypes</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L40" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section16ClientDiscardsOtherMessageTypes</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -2275,7 +2276,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L36" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section16ClientDiscardsOtherMessageTypes</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L37" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section16ClientDiscardsOtherMessageTypes</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -2290,7 +2291,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L37" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section16ClientDiscardsOtherMessageTypes</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L38" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section16ClientDiscardsOtherMessageTypes</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -2305,7 +2306,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L38" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section16ClientDiscardsOtherMessageTypes</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L39" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section16ClientDiscardsOtherMessageTypes</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -2320,7 +2321,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go#L487" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section1825ExpiryRemovesAndSolicits</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go#L492" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section1825ExpiryRemovesAndSolicits</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -2335,7 +2336,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L42" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section16ClientDiscardsOtherMessageTypes</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L43" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section16ClientDiscardsOtherMessageTypes</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -2350,7 +2351,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L148" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section1821SolicitContents</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L149" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section1821SolicitContents</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -2365,7 +2366,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L149" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section1821SolicitContents</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_elapsed_time_linux_test.go#L30" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_elapsed_time_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915SolicitSentCarriesElapsedTime</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -2474,7 +2475,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L187" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section1822RequestContents</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_elapsed_time_linux_test.go#L59" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_elapsed_time_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915RequestSentCarriesElapsedTime</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -2489,7 +2490,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L188" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section1822RequestContents</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L187" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section1822RequestContents</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -2554,7 +2555,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go#L828" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section1824EarliestT1AcrossIAs</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go#L844" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section1824EarliestT1AcrossIAs</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -2618,7 +2619,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L309" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section1824RenewOmitsExpiredLeases</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L307" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section1824RenewOmitsExpiredLeases</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -2649,7 +2650,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L276" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section1827ReleaseContents</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L275" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section1827ReleaseContents</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -2664,7 +2665,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L277" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section1827ReleaseContents</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L276" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section1827ReleaseContents</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -2679,7 +2680,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L278" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section1827ReleaseContents</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_elapsed_time_linux_test.go#L123" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_elapsed_time_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915ReleaseSentCarriesElapsedTime</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -2694,7 +2695,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L279" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section1827ReleaseContents</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L277" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section1827ReleaseContents</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -2713,7 +2714,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go#L650" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go" target="_blank" rel="noopener"><code>TestDHCPv6ReleaseOnStop</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go#L666" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go" target="_blank" rel="noopener"><code>TestDHCPv6ReleaseOnStop</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -2728,7 +2729,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go#L651" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go" target="_blank" rel="noopener"><code>TestDHCPv6ReleaseOnStop</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go#L667" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go" target="_blank" rel="noopener"><code>TestDHCPv6ReleaseOnStop</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -2842,7 +2843,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L90" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section163AdvertiseValidation</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L91" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section163AdvertiseValidation</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -2857,7 +2858,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L89" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section163AdvertiseValidation</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L90" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section163AdvertiseValidation</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -2872,7 +2873,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L91" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section163AdvertiseValidation</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L92" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section163AdvertiseValidation</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -2946,7 +2947,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go#L415" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go" target="_blank" rel="noopener"><code>TestDHCPv6LeaseHeldAcrossFiveRenewals</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go#L419" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go" target="_blank" rel="noopener"><code>TestDHCPv6LeaseHeldAcrossFiveRenewals</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -2965,7 +2966,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L40" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section16ClientDiscardsOtherMessageTypes</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L41" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section16ClientDiscardsOtherMessageTypes</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -3073,7 +3074,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go#L755" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section182101ValidZeroDiscarded</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go#L771" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section182101ValidZeroDiscarded</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -3150,7 +3151,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go#L416" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go" target="_blank" rel="noopener"><code>TestDHCPv6LeaseHeldAcrossFiveRenewals</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go#L420" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go" target="_blank" rel="noopener"><code>TestDHCPv6LeaseHeldAcrossFiveRenewals</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -3165,7 +3166,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go#L773" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section216PreferredAboveValidDiscarded</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go#L789" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_lease_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section216PreferredAboveValidDiscarded</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -3180,7 +3181,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L223" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section217OptionRequestEveryMessage</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L222" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section217OptionRequestEveryMessage</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -3195,7 +3196,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L224" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section217OptionRequestEveryMessage</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L223" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section217OptionRequestEveryMessage</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -3210,7 +3211,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L226" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section217OptionRequestEveryMessage</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_elapsed_time_linux_test.go#L93" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_elapsed_time_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915RebindSentCarriesElapsedTime</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L225" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section217OptionRequestEveryMessage</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -3249,7 +3255,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L335" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section2122PrefixPreferredAboveValidDiscarded</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L333" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section2122PrefixPreferredAboveValidDiscarded</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -3268,7 +3274,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L225" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section217OptionRequestEveryMessage</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L224" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section217OptionRequestEveryMessage</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -3337,7 +3343,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L41" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section16ClientDiscardsOtherMessageTypes</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go#L42" title="internal/plugins/iface/dhcp/rfc9915_dhcp_v6_messages_linux_test.go" target="_blank" rel="noopener"><code>TestRFC9915Section16ClientDiscardsOtherMessageTypes</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -4826,10 +4832,10 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
         <footer>
             <div class="footer-inner">
                 <div class="footer-bottom">
-                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <span class="footer-copyright">© 2025-2027 Thomas Mangin.</span>
                     <a href="../../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 18 December 2026 03:56 UTC · Updated 31 December 2026 09:53 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:56 UTC · Updated 1 January 2027 20:55 UTC</span>
                 </div>
             </div>
         </footer>

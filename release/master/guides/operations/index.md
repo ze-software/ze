@@ -243,6 +243,13 @@ enrolls a key automatically. OpenSSH hashed hosts and `[host]:port` entries
 work through the same parser. Loopback keeps its existing local trust policy;
 `ze.ssh.insecure` remains an explicit verification override.
 
+When you connect by name, Ze looks the name up before it reads the trust file.
+If no DNS server is configured, or the name does not exist, that is the error you
+see first. Settle the name first, because the trust file stores a key under the
+host you typed: a key enrolled for a name does not serve a connection by IP
+address.
+<!-- source: internal/component/cli/sshclient/answer.go -- dialDaemonContext, checkHostResolves -->
+
 ```bash
 ZE_SSH_KNOWN_HOSTS="$HOME/.ssh/known_hosts" ZE_SSH_PASSWORD='your-password' \
     ./ze cli --remote router.example:2222 --user operator -c "show version"
@@ -259,7 +266,10 @@ without rebinding or dropping open sessions, and a plain commit that would lock
 out your own SSH source address is refused unless you use `commit confirmed`.
 Remote commits that trigger plugin `"risk"` warnings against the committing
 session's resolved egress route also stop before apply unless you run
-`commit confirmed <seconds>` or `commit now force`; `force` never bypasses
+`commit confirmed <seconds>`, [`commit monitored <seconds>`](../config-editor/index.md#commit-monitored)
+or `commit now force`. A change of the static, OSPF, IS-IS or BGP route that carries your
+session is one of them, and so is a new static route that would take it over. Some changes
+that can cut you off [give no warning](../config-editor/index.md#editor-commands). Neither `force` nor `commit monitored` bypasses
 direct service ACL or interface-VRF lockouts. Run `commit verify` (SSH, Web, or
 API) to inspect live plugin warnings without applying state. Over gNMI `Set`,
 optional `ze-commit-force` metadata (`"true"` or `"1"`) overrides non-lockout
@@ -272,6 +282,8 @@ See [Service source access lists](../source-access-lists/index.md).
 <!-- source: internal/component/ssh/yang/ze-ssh-conf.yang -- uses policy:source-access -->
 <!-- source: internal/component/ssh/metrics.go -- countSSHSourceRefusal -->
 <!-- source: internal/core/sourceaccess/commit_guard.go -- CheckCommitLockout -->
+<!-- source: internal/component/config/transaction/verify_risk.go -- TxCoordinator.checkRiskGate -->
+<!-- source: pkg/plugin/rpc/session_route.go -- VerifyOrigin.SessionRouteFor -->
 
 ## Signals
 
@@ -329,6 +341,15 @@ for the answers, for each plugin no longer than the budget it declared. The
 wait ends at the latest 60 s after the stop began. Only
 then does teardown start, and BGP sends Cease (Administrative Shutdown) to every
 peer. With no drain-registered plugin the stop is as fast as it was.
+
+A stop that arrives while Ze still starts its plugins, for example while VPP reserves
+its memory, waits until they have started. Ze then stops as above. A second Ctrl+C
+changes nothing until then.
+
+You can log in over SSH before every plugin has started. A commit made then waits
+until they have, however long that takes, and is applied after that. When the start
+fails, the commit is refused.
+<!-- source: cmd/ze/hub/startup_wait.go -- waitStartedForChange -->
 
 `ze start` exits 0 after an ordinary clean stop. An intentional in-place restart
 exits 75 after teardown: the generated systemd unit marks it successful and

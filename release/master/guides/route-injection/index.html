@@ -95,6 +95,9 @@ ze cli -c "show rib | best"
 <p>Withdraw the same candidate with the matching synthetic peer, family, and prefix:</p>
 <pre><code class="language-bash">ze cli -c "request bgp rib withdraw peer 192.0.2.10 ipv4/unicast 198.51.100.0/24"
 </code></pre>
+<p>When the BGP RIB has no room for the attributes of the route, the command answers an
+error and the route is not injected. An older candidate that it replaces is removed.
+<code>ze show metrics pool</code> shows which table is full.</p>
 <p>The <code>bgp-rib</code> and <code>rib</code> plugins provide best-path and system-RIB selection.
 On Linux, the <code>fib-kernel</code> plugin programs selected routes through netlink.</p>
 <h3 id="ipv6-next-hops-and-extended-next-hop">IPv6 next hops and extended next hop</h3>
@@ -117,7 +120,10 @@ peer's link-local next hop, Ze rebuilds those direct rows through
 <code>request bgp rib refeed-local</code> before any family refresh bracket, while
 <code>show rib bgp | advertised</code> continues to display the resolved IP next hop. If the
 refeed cannot complete, Ze reports the failure under
-<code>doctor-bgp-next-hop-readvertise</code> in <code>ze show doctor</code>.</p>
+<code>doctor-bgp-next-hop-readvertise</code> in <code>ze show doctor</code>. A route whose sent attributes
+the RIB had no room to keep is not rebuilt, and that is no failure of the refeed. The
+answer counts it as <code>left-out</code>, and the peer keeps the old next hop until the route is
+announced again.</p>
 <figure class="terminal-demo" data-terminal-demo="rib-fib">
   <div class="terminal-demo__intro">
     <div>
@@ -596,10 +602,10 @@ ships a Python launcher or helper.</p>
         <footer>
             <div class="footer-inner">
                 <div class="footer-bottom">
-                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <span class="footer-copyright">© 2025-2027 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 31 December 2026 09:21 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 2 January 2027 09:00 UTC</span>
                 </div>
             </div>
         </footer>

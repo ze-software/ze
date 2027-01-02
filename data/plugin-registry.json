@@ -119,7 +119,7 @@
   },
   {
     "name": "bgp-adj-rib-in",
-    "description": "Adj-RIB-In storage (raw hex replay)",
+    "description": "Adj-RIB-In storage (replay of received routes)",
     "config_roots": [
       "bgp/pre-policy-rib",
       "network/instance/*/bgp/pre-policy-rib"

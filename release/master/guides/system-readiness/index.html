@@ -102,8 +102,8 @@ the message (JSON carries it under <code>fix</code>):</p>
 </code></pre>
 <p>Use <code>ze show diagnostic &lt;code&gt;</code> for remediation guidance. Packages register their own diagnostic codes at initialization. If <code>ze show diagnostic</code> reports an unknown code, that code can belong to an optional feature not compiled into this binary.</p>
 <h3 id="daemon-route-and-plugin-concurrency">Daemon Route and Plugin Concurrency</h3>
-<p>Inside the daemon, <code>show doctor</code> runs plugin checks concurrently across plugins. Each plugin runs its own checks serially in declared order. Each individual check has a 5-second timeout (<code>perCheckTimeout</code>). Each live plugin generation has a doctor worker with a queue depth of 16 requests and a 5-second queue-wait limit (<code>doctorQueueWait</code>). Findings from all plugins are sorted deterministically by check order, plugin name, and check name. A failed, timed-out, or queue-expired plugin check emits <code>doctor-plugin-unreachable</code>.</p>
-<p>Local <code>ze doctor</code> queries the running daemon over SSH first under a 22-second cap (<code>daemonDoctorTimeout</code>). When no daemon answers within that cap, <code>ze doctor</code> runs local checks in-process and adds <code>doctor-runtime-not-checked</code>. Offline <code>ze doctor</code> sees only the configured <code>system name-server</code> entries (plus <code>--system-name-server</code> / <code>ze.system.name-server</code> overrides) and cannot see dynamically learned DHCP/PPPoE/RA servers; when no usable DNS server is configured, reachability probes whose targets are hostnames report <code>"not checked, no DNS server in the configuration"</code> (or <code>"not checked, system name-server &lt;ip&gt; states no source-address"</code>) instead of reporting the target unreachable.</p>
+<p>Inside the daemon, <code>show doctor</code> runs plugin checks concurrently across plugins. Each plugin runs its own checks serially in declared order. Each individual check has 5 seconds (<code>perCheckTimeout</code>), and all the checks of one plugin have 10 seconds together. After one check of a plugin gets no answer in 5 seconds, its later checks are not run. Each check without an answer gives its own warning with the words <code>not checked</code> and the reason, so it never looks like a check that passed. Each live plugin generation has a doctor worker with a queue depth of 16 requests and a 5-second queue-wait limit (<code>doctorQueueWait</code>). Findings from all plugins are sorted deterministically by check order, plugin name, and check name. A failed, timed-out, or queue-expired plugin check emits <code>doctor-plugin-unreachable</code>.</p>
+<p>Local <code>ze doctor</code> queries the running daemon over SSH first under a 67-second cap (<code>daemonDoctorTimeout</code>), which leaves time for the <a href="../production-diagnostics/#dataplane-drift">dataplane drift checks</a> of a full routing table. When no daemon answers within that cap, <code>ze doctor</code> runs local checks in-process and adds <code>doctor-runtime-not-checked</code>. Offline <code>ze doctor</code> sees only the configured <code>system name-server</code> entries (plus <code>--system-name-server</code> / <code>ze.system.name-server</code> overrides) and cannot see dynamically learned DHCP/PPPoE/RA servers; when no usable DNS server is configured, reachability probes whose targets are hostnames report <code>"not checked, no DNS server in the configuration"</code> (or <code>"not checked, system name-server &lt;ip&gt; states no source-address"</code>) instead of reporting the target unreachable.</p>
 <h3 id="checks">Checks</h3>
 <table>
 <thead>
@@ -218,6 +218,18 @@ the message (JSON carries it under <code>fix</code>):</p>
 <td>One or more Adj-RIB-In routes carry an SRv6 Service SID with no covering IPv6 locator route in Loc-RIB. Ze excludes them from best-path selection until resolved (RFC 9252).</td>
 </tr>
 <tr>
+<td><code>doctor-bgp-rib-table-full</code></td>
+<td>The BGP RIB has no room for the attributes of routes that it received, sent or made from another route. The message says which routes, and what to do. Ze does not use a refused route, and removes the older route that it replaces. Make the peer send fewer routes, then reset its session with <code>ze request peer &lt;peer&gt; teardown 4</code>. <code>ze show metrics pool</code> shows which table is full.</td>
+</tr>
+<tr>
+<td><code>doctor-bgp-rib-long-read</code></td>
+<td>One read of the BGP RIB has lasted for more than 30 seconds, so the attributes of withdrawn routes stay in memory. Routes stay correct. The finding goes when the read ends. When it does not go, restart the <code>bgp-rib</code> plugin and report a defect of Ze.</td>
+</tr>
+<tr>
+<td><code>doctor-bgp-adj-rib-in-store-full</code></td>
+<td>The store of received routes has no room for routes of the named peer, so other peers do not get them from a replay. Make the peer send fewer routes, then reset its session with <code>ze request peer &lt;peer&gt; teardown 4</code>.</td>
+</tr>
+<tr>
 <td><code>doctor-bgp-aggregate-suppressed</code></td>
 <td>A prefix under <code>bgp aggregate</code> has contributing routes, and Ze cannot form the aggregate from them, for example because their MULTI_EXIT_DISC values differ. Ze announces no route for it. The finding names the prefix and the reason, and clears when the aggregate is created or its rule is removed.</td>
 </tr>
@@ -315,11 +327,11 @@ the message (JSON carries it under <code>fix</code>):</p>
 </tr>
 <tr>
 <td><code>doctor-plugin-unreachable</code></td>
-<td>Inside the daemon only: a running plugin's doctor check callback failed, exceeded its 5-second per-check timeout, or expired in the 16-slot worker queue after 5 seconds. Fix: <code>ze request plugin restart &lt;name&gt;</code></td>
+<td>Inside the daemon only: a running plugin's doctor check failed, was not checked because the plugin did not answer in time, or expired in the 16-slot worker queue after 5 seconds. Fix: <code>ze request plugin restart &lt;name&gt;</code>. For a plugin that answers, but too slowly for all its checks to run in 10 seconds: <code>ze show system goroutines | limit plugin &lt;name&gt;</code></td>
 </tr>
 <tr>
 <td><code>doctor-dataplane-drift</code></td>
-<td>Inside the daemon only: a registered dataplane drift checker (<code>firewall</code>, <code>fib-kernel</code>, or <code>interface</code>) detected intent-versus-actual divergence or failed to read live dataplane state. Fix: <code>ze show system drift</code></td>
+<td>Inside the daemon only: a registered dataplane drift checker (<code>firewall</code>, <code>fib-kernel</code> for IP routes and MPLS labels, <code>fib-vpp</code> for IP routes and MPLS labels, <code>interface</code>, or <code>ipsec</code>) detected intent-versus-actual divergence or failed to read live dataplane state. Fix: <code>ze show system drift</code></td>
 </tr>
 <tr>
 <td><code>doctor-command-handler-hung</code></td>
@@ -491,7 +503,27 @@ the message (JSON carries it under <code>fix</code>):</p>
 </tr>
 <tr>
 <td><code>doctor-vpp-process</code></td>
-<td>Ze cannot identify the VPP process, so it does not use VPP. The usual cause is a kernel older than Linux 6.9 (<a href="../vpp/#system-prerequisites">VPP prerequisites</a>). Inside the daemon, a warning gives the operation that failed</td>
+<td>Ze cannot prove that the VPP process is its own, or cannot record a start of VPP. The usual cause is a kernel older than Linux 6.9 (<a href="../vpp/#system-prerequisites">VPP prerequisites</a>). The other causes are: Ze cannot read or store its files in <code>/run/ze-vpp</code>, and <code>df -h /run</code> shows if that is full; an earlier Ze left a VPP running that Ze has to end and cannot, or whose state it cannot tell; the start record of Ze's own running VPP cannot be read; or the user of Ze may not write <code>/run/ze-vpp/start.lock</code>. Fix: run the command that the message gives, and Ze goes on by itself. Do not delete <code>start.lock</code> while a VPP runs</td>
+</tr>
+<tr>
+<td><code>doctor-vpp-memory-refused</code></td>
+<td>VPP cannot start, because this host does not let programs run from memory. Fix: the message gives the command for the cause, such as <code>sudo sysctl -w vm.memfd_noexec=1</code> (<a href="../vpp/#when-vpp-does-not-start">VPP guide</a>)</td>
+</tr>
+<tr>
+<td><code>doctor-vpp-memory-short</code></td>
+<td>VPP cannot start, because the host has no memory left for its files. The message says how much they need. Fix: free memory, <code>set vpp plugins dpdk false</code> when no DPDK card is configured, or a higher memory limit of the service</td>
+</tr>
+<tr>
+<td><code>doctor-vpp-module-missing</code></td>
+<td>The message says which of two cases it is. "VPP is not used", an error: VPP did not load a plugin, a crypto engine or a driver that Ze gave it, so Ze stopped it and tries again. Fix: go back to <a href="../self-update/#rollback">the previous Ze release</a>, and report the names in the message. "VPP runs without", a warning: VPP was started before the configuration enabled a plugin, and stays in use without it. Fix: at a quiet time, run the command that the message gives. It restarts VPP, which loads the plugin, and stops the traffic through VPP until it is back. When the firewall needs the plugin, Ze restarts VPP by itself</td>
+</tr>
+<tr>
+<td><code>doctor-vpp-not-checked</code></td>
+<td>Warning: Ze restarted, found VPP running, and has no record that it can read of what that VPP was given. VPP stays in use, because it may be forwarding. Fix: at a quiet time, <code>sudo systemctl restart ze-vpp@&lt;release&gt;.service</code>, or <code>ze request restart</code> without systemd. The restart checks VPP, and stops the traffic through VPP until it is back</td>
+</tr>
+<tr>
+<td><code>doctor-vpp-outside-unit</code></td>
+<td>Inside the daemon only, warning: on a host with systemd, Ze's own VPP runs outside <code>ze-vpp@&lt;release&gt;.service</code>. Ze uses it while it is healthy, and its settings may be out of date. Until it runs in its unit, Ze refuses a commit that disables VPP or changes a setting that VPP reads at its start. Fix: at a quiet time, run the command that the message gives. It ends that VPP and then starts the unit, and stops the traffic through VPP until it is back. To restart the unit alone does not end that VPP</td>
 </tr>
 <tr>
 <td><code>doctor-vpp-lcp-plugin</code>, <code>doctor-vpp-lcp-netns</code></td>
@@ -500,6 +532,10 @@ the message (JSON carries it under <code>fix</code>):</p>
 <tr>
 <td><code>doctor-vpp-lacp</code>, <code>doctor-vpp-wireguard</code></td>
 <td>An <code>802.3ad</code> bond or a WireGuard interface is configured on VPP, and <code>vpp plugins lacp</code> or <code>vpp plugins wireguard</code> is not <code>true</code></td>
+</tr>
+<tr>
+<td><code>doctor-vpp-pppoe-plugin</code>, <code>doctor-vpp-pppoe-policer-plugin</code></td>
+<td>VPP PPPoE forwarding requires <code>pppoe_plugin.so</code> (with Ze's retained API patches) and <code>policer_plugin.so</code> loaded in VPP, verified by comparing the live VPP binary API table against Ze's generated <code>pppoe</code> and <code>policer</code> messages (<code>ze show doctor</code>, <code>ze show diagnostic &lt;code_&gt;</code>)</td>
 </tr>
 <tr>
 <td><code>doctor-vpp-dpdk-left-bound</code></td>
@@ -519,7 +555,7 @@ the message (JSON carries it under <code>fix</code>):</p>
 </tr>
 <tr>
 <td>Other VPP codes</td>
-<td>The VPP guide explains them: <a href="../vpp/#after-vpp-restarts">recovery and what Ze puts back</a>, <a href="../vpp/#where-the-vpp-program-comes-from">where VPP comes from</a>, <a href="../vpp/#plugins-loaded-for-the-firewall-and-tunnels">missing plugins</a> and <a href="../vpp/#system-prerequisites">the host</a></td>
+<td>The VPP guide explains them: <a href="../vpp/#after-vpp-restarts">recovery and what Ze puts back</a>, <a href="../vpp/#where-the-vpp-program-comes-from">where VPP comes from</a>, <a href="../vpp/#when-vpp-does-not-start">a VPP that does not start</a>, <a href="../vpp/#plugins-loaded-for-the-firewall-and-tunnels">missing plugins</a> and <a href="../vpp/#system-prerequisites">the host</a></td>
 </tr>
 <tr>
 <td><code>doctor-vpp-lcp-pair</code></td>
@@ -601,6 +637,10 @@ when any component is <code>down</code>.</p>
 <tr>
 <td><code>bgp</code></td>
 <td>Session stuck, flap, EOR timeout warnings</td>
+</tr>
+<tr>
+<td><code>dhcp-client</code></td>
+<td>Present only while an interface asks for its address by DHCP. Degraded while one of them has none (<code>doctor-iface-dhcp-no-address</code>)</td>
 </tr>
 <tr>
 <td><code>fib</code></td>
@@ -908,6 +948,24 @@ show warnings | limit source bgp
 <td>Ze cannot tell which VPP process it is connected to, so the next reconnect applies the whole interface config again, as after a restart. No interface is lost</td>
 </tr>
 <tr>
+<td><code>doctor-pppoe-backend-lost</code></td>
+<td>pppoe-lifecycle</td>
+<td>warning</td>
+<td>The selected PPPoE session data-plane backend disconnected or lost its supervised process; PPPoE drained active sessions without PADT, closed access leases, and holds discovery paused until the backend reconnects (<code>ze show doctor</code>, <code>ze show diagnostic doctor-pppoe-backend-lost</code>). Cleared when the backend reconnects</td>
+</tr>
+<tr>
+<td><code>doctor-pppoe-vpp-reconcile</code></td>
+<td>pppoe-vpp</td>
+<td>warning</td>
+<td>Native VPP PPPoE session or control-mapping cleanup remains unconfirmed after teardown or reconnect, so Ze keeps its subscriber key or native indices reserved until VPP confirms removal or process exit is proven (<code>show warnings</code>, <code>ze show doctor</code>). Cleared when cleanup is confirmed</td>
+</tr>
+<tr>
+<td><code>doctor-pppoe-vpp-socket-cleanup</code></td>
+<td>pppoe-vpp</td>
+<td>error</td>
+<td>Closing a canceled VPP PPPoE control socket or restoring its original network namespace failed; retained as an episode naming the interface, session ID, MAC, and native error (<code>show warnings</code>)</td>
+</tr>
+<tr>
 <td><code>doctor-bfd-auth-failed</code></td>
 <td>bfd</td>
 <td>warning</td>
@@ -948,6 +1006,12 @@ show warnings | limit source bgp
 <td>ldp</td>
 <td>error</td>
 <td>An LDP session started while the addresses of this router could not be listed, so its labels can get a next hop that does not resolve. The message carries the answer of the system; the next session reads the list again. The fix is <code>ze show interface</code></td>
+</tr>
+<tr>
+<td><code>doctor-ldp-neighbor-limit</code></td>
+<td>ldp</td>
+<td>error</td>
+<td>An LDP neighbor or interface reached a limit (256 neighbors on an interface, 1,024 addresses of a neighbor, 500,000 labels). Ze keeps what it has and ignores the rest. Check that each neighbor in <code>ze show ldp neighbor</code> is a router you know</td>
 </tr>
 <tr>
 <td><code>doctor-ldp-message-ignored</code></td>
@@ -1062,6 +1126,12 @@ show warnings | limit source bgp
 <td>managed</td>
 <td>warning</td>
 <td>Fleet (Experimental). The hub answered a managed client that it has no configuration for it now. The client keeps the configuration it runs, stays connected and fetches again when the hub announces one. Raised on subject <code>configuration from the hub</code>, with the reason the hub gave. The fix is <code>ze show fleet assignment</code>, run on the hub. It clears at any other answer of the hub and at the end of the session</td>
+</tr>
+<tr>
+<td><code>doctor-dataplane-drift</code></td>
+<td>drift</td>
+<td>warning</td>
+<td>The background check of <code>system diagnostics drift-interval</code> (default 300 seconds) found that a dataplane does not hold what Ze programmed, so traffic may not follow the configuration. The subject is the subsystem. Kept while the dataplane cannot be read, and cleared when a check finds no drift, when the interval is set to 0, or when the subsystem has been gone for ten minutes. Fix: <code>ze show system drift</code></td>
 </tr>
 <tr>
 <td><code>doctor-daemon-stall-detected</code></td>
@@ -1262,10 +1332,10 @@ is present and emits the registered code.</li>
         <footer>
             <div class="footer-inner">
                 <div class="footer-bottom">
-                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <span class="footer-copyright">© 2025-2027 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 31 December 2026 22:15 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 2 January 2027 09:00 UTC</span>
                 </div>
             </div>
         </footer>

@@ -55,11 +55,14 @@ process uses the deferred daemon hook described below.</p>
 <div class="doc-layout">
 <nav class="doc-toc" aria-labelledby="doc-toc-title"><details class="reading-outline" open><summary><h2 id="doc-toc-title">On this page</h2></summary><ol>
 <li><a href="#implementation-pattern">Implementation Pattern</a></li>
+<li><a href="#design-decisions">Design decisions</a></li>
+<li><a href="#facts">Facts</a></li>
+<li><a href="#a-series-is-always-present">A Series Is Always Present</a></li>
 <li><a href="#naming-policy">Naming Policy</a>
 <ol>
-<li><a href="#type-specific-rules">Type-Specific Rules</a></li>
-<li><a href="#subject-rules">Subject Rules</a></li>
-<li><a href="#detail-rules">Detail Rules</a></li>
+<li><a href="#how-an-owner-writes-one">How an Owner Writes One</a></li>
+<li><a href="#names-from-before-the-form">Names From Before the Form</a></li>
+<li><a href="#raw-counters-and-netdata-names">Raw Counters and Netdata Names</a></li>
 <li><a href="#label-rules">Label Rules</a></li>
 <li><a href="#scope-to-prefix-mapping">Scope-to-Prefix Mapping</a></li>
 <li><a href="#full-inventory">Full Inventory</a></li>
@@ -77,7 +80,9 @@ process uses the deferred daemon hook described below.</p>
 <li><a href="#shared-local-series-holders">Shared local series holders</a></li>
 </ol></details></nav><div class="doc-body">
 <h2 id="implementation-pattern">Implementation Pattern</h2>
-<p>Each plugin follows the same three-step pattern used by bgp-rib and bgp-gr:</p>
+<p>A new metric is a subject ("How an Owner Writes One"). The pattern below is that of
+the metrics that still wait for the form. Each plugin follows the same three steps,
+as bgp-rib and bgp-gr do:</p>
 <ol>
 <li>
 <p><strong>Registration:</strong> Set <code>ConfigureMetrics</code> in the <code>Registration</code> struct inside
@@ -93,87 +98,282 @@ The struct contains the counters and gauges created from the registry.</p>
 skip. Otherwise update the metric.</p>
 </li>
 </ol>
+<h2 id="design-decisions">Design decisions</h2>
+<table>
+<thead>
+<tr>
+<th>Decision</th>
+<th>It forbids</th>
+<th>Source</th>
+<th>Date</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>An object that exists has every metric of its kind, always. The value changes, and never the set of series. Each situation has a value of its own, "not configured", "missing" and "could not be read" among them. A series goes only when its object leaves the configuration or the system. The wording is the main session's</td>
+<td>A series that appears or goes with the state of its object or with a feature that the object does not use; an absent series that stands for a situation; one value for two situations; a label whose value changes while the object exists</td>
+<td>plan/records/ruling-metric-series-always-present.md</td>
+<td>2027-01-01</td>
+</tr>
+<tr>
+<td>Every metric of Ze's own has one form: <code>ze_&lt;target&gt;_&lt;type&gt;{&lt;target&gt;="&lt;which one&gt;", about="&lt;subject&gt;", &lt;detail&gt;="&lt;option&gt;"}</code>. What a target has in common is told apart inside the brackets, and not by another name. He approved the form and its rules as "Naming Policy" states them. The wording is the main session's</td>
+<td>A name for each state, direction or subject of one target; a number code for a state; two units under one name; a word in the brackets that the configuration calls something else</td>
+<td>plan/records/ruling-metric-series-always-present.md</td>
+<td>2027-01-01</td>
+</tr>
+<tr>
+<td>The Netdata-compatible metrics keep the names and the labels of Netdata as they are, because products that read Netdata's data read Ze's too. The form is for the data of Ze's own</td>
+<td>Renaming or relabelling a Netdata-compatible metric to fit the form, or adding a label to one</td>
+<td>plan/records/ruling-metric-series-always-present.md</td>
+<td>2027-01-01</td>
+</tr>
+<tr>
+<td>The first row above is narrowed for a feature that an object does not use. The object has the state of that feature, which says "not configured". The numbers of the feature appear at 0 when the configuration turns it on for that object, and go when it turns it off. Thomas agreed to it when he was shown that the first row gives about 20,000 values to 100 interfaces that use neither OSPF nor IS-IS. The wording is the main session's</td>
+<td>A number that appears with its first event, or that goes with a failure; an absent state for a feature that the object does not use</td>
+<td>plan/records/ruling-metric-series-always-present.md</td>
+<td>2027-01-01</td>
+</tr>
+<tr>
+<td>The name from the configuration says which BGP peer a metric is about, beside its network instance. The wording is the main session's</td>
+<td>The address of a peer, which can change while the peer exists, as the label that names it</td>
+<td>plan/records/ruling-metric-series-always-present.md</td>
+<td>2027-01-01</td>
+</tr>
+<tr>
+<td>A label holds only values that Ze or its configuration lists. The sub-code of a BGP notification, which the peer sends, is not a label. The wording is the main session's</td>
+<td>A label whose values another router chooses</td>
+<td>plan/records/ruling-metric-series-always-present.md</td>
+<td>2027-01-01</td>
+</tr>
+<tr>
+<td>Ze publishes no value "per second" beside a total, because Prometheus works it out from the total. The wording is the main session's</td>
+<td>A rate that repeats a total that Ze publishes</td>
+<td>plan/records/ruling-metric-series-always-present.md</td>
+<td>2027-01-01</td>
+</tr>
+</tbody>
+</table>
+<h2 id="facts">Facts</h2>
+<table>
+<thead>
+<tr>
+<th>Fact</th>
+<th>Source</th>
+<th>Status</th>
+<th>Date</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>A collector of <code>client_golang</code> that describes no metric is unchecked: <code>Registry.Register</code> compares its label names and its help text with no other collector, and <code>Gather</code> checks no descriptor for it, so two lists of labels can stand under one name.</td>
+<td>vendor/github.com/prometheus/client_golang/prometheus/registry.go Registry.Register, vendor/github.com/prometheus/client_golang/prometheus/registry.go Registry.Gather</td>
+<td>verified: read both functions in the vendored source</td>
+<td>2027-01-01</td>
+</tr>
+<tr>
+<td>For every collector, an unchecked one included, <code>client_golang</code> demands one help text and one kind for all metrics under a name, and refuses a second metric with the same name and the same labels. <code>Gather</code> then returns an error.</td>
+<td>vendor/github.com/prometheus/client_golang/prometheus/registry.go processMetric, vendor/github.com/prometheus/client_golang/prometheus/registry.go checkMetricConsistency</td>
+<td>verified: read both functions in the vendored source</td>
+<td>2027-01-01</td>
+</tr>
+<tr>
+<td><code>Gather</code> of <code>client_golang</code> takes the metrics of a collector from a channel that holds 1,000, and reads the value of each when it takes it out, so a value can change after the collector handed the metric over.</td>
+<td>vendor/github.com/prometheus/client_golang/prometheus/registry.go capMetricChan, vendor/github.com/prometheus/client_golang/prometheus/registry.go processMetric</td>
+<td>verified: read both in the vendored source</td>
+<td>2027-01-01</td>
+</tr>
+<tr>
+<td>The page on functions of Prometheus says of <code>rate()</code> and <code>increase()</code> that breaks in monotonicity, such as counter resets due to target restarts, are automatically adjusted for.</td>
+<td>https://prometheus.io/docs/prometheus/latest/querying/functions/ as-read-2027-01-01 rate</td>
+<td>verified: the page was fetched and the sentence read</td>
+<td>2027-01-01</td>
+</tr>
+<tr>
+<td>The data model page of Prometheus says that labels with an empty label value are considered equivalent to labels that do not exist.</td>
+<td>https://prometheus.io/docs/concepts/data_model/ as-read-2027-01-01 labels</td>
+<td>verified: the page was fetched and the sentence read</td>
+<td>2027-01-01</td>
+</tr>
+<tr>
+<td>The default of <code>scrape_timeout</code> of Prometheus is 10 seconds.</td>
+<td>https://prometheus.io/docs/prometheus/latest/configuration/configuration/ as-read-2027-01-01 scrape_timeout</td>
+<td>verified: the page was fetched and the default read</td>
+<td>2027-01-01</td>
+</tr>
+</tbody>
+</table>
+<h2 id="a-series-is-always-present">A Series Is Always Present</h2>
+<p>Somebody who watches a metric has to see it change. So give each object all its
+series when it enters the configuration, before anything is known about it, and
+take them away only when the object goes. An interface that does not use DHCP
+has the DHCP state too, and it says that DHCP is not configured.</p>
+<p>The numbers of a feature, such as its packets and its errors, belong to the
+feature on that object. They appear at 0 when the configuration turns the
+feature on there, before the first event, and go when it turns it off. A
+failure, a missing card or a restart of the feature changes only their value.</p>
+<p>Show a state as one series for each state that is possible. All of them are
+present: 1 for the one that holds, 0 for the others. A subject stores one value
+for the whole set, so each scrape shows exactly one that holds ("How an Owner
+Writes One"). A set that is written as one gauge for each state changes one after
+the other, and a scrape that falls into a change can see two that hold, or none.</p>
+<p>Never put the state in a label of a single series. When the state changes, that
+series stops and another one starts, and an alert on the first one never fires.
+Never write 0 for something that could not be read.</p>
+<p>When the object goes, its series go too. The test is a reboot: at any time Ze
+shows the series that a fresh start would show. An interface in the
+configuration keeps its series while its card is missing, because a fresh start
+has them. A peer that was removed takes its series with it.</p>
+<p>Metrics written before 1 January 2027 do not all follow this.</p>
 <h2 id="naming-policy">Naming Policy</h2>
-<p>Every metric name is built from four parts in fixed order:</p>
-<pre><code>ze_{scope}_{subject}_{detail}
+<p>Every metric of Ze's own answers five questions, in one form:</p>
+<pre><code>ze_&lt;target&gt;_&lt;type&gt;{&lt;target&gt;="&lt;which one&gt;", about="&lt;subject&gt;", &lt;detail&gt;="&lt;option&gt;"}  &lt;value&gt;
 </code></pre>
 <table>
 <thead>
 <tr>
 <th>Part</th>
-<th>Rule</th>
+<th>Question</th>
 <th>Examples</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td><code>ze</code></td>
-<td>Always. Global prefix for all ze metrics.</td>
-<td></td>
+<td>target</td>
+<td>What kind of thing is it? Name what an operator knows, and not the plugin that holds the code</td>
+<td><code>interface</code>, <code>peer</code>, <code>tunnel</code>, <code>plugin</code></td>
 </tr>
 <tr>
-<td>scope</td>
-<td>Plugin name, hyphens stripped, lowercase. Reactor uses functional area.</td>
-<td><code>rib</code>, <code>gr</code>, <code>fibkernel</code>, <code>systemrib</code>, <code>rpki</code>, <code>persist</code>, <code>watchdog</code></td>
+<td>type</td>
+<td>What kind of data is it? <code>state</code>, or the unit of a number</td>
+<td><code>state</code>, <code>bytes_total</code>, <code>routes</code>, <code>seconds</code></td>
 </tr>
 <tr>
-<td>subject</td>
-<td>Singular noun: the type of thing being measured.</td>
-<td><code>route</code>, <code>peer</code>, <code>timer</code>, <code>session</code>, <code>vrp</code></td>
+<td>which one</td>
+<td>Which of them?</td>
+<td><code>interface="wan0"</code></td>
+</tr>
+<tr>
+<td>about</td>
+<td>Which subject of the target?</td>
+<td><code>about="address-ipv4"</code>, <code>about="session"</code></td>
 </tr>
 <tr>
 <td>detail</td>
-<td>What aspect. Depends on metric type (see below).</td>
-<td><code>inserts</code>, <code>active</code>, <code>expired</code></td>
+<td>Which state, direction or other option?</td>
+<td><code>state="missing"</code>, <code>direction="in"</code></td>
 </tr>
 </tbody>
 </table>
-<h3 id="type-specific-rules">Type-Specific Rules</h3>
+<p>There are two kinds. A <strong>state</strong> has one series for each possible state, and exactly one of
+them is 1:</p>
+<pre><code>ze_interface_state{interface="wan0",about="address-ipv4",state="not-configured"} 0
+ze_interface_state{interface="wan0",about="address-ipv4",state="present"} 0
+ze_interface_state{interface="wan0",about="address-ipv4",state="missing"} 1
+ze_interface_state{interface="wan0",about="address-ipv4",state="unreadable"} 0
+</code></pre>
+<p>A <strong>number</strong> has one unit for each name:</p>
+<pre><code>ze_interface_bytes_total{interface="wan0",about="traffic",direction="in"} 812345
+ze_interface_bytes_total{interface="wan0",about="traffic",direction="out"} 99120
+</code></pre>
+<p>The rules:</p>
+<ol>
+<li>Everything is there from the start. The states of a target appear with it and go with it. The
+numbers of a feature do so with the configuration of that feature ("A Series Is Always
+Present").</li>
+<li>The brackets hold names, and never something that changes. What changes is the value.</li>
+<li>Every set of states has <code>unreadable</code>, and <code>not-configured</code> where the subject is optional.</li>
+<li>A state says whether a number can be trusted. Both have the same word in <code>about</code>: when
+<code>about="traffic"</code> is <code>unreadable</code> in <code>ze_interface_state</code>, the bytes of that interface are
+not to be trusted. Something that is not configured has its state and no number.</li>
+<li>One name has one unit, because Prometheus adds up what stands under a name. A number that
+only rises ends in <code>_total</code>, and holds what Ze counted. A count of the machine that has to
+show what happened before Ze started, such as the errors of the memory, is a gauge and has no
+<code>_total</code>.</li>
+<li>The words are those of the configuration. <code>network instance red</code> is <code>network_instance="red"</code>.</li>
+<li>The brackets hold no free text. The reason for a fault belongs in <code>ze show doctor</code>: each new
+text would be a new series.</li>
+</ol>
+<p>Prometheus sorts the brackets by name when it shows them, so their order here is for the reader
+of this page.</p>
+<p>Three kinds of data cannot follow all of it:</p>
+<ul>
+<li>A thing that there is only one of has no "which one", because there is nothing to tell apart.
+Ze itself is such a target, and its word is <code>daemon</code>:
+<code>ze_daemon_applies_total{about="interfaces",result="started"}</code>.</li>
+<li>The Netdata-compatible OS metrics keep Netdata's names and labels, always (below). Whether Ze
+could read a group of them belongs in a metric of Ze's own beside them.</li>
+<li>A list that nobody can know in advance, such as the traffic of each client address, gets its
+series as the clients appear.</li>
+</ul>
+<h3 id="how-an-owner-writes-one">How an Owner Writes One</h3>
+<p>A <strong>subject</strong> is one <code>about</code> of one target, such as the traffic of an interface. Its owner
+declares it once, in a package variable, with <code>metrics.MustDeclareSubject</code>. The declaration
+has the target, the labels that name one object, the list of states, the numbers with their
+options, and the name under which the owner is registered. The shared code builds the names
+and the help texts from it, and a declaration outside the form stops the start of Ze. The
+daemon shows every subject that it has linked, so an owner binds no registry.</p>
+<p>The objects follow the configuration in two steps, because a commit that works in one plugin
+can still be refused by another:</p>
 <table>
 <thead>
 <tr>
-<th>Type</th>
-<th>Pattern</th>
-<th>Suffix</th>
-<th>Examples</th>
+<th>Moment</th>
+<th>Call</th>
+<th>What it does</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td>Counter</td>
-<td><code>ze_{scope}_{subject}_{event}_total</code></td>
-<td>Always <code>_total</code></td>
-<td><code>ze_rib_route_inserts_total</code>, <code>ze_gr_timer_expired_total</code></td>
+<td>A configuration was applied at a start</td>
+<td><code>Reconcile</code> with every object of the configuration</td>
+<td>The objects are those. Call it also when there is none: it says that the owner has spoken</td>
 </tr>
 <tr>
-<td>Gauge</td>
-<td><code>ze_{scope}_{subject}_{qualifier}</code></td>
-<td>Never <code>_total</code></td>
-<td><code>ze_gr_active_peers</code>, <code>ze_fibkernel_routes_installed</code></td>
+<td>The owner has applied its part of a reload</td>
+<td><code>Extend</code> with every object of the new configuration</td>
+<td>Adds what is new and takes nothing away. Do it before something starts that writes to an object</td>
 </tr>
 <tr>
-<td>Histogram</td>
-<td><code>ze_{scope}_{subject}_{action}_seconds</code></td>
-<td>Always unit suffix</td>
-<td><code>ze_peer_dial_seconds</code></td>
-</tr>
-<tr>
-<td>CounterVec</td>
-<td>Same as Counter, labels for dimensions</td>
-<td><code>_total</code></td>
-<td><code>ze_rpki_validation_outcomes_total</code> with <code>{result}</code> label</td>
-</tr>
-<tr>
-<td>GaugeVec</td>
-<td>Same as Gauge, labels for dimensions</td>
-<td>No <code>_total</code> (exception: raw cumulative OS/kernel counters below)</td>
-<td><code>ze_rib_routes_in</code> with <code>{peer}</code> label</td>
+<td>The last open reload ended, accepted or refused (<code>OnConfigComplete</code>)</td>
+<td><code>Reconcile</code> with the objects of the configuration that Ze publishes then</td>
+<td>Takes away what an accepted reload dropped, or what a refused one had added</td>
 </tr>
 </tbody>
 </table>
-<p><strong>Raw cumulative OS/kernel and dataplane counters (<code>GaugeVec</code> with <code>_total</code>):</strong>
-Counters read from the OS kernel (<code>ze_interface_*_total</code>,
-<code>ze_traffic_qdisc_*_total</code>, and <code>ze_traffic_class_*_total</code>) or from VPP's
+<p>An object that stays keeps its state and its numbers in each step. A new one is <code>unreadable</code>,
+with its numbers at 0. Each object comes with its use: off, disabled or on. The states
+<code>not-configured</code> and <code>disabled</code> follow from the use. The code that knows another state sets
+it with <code>SetState</code>.</p>
+<p>An owner that reads the system at intervals also finds devices that the configuration does
+not have. It calls <code>StartListing</code> before it asks the system, and <code>Listing.Reconcile</code> with
+those devices after that. An answer of false says that a commit came in between, and then the
+owner writes nothing from that listing. When the system does not answer, it calls
+<code>MarkUnreadable</code>. <code>FreshFor</code> in the declaration says how long a listing can be trusted, for
+one that never returns.</p>
+<p>One listing can serve several subjects. The owner then starts one <code>Listing</code> for each of them
+before it asks the system, and writes only when each <code>Listing.Reconcile</code> answered true.</p>
+<p>An event can name a device before a listing has it. <code>AddDevice</code> adds that one device and
+answers whether it was new. A listing that runs at that moment then writes nothing, because it
+can lack the device. Where the name in the event can be that of a configured object, leave the
+device to the next listing, or it stands there twice.</p>
+<p><code>extendMetricObjects</code>, <code>settleMetricObjects</code>, <code>interfaceListing.publish</code> and <code>noteLinkDevice</code>
+of the interfaces are the model.</p>
+<h3 id="names-from-before-the-form">Names From Before the Form</h3>
+<p>Metrics from before 1 January 2027 are named <code>ze_{scope}_{subject}_{detail}</code>, where the scope is
+the plugin or the area. They take the form when they are brought in line with "A Series Is Always
+Present". Do not add one: <code>./le arch metric-form check</code> refuses it, at commit and in the
+verification. <code>./le arch metric-form report</code> lists those that still wait, from
+<code>metric-names.tsv</code>. The tables below are for reading them.</p>
+<h3 id="raw-counters-and-netdata-names">Raw Counters and Netdata Names</h3>
+<p><strong>A raw total of a subject is a counter.</strong> The kernel and VPP count the traffic of an
+interface, and can set their count back to 0. Ze adds up what each reading gained over the
+one before, and shows that sum: what Ze has counted since the object is there. It is 0
+before the first reading, and it never falls. The first reading of an object, or of another
+device than before, adds nothing. So it is not the number that <code>ip -s link</code> prints.
+<code>ze show interface</code> and the Netdata-compatible metrics have that one.</p>
+<p><strong>Raw cumulative counters from before the form (<code>GaugeVec</code> with <code>_total</code>):</strong>
+Counters read from the OS kernel (<code>ze_traffic_qdisc_*_total</code> and
+<code>ze_traffic_class_*_total</code>) or from VPP's
 shared-memory stats segment (<code>ze_vpp_error_count_total{node,reason}</code>) can reset
 to zero on link bounce, qdisc replace, or VPP restart and can wrap at <code>uint32</code>.
 Prometheus <code>Counter</code> values must increase monotonically within a process. Ze
@@ -187,46 +387,6 @@ Ze's Prometheus endpoint. No automated test compares Ze's exporter against a
 running Netdata instance: renaming an OS metric or label breaks external
 dashboards, and guides must not publish a hand-counted fixed metric total that
 drifts from the exporter.</p>
-<h3 id="subject-rules">Subject Rules</h3>
-<p>The subject is always a <strong>singular noun</strong> describing the category of thing measured.
-When the metric counts a quantity of that noun, the grammatical plural appears
-naturally in the detail.</p>
-<table>
-<thead>
-<tr>
-<th>Subject (singular)</th>
-<th>Gauge (current count)</th>
-<th>Counter (cumulative events)</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td>route</td>
-<td><code>routes_installed</code></td>
-<td><code>route_installs_total</code></td>
-</tr>
-<tr>
-<td>peer</td>
-<td><code>peers_up</code></td>
-<td><code>peer_flaps_total</code></td>
-</tr>
-<tr>
-<td>vrp</td>
-<td><code>vrps_cached</code></td>
-<td></td>
-</tr>
-<tr>
-<td>session</td>
-<td><code>sessions_active</code></td>
-<td><code>session_teardowns_total</code></td>
-</tr>
-</tbody>
-</table>
-<h3 id="detail-rules">Detail Rules</h3>
-<p>For <strong>counters</strong>, the detail is the event that happened, as a noun or past participle:
-<code>inserts</code>, <code>withdrawals</code>, <code>expired</code>, <code>installs</code>, <code>removals</code>, <code>errors</code>.</p>
-<p>For <strong>gauges</strong>, the detail is a qualifier distinguishing this gauge from others
-in the same scope: <code>installed</code>, <code>active</code>, <code>up</code>, <code>cached</code>, <code>in</code>, <code>out</code>.</p>
 <h3 id="label-rules">Label Rules</h3>
 <p>Use labels for runtime dimensions. Never encode variable data in metric names.</p>
 <table>
@@ -252,6 +412,11 @@ in the same scope: <code>installed</code>, <code>active</code>, <code>up</code>,
 <td><code>family</code></td>
 <td>Per-address-family breakdown</td>
 <td><code>ze_rib_route_inserts_total{family="ipv4/unicast",network_instance="default"}</code></td>
+</tr>
+<tr>
+<td><code>pool</code></td>
+<td>Per-attribute-pool breakdown, under the name <code>show metrics pool</code> prints</td>
+<td><code>ze_attr_pool_slots_used{pool="as-path"}</code></td>
 </tr>
 <tr>
 <td><code>operation</code></td>
@@ -355,6 +520,24 @@ in the same scope: <code>installed</code>, <code>active</code>, <code>up</code>,
 <td>every component with a network-input task, through its <code>taskguard.Guard</code>: one per panic recovered at the task boundary</td>
 </tr>
 <tr>
+<td><code>ze_dataplane_state</code></td>
+<td>GaugeVec</td>
+<td>dataplane, about, state</td>
+<td>background drift monitor: 1 for the state of the dataplane that holds, 0 for the others, for each dataplane that a configured plugin declares</td>
+</tr>
+<tr>
+<td><code>ze_dataplane_differences</code></td>
+<td>GaugeVec</td>
+<td>dataplane, about</td>
+<td>background drift monitor: differences that the last check which could read the dataplane found. Absent while <code>drift-interval</code> is 0</td>
+</tr>
+<tr>
+<td><code>ze_dataplane_checks_total</code></td>
+<td>CounterVec</td>
+<td>dataplane, about, result</td>
+<td>background drift monitor: checks by result. Absent while <code>drift-interval</code> is 0</td>
+</tr>
+<tr>
 <td><code>ze_rib_routes_in_total</code></td>
 <td>GaugeVec</td>
 <td>network_instance</td>
@@ -419,6 +602,18 @@ in the same scope: <code>installed</code>, <code>active</code>, <code>up</code>,
 <td>CounterVec</td>
 <td>peer, family, operation, network_instance</td>
 <td>bgp-adj-rib-in: complex NLRI announcements (<code>install</code>) or withdrawals (<code>remove</code>) whose route key failed. Warnings are rate-limited per peer, family, and operation under <code>doctor-bgp-adj-rib-in-nlri-key-failed</code></td>
+</tr>
+<tr>
+<td><code>ze_bgp_peer_state</code></td>
+<td>subject</td>
+<td>bgp_peer, network_instance, about="adj-rib-in", state</td>
+<td>bgp-adj-rib-in: <code>present</code> while the plugin runs, so the count below can be trusted, and <code>unreadable</code> when it died. <code>bgp_peer</code> is the name of the peer in the configuration, or of the group for a group of dynamic peers. The target is not <code>peer</code>, because the reactor still has a metric of its own named <code>ze_peer_state</code></td>
+</tr>
+<tr>
+<td><code>ze_bgp_peer_routes_total</code></td>
+<td>subject</td>
+<td>bgp_peer, network_instance, about="adj-rib-in", direction="in", result="refused"</td>
+<td>bgp-adj-rib-in: received routes that the store refused, each of them, also where the log line and <code>doctor-bgp-adj-rib-in-store-full</code> are limited to one a minute. At 0 from the configuration on</td>
 </tr>
 <tr>
 <td><code>ze_bmp_route_inject_errors_total</code></td>
@@ -1585,46 +1780,76 @@ in the same scope: <code>installed</code>, <code>active</code>, <code>up</code>,
 <td>iface: requests of the interface backend that VPP did not answer in time, of a commit or of anything else; a request that Ze did not send is not counted</td>
 </tr>
 <tr>
+<td><code>ze_interface_state</code></td>
+<td>subject</td>
+<td>interface, unit, about, state</td>
+<td>iface, about <code>traffic</code>: <code>present</code>, <code>missing</code>, <code>disabled</code>, <code>unreadable</code></td>
+</tr>
+<tr>
+<td><code>ze_interface_state</code></td>
+<td>subject</td>
+<td>interface, about, state</td>
+<td>iface, about <code>link</code>: <code>up</code>, <code>down</code>, <code>missing</code>, <code>disabled</code>, <code>unreadable</code></td>
+</tr>
+<tr>
+<td><code>ze_interface_state</code></td>
+<td>subject</td>
+<td>interface, about, state</td>
+<td>iface, about <code>bond</code>: <code>not-configured</code>, <code>disabled</code>, <code>present</code>, <code>missing</code>, <code>unreadable</code></td>
+</tr>
+<tr>
+<td><code>ze_interface_bytes_total</code>, <code>ze_interface_packets_total</code>, <code>ze_interface_errors_total</code>, <code>ze_interface_drops_total</code></td>
+<td>subject, raw total</td>
+<td>interface, unit, about, direction</td>
+<td>iface, about <code>traffic</code>: what Ze has counted for the interface, or for a unit with a <code>vlan-id</code>, <code>in</code> and <code>out</code></td>
+</tr>
+<tr>
+<td><code>ze_interface_events_total</code></td>
+<td>subject, counter</td>
+<td>interface, about, result</td>
+<td>iface, about <code>link</code>: <code>coalesced</code>, <code>queued-while-blocked</code>, <code>worker-waited</code>, <code>resolver-dropped</code>, <code>route-metric-repaired</code></td>
+</tr>
+<tr>
+<td><code>ze_interface_members</code></td>
+<td>subject, gauge</td>
+<td>interface, about, member</td>
+<td>iface, about <code>bond</code>: <code>configured</code> and <code>active</code>, for a bond of the configuration</td>
+</tr>
+<tr>
+<td><code>ze_network_instance_state</code></td>
+<td>subject</td>
+<td>network_instance, about, state</td>
+<td>iface, about <code>interfaces</code>: <code>present</code>, <code>missing</code>, <code>unreadable</code>. <code>default</code> is always there</td>
+</tr>
+<tr>
+<td><code>ze_network_instance_interfaces</code></td>
+<td>subject, gauge</td>
+<td>network_instance, about</td>
+<td>iface, about <code>interfaces</code>: the interfaces that the kernel has in the instance</td>
+</tr>
+<tr>
+<td><code>ze_daemon_state</code></td>
+<td>subject</td>
+<td>about, state</td>
+<td>iface, about <code>link-resync</code> and <code>interfaces</code>: <code>present</code> while the interface plugin runs, <code>unreadable</code> when it died</td>
+</tr>
+<tr>
+<td><code>ze_daemon_events_total</code></td>
+<td>subject, counter</td>
+<td>about, result</td>
+<td>iface, about <code>link-resync</code>: <code>queued-while-blocked</code>, <code>worker-waited</code></td>
+</tr>
+<tr>
+<td><code>ze_daemon_applies_total</code></td>
+<td>subject, counter</td>
+<td>about, result</td>
+<td>iface, about <code>interfaces</code>: <code>started</code></td>
+</tr>
+<tr>
 <td><code>ze_iface_owned_devices</code></td>
 <td>GaugeVec</td>
 <td>owner</td>
 <td>iface (owned-device registry)</td>
-</tr>
-<tr>
-<td><code>ze_iface_link_events_coalesced_total</code></td>
-<td>CounterVec</td>
-<td>name</td>
-<td>iface (link event queue)</td>
-</tr>
-<tr>
-<td><code>ze_iface_carrier_resyncs_total</code></td>
-<td>CounterVec</td>
-<td>name</td>
-<td>iface (carrier resync)</td>
-</tr>
-<tr>
-<td><code>ze_iface_resolver_events_dropped_total</code></td>
-<td>CounterVec</td>
-<td>name</td>
-<td>iface (resolver fan-out)</td>
-</tr>
-<tr>
-<td><code>ze_iface_link_worker_blocked_total</code></td>
-<td>CounterVec</td>
-<td>name</td>
-<td>iface (link event worker)</td>
-</tr>
-<tr>
-<td><code>ze_iface_link_events_queued_while_blocked_total</code></td>
-<td>CounterVec</td>
-<td>name</td>
-<td>iface (link event queue)</td>
-</tr>
-<tr>
-<td><code>ze_iface_config_apply_started_total</code></td>
-<td>Counter</td>
-<td></td>
-<td>iface (config apply)</td>
 </tr>
 <tr>
 <td><code>ze_iface_ra_sent_total</code></td>
@@ -1645,22 +1870,10 @@ in the same scope: <code>installed</code>, <code>active</code>, <code>up</code>,
 <td>iface (delegated-prefix table)</td>
 </tr>
 <tr>
-<td><code>ze_interface_bond_members_active</code></td>
+<td><code>ze_iface_dhcp_address_held</code></td>
 <td>GaugeVec</td>
-<td>name, mode</td>
-<td>iface (rate tracker): active members in a bond interface</td>
-</tr>
-<tr>
-<td><code>ze_interface_bond_members_configured</code></td>
-<td>GaugeVec</td>
-<td>name, mode</td>
-<td>iface (rate tracker): configured members in a bond interface</td>
-</tr>
-<tr>
-<td><code>ze_network_instance_interfaces</code></td>
-<td>GaugeVec</td>
-<td>instance</td>
-<td>iface (rate tracker): interfaces the kernel has in the VRF device of a named network instance; 0 while Ze's device is gone, no series on a router with no named instance <!-- test: internal/component/iface/instance_metric_test.go TestInstanceMetricFollowsTheKernel --></td>
+<td>interface, unit, family</td>
+<td>iface-dhcp</td>
 </tr>
 <tr>
 <td><code>ze_pppoe_client_renegotiations_total</code></td>
@@ -1750,7 +1963,7 @@ in the same scope: <code>installed</code>, <code>active</code>, <code>up</code>,
 <td><code>ze_dns_tcp_connection_refused_total</code></td>
 <td>Counter</td>
 <td></td>
-<td>DNS server harness: one per TCP connection closed at accept because its listener held <code>Options.TCPConnMax</code> (the LAN resolver sets it)</td>
+<td>DNS server harness: one per TCP connection closed at accept because its listener, or its source, held its most connections</td>
 </tr>
 <tr>
 <td><code>ze_dns_source_snapshots_rejected_total</code></td>
@@ -1784,23 +1997,55 @@ in the same scope: <code>installed</code>, <code>active</code>, <code>up</code>,
 </tr>
 </tbody>
 </table>
-<p>The three iface link-event counters answer the same question from different
-points on the path, and none of them reports a lost final state. A rising
-<code>ze_iface_link_events_coalesced_total</code> says the queue's worker fell behind the
-kernel, which a config commit causes because it holds the lock that worker
-takes. Nothing is lost when it rises: the queue keeps the state each interface
-ENDED in. A rising <code>ze_iface_carrier_resyncs_total</code> says the recorded route
-metric contradicted live carrier and ze moved the route to agree, which happens
-when a route install failed or a device was already down at start. A rising
-<code>ze_iface_resolver_events_dropped_total</code> names a LOGICAL interface whose
-subscriber was too slow, so the fan-out discarded the OLDEST event buffered for
-it to make room for the newest. That subscriber has lost the middle of a burst
-and still sees the state the interface ended in.</p>
-<p>Only the first two are read together. <code>ze_iface_link_events_coalesced_total</code>
-rising while <code>ze_iface_carrier_resyncs_total</code> stays flat is the healthy shape
-under load: the worker was behind and the event path still carried every
-interface to its final state. The resync counter moving is the one that says a
-transition never arrived at all.</p>
+<p>The results of <code>ze_interface_events_total{about="link"}</code> answer one question from
+different points on the path of an event, and none of them reports a lost final
+state. One event can be counted under two of them, so their sum says nothing.</p>
+<table>
+<thead>
+<tr>
+<th><code>result</code></th>
+<th>What it says when it rises</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>coalesced</code></td>
+<td>A later event replaced this one in the queue before the worker took it. The worker fell behind the kernel, which a commit causes because it holds the lock that the worker takes. Nothing is lost: the queue keeps the state that each interface ended in</td>
+</tr>
+<tr>
+<td><code>queued-while-blocked</code></td>
+<td>The event came while the worker waited for that lock</td>
+</tr>
+<tr>
+<td><code>worker-waited</code></td>
+<td>The worker had to wait for the lock before it could take this entry. One commit gives one such wait, and mostly for the resync, so this number alone does not say that an event met a commit</td>
+</tr>
+<tr>
+<td><code>resolver-dropped</code></td>
+<td>A subscriber of the interface was too slow, so the resolver took the oldest event out of its channel to make room for the newest. The subscriber lost the middle of a burst and still sees the state that the interface ended in</td>
+</tr>
+<tr>
+<td><code>route-metric-repaired</code></td>
+<td>The metric of a default route contradicted the carrier, and Ze moved the route. An event was lost, a write of the route failed, or the device was already down at the start</td>
+</tr>
+</tbody>
+</table>
+<p>Read <code>coalesced</code> and <code>route-metric-repaired</code> together. The first one rising while the
+second stays flat is the healthy shape under load: the worker was behind, and each
+interface still came to its final state.</p>
+<p>An event counts for the interface of the configuration that stands for its device,
+also when the device is that of a unit with a <code>vlan-id</code>. An event of a device that no
+interface stands for counts for the device. The router events of an interface go through
+the same queue and count in the same way. An event about an object that left counts
+nowhere and does not bring it back.</p>
+<p>The resync is a check of all interfaces each second, and is about none of them alone. So
+its <code>queued-while-blocked</code> and <code>worker-waited</code> are counted for Ze itself, in
+<code>ze_daemon_events_total{about="link-resync"}</code>.</p>
+<p><code>ze_daemon_applies_total{about="interfaces",result="started"}</code> rises when an apply starts to
+work on the DHCP clients and the router advertisements, before it takes the lock. An
+apply that was refused before that is not in it, and neither is a reload without a change.
+Nothing counts the end, so an apply that hangs looks like one that ended.</p>
+<!-- test: internal/component/iface/metric_link_test.go TestLinkEventCountsForTheInterfaceOfItsDevice -->
 <p>The two <code>iface-ra</code> counters carry one <code>interface</code> label each.
 <code>ze_iface_ra_sent_total</code> counts every Router Advertisement put on the wire.
 <code>ze_iface_ra_solicited_total</code> counts the subset that answered a Router
@@ -1817,16 +2062,27 @@ restart and once the session ends. Read together: a client at 1 on IPv6CP and
 0 on delegated prefixes has IPv6 on the WAN but no delegation for the LAN.
 <code>ze_pppoe_client_renegotiations_total{name}</code> counts network-phase LCP
 renegotiations the client started.</p>
-<p><code>ze_interface_bond_members_active{name,mode}</code> and
-<code>ze_interface_bond_members_configured{name,mode}</code> report active and configured
-member counts for each bond interface that returns <code>BondInfo</code>. They publish
-even when interface byte and packet <code>Stats</code> are nil. Active-member counting
-uses <code>bondMemberIsActive</code>, shared with <code>doctor-iface-bond-degraded</code>. For
+<p><code>ze_interface_members{about="bond"}</code> has two numbers for each bond of the
+configuration. <code>configured</code> is what the configuration says, and it is there
+before the first listing. <code>active</code> comes from the listing of each second, also
+when the listing has no traffic counters for the bond. It is counted with
+<code>bondMemberIsActive</code>, which <code>doctor-iface-bond-degraded</code> uses too. For
 <code>802.3ad</code>, a member counts as active only when <code>mii-status</code> is <code>up</code> (when
-reported) and <code>actor-state</code> contains both <code>collecting</code> and <code>distributing</code>. Configured counts
-come from the last applied interface configuration (or from live <code>members</code> when
-no config entry is recorded). When a bond changes <code>mode</code> or is removed,
-<code>cleanStaleBondMetrics</code> deletes the stale <code>(name, mode)</code> series.</p>
+reported) and <code>actor-state</code> contains both <code>collecting</code> and <code>distributing</code>. No
+label has the mode of the bond, because the mode can change while the bond
+exists. A bond without its device is <code>missing</code>, and one whose members the
+listing does not have is <code>unreadable</code>. <code>active</code> keeps its last value in both
+cases, so trust it in the state <code>present</code> only. Every other interface has the
+state <code>not-configured</code> and no number, also a bond that somebody made by hand.</p>
+<!-- test: internal/component/iface/rate_bond_test.go TestBondMetricsGauges -->
+<p><code>ze_network_instance_interfaces</code> counts the interfaces whose master is the VRF
+device that Ze made for the instance. <code>default</code> counts the interfaces that are in
+no VRF device. The VRF devices count nowhere. An interface under a bridge or a bond
+that is in a VRF device counts nowhere either, because the bridge or the bond
+stands for it. When the VRF device is gone, the state is <code>missing</code> and the number is 0.
+The listing of VPP has no VRF device. So with <code>interface backend vpp</code> each named
+instance is <code>missing</code> with 0, and its interfaces count for <code>default</code>.</p>
+<!-- test: internal/component/iface/instance_metric_test.go TestInstanceMetricFollowsTheKernel, TestInstanceStateTellsGoneFromEmpty, TestDefaultInstanceCountsWhatNoInstanceHas -->
 <p>The LAN resolver's <code>ze_dns_resolver_queries_total</code> counts answered queries
 only: a query dropped by the rate or the outstanding bound gets no reply and
 is counted by <code>ze_dns_resolver_rate_limited_total</code> or
@@ -1852,7 +2108,9 @@ for a named network instance). When a named instance's <code>bgp</code> block is
 the BGP reactor and <code>bgp-rib</code> delete its gauge label cells so removed VRFs
 leave no stale gauges behind. Shared process-wide cache gauges
 (<code>ze_attr_pool_*</code>, <code>ze_rpki_vrps_cached</code>, <code>ze_rpki_sessions_active</code>) omit
-<code>network_instance</code>.</p>
+<code>network_instance</code>. Each <code>ze_attr_pool_*</code> gauge has one series per pool of
+<code>pool.AllNamedPools</code>, <code>labels</code> and <code>rib-out</code> included.</p>
+<!-- test: internal/component/bgp/plugins/rib/pool_metrics_test.go -- TestEveryRIBPoolHasGauges -->
 <p>Every <code>ze_ospf_*</code> series carries the <code>network_instance</code> label (<code>default</code> for the
 default network instance, or the VRF name for a named network instance). When a
 named network instance is removed on reload or rollback, OSPF deletes its gauge
@@ -2017,7 +2275,8 @@ updates. A request the daemon did not take (an error, or no registry yet)
 keeps its changes and the unsent tail for the next flush; requests already
 acknowledged are not replayed. An increment made during startup is not lost.
 Per plugin the daemon holds at most <code>rpc.MetricsDeclaredMax</code> names and
-<code>rpc.MetricsSeriesMax</code> labeled series. A series past the limit, a label value
+<code>rpc.MetricsSeriesMax</code> labeled series, with <code>rpc.MetricsOctetsMax</code> octets in all
+their label values. A series past a limit, a label value
 longer than <code>rpc.MetricLabelValueMax</code> octets, a name without the <code>ze_</code> prefix,
 a name the daemon holds with another shape, a declaration too wide to fit an
 RPC frame even alone, and a value that is not finite are not forwarded, each
@@ -2034,6 +2293,29 @@ request writer. The label-value boundary is inclusive: 256 octets are accepted.
 A restarted plugin declares its metrics again and carries on from the daemon's
 values. A Go plugin outside this repository gets the same registry from
 <code>Plugin.MetricsRegistry</code>.</p>
+<p><strong>Subjects.</strong> The code of a subject is the same in both places. The publisher
+sends the subjects whose owner is the plugin that runs in the process, in the
+flush that carries the other metrics, so no owner calls it. Each flush reads
+the subjects and sends what the daemon does not have: a new object whole, then
+what changed, and a raw total as the increase. What the daemon did not take goes
+with the next flush. After the first <code>Reconcile</code> of a subject, the flush says
+once that it is complete, also when it has no object. The daemon then removes
+what an earlier process had sent and this one did not.</p>
+<p>When the process ends, the daemon shows <code>unreadable</code> for each object that is on,
+until a new process sets its states. The numbers stay and go on. The message and
+each case are in <code>docs/architecture/api/process-protocol.md</code>, "Plugin metrics".</p>
+<p>A Go plugin outside this repository declares a subject with
+<code>Plugin.DeclareSubject</code> before <code>Run</code>, and gets the same <code>Subject</code>. Its owner is
+the plugin itself:</p>
+<pre><code class="language-go">reach, err := plugin.DeclareSubject(sdk.SubjectDeclaration{
+	Target: "probe", About: "reach", Labels: []string{"probe"},
+	States:  []string{"up", "down", "unreadable"},
+	Numbers: []sdk.NumberDeclaration{{Type: "runs_total", Kind: sdk.NumberCounter}},
+})
+</code></pre>
+<p>The daemon refuses a subject that Ze or another plugin has, with one WARN line.
+A set of states counts as one series in the limits, and a name counts again for
+each <code>about</code>.</p>
 <p>Label values MUST be valid UTF-8: the publisher refuses malformed bytes before
 JSON can replace them and change a series' identity. A valid empty-string
 label and the Unicode replacement character are accepted normally. <code>Delete</code>
@@ -2224,10 +2506,10 @@ The publisher keeps no released label sets in its custody map.</p>
         <footer>
             <div class="footer-inner">
                 <div class="footer-bottom">
-                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <span class="footer-copyright">© 2025-2027 Thomas Mangin.</span>
                     <a href="../../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 31 December 2026 09:21 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 2 January 2027 09:00 UTC</span>
                 </div>
             </div>
         </footer>

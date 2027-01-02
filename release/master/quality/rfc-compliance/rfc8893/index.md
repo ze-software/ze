@@ -15,7 +15,7 @@ what Ze has
 | One polarity, unexcused | 0 | of 4 mandatory requirements | one direction is tested, the other is neither tested nor excused, and nothing states which |
 | Partial test coverage | 0 | of 4 mandatory requirements | scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit |
 | Declared gap or no test | 0 | of 4 mandatory requirements | the requirements the summary declares a gap for, which say what Ze does not do yet, plus the ones no test carries and no annotation excuses. The at-a-glance table lists them apart: declared gaps (at every level), and mandatory requirements with no test and no annotation |
-| Tests shown to detect a fault | 11 | 11 of 11 tests linked to requirements | each test was observed to fail when the code it checks was deliberately broken. The test and its stated claim are checked against the saved record for changes (changing the implementation code alone does not invalidate the record); the deliberate fault is not run again. A requirement Ze's own code performs counts as Ze verified once at least one linked test covering it has a current fault-detection record (while the compliance gate still requires both positive and negative tests unless annotated), unless the Linux kernel or a library Ze uses performs the behavior |
+| Tests shown to detect a fault | 12 | 12 of 12 tests linked to requirements | each test was observed to fail when the code it checks was deliberately broken. The test and its stated claim are checked against the saved record for changes (changing the implementation code alone does not invalidate the record); the deliberate fault is not run again. A requirement Ze's own code performs counts as Ze verified once at least one linked test covering it has a current fault-detection record (while the compliance gate still requires both positive and negative tests unless annotated), unless the Linux kernel or a library Ze uses performs the behavior |
 | Audit verdicts | 4 | of 4 mandatory requirements reviewed | 0 weak, wrong or unimplemented, 0 no longer current. Each is named below under its own requirement id |
 
 ### Neutral
@@ -71,10 +71,10 @@ A color names what the measure MEANS, not how well Ze scores on it. Green is a g
 | Declared gaps a test demonstrates | 0 |
 | Mandatory requirements with no test and no annotation | 0 |
 | Nightly-only evidence | 0 |
-| Test tags | 11 |
-| Tests linked to requirements | 11 |
+| Test tags | 12 |
+| Tests linked to requirements | 12 |
 | Recorded audit verdicts | 4 |
-| Fault test records | 11 |
+| Fault test records | 12 |
 | Summary | `standards/rfc/short/rfc8893.md` |
 | Requirement table | `standards/rfc/requirements/rfc8893.md` |
 | RFC text | `standards/rfc/full/rfc8893.txt` |
@@ -153,10 +153,10 @@ Source: [data/rfc/rfc8893.json](../../../../../data/rfc/rfc8893.json).
 
 | Requirement | Text | Level | Section | Tests |
 |---|---|---|---|---|
-| `RFC8893-1-1` | A validating BGP speaker MUST apply Route Origin Validation policy semantics (see Section 2 of [RFC6811] and Section 4 of [RFC8481]) after applying any egress configuration and policy. (§1) | MUST | 1 | **positive:** `unit/verify` [`TestRFC8893EgressValidationAppliesAfterEgressConfigAndPolicy`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8893_egress_validation_test.go#L179). **positive:** `unit/verify` [`TestRPKIPluginPublishesOriginValidatorSeam`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rfc8893_policy_seam_test.go#L16). **negative:** `unit/verify` [`TestRFC8893EgressValidationRejectsRouteInvalidAfterEgressConfigAndPolicy`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8893_egress_validation_test.go#L339) |
-| `RFC8893-1-2` | Any AS_PATH modifications resulting in effective origin AS change MUST be taken into account. (§1) | MUST | 1 | **positive:** `unit/verify` [`TestRFC8893ASPathModificationsChangingEffectiveOriginAS`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8893_egress_validation_test.go#L452). **negative:** `unit/verify` [`TestRFC8893ASPathModificationToUnauthorizedOriginIsRejected`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8893_egress_validation_test.go#L574) |
-| `RFC8893-3-1` | BGP implementations supporting RPKI-based origin validation MUST provide the same policy configuration primitives for decisions based on the validation state available for use in ingress, redistribution, and egress policies. (§3) | MUST | 3 | **positive:** `unit/verify` [`TestRFC8893RedistributePolicyFiltersByRPKIValidationState`](https://github.com/ze-software/ze/blob/main/internal/plugins/redistribute/rfc8893_redistribute_validation_test.go#L24). **positive:** `unit/verify` [`TestRFC8893SamePolicyPrimitiveAcrossIngressRedistributionAndEgress`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8893_egress_validation_test.go#L648). **negative:** `unit/verify` [`TestRFC8893RedistributeInactiveValidatorRefusesValidMatch`](https://github.com/ze-software/ze/blob/main/internal/plugins/redistribute/rfc8893_redistribute_validation_test.go#L117). **negative:** `unit/verify` [`TestRFC8893ValidationStatePrimitiveRefusesInvalidConfigAndInactiveValidator`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8893_egress_validation_test.go#L711) |
-| `RFC8893-3-2` | When applied to egress policy, validation state MUST be determined using the effective origin AS of the route as it will (or would) be announced to the peer. (§3) | MUST | 3 | **positive:** `unit/verify` [`TestRFC8893EgressValidationUsesEffectiveAnnouncedOriginAS`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8893_egress_validation_test.go#L786). **negative:** `unit/verify` [`TestRFC8893EgressValidationDoesNotUseStaleReceivedOriginAS`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8893_egress_validation_test.go#L872) |
+| `RFC8893-1-1` | A validating BGP speaker MUST apply Route Origin Validation policy semantics (see Section 2 of [RFC6811] and Section 4 of [RFC8481]) after applying any egress configuration and policy. (§1) | MUST | 1 | **positive:** `unit/verify` [`TestRFC8893EgressValidationAppliesAfterEgressConfigAndPolicy`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8893_egress_validation_test.go#L179). **positive:** `unit/verify` [`TestRFC8893StaleReadvertiseKeepsRouteTurnedValid`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8893_stale_readvertise_test.go#L128). **negative:** `unit/verify` [`TestRFC8893EgressValidationRejectsRouteInvalidAfterEgressConfigAndPolicy`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8893_egress_validation_test.go#L348). **negative:** `unit/verify` [`TestRFC8893StaleReadvertiseWithdrawsRouteTurnedInvalid`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8893_stale_readvertise_test.go#L95) |
+| `RFC8893-1-2` | Any AS_PATH modifications resulting in effective origin AS change MUST be taken into account. (§1) | MUST | 1 | **positive:** `unit/verify` [`TestRFC8893ASPathModificationsChangingEffectiveOriginAS`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8893_egress_validation_test.go#L461). **negative:** `unit/verify` [`TestRFC8893ASPathModificationToUnauthorizedOriginIsRejected`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8893_egress_validation_test.go#L583) |
+| `RFC8893-3-1` | BGP implementations supporting RPKI-based origin validation MUST provide the same policy configuration primitives for decisions based on the validation state available for use in ingress, redistribution, and egress policies. (§3) | MUST | 3 | **positive:** `unit/verify` [`TestRFC8893RedistributePolicyFiltersByRPKIValidationState`](https://github.com/ze-software/ze/blob/main/internal/plugins/redistribute/rfc8893_redistribute_validation_test.go#L24). **positive:** `unit/verify` [`TestRFC8893SamePolicyPrimitiveAcrossIngressRedistributionAndEgress`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8893_egress_validation_test.go#L657). **negative:** `unit/verify` [`TestRFC8893RedistributeInactiveValidatorRefusesValidMatch`](https://github.com/ze-software/ze/blob/main/internal/plugins/redistribute/rfc8893_redistribute_validation_test.go#L117). **negative:** `unit/verify` [`TestRFC8893ValidationStatePrimitiveRefusesInvalidConfigAndInactiveValidator`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8893_egress_validation_test.go#L720) |
+| `RFC8893-3-2` | When applied to egress policy, validation state MUST be determined using the effective origin AS of the route as it will (or would) be announced to the peer. (§3) | MUST | 3 | **positive:** `unit/verify` [`TestRFC8893EgressValidationUsesEffectiveAnnouncedOriginAS`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8893_egress_validation_test.go#L795). **negative:** `unit/verify` [`TestRFC8893EgressValidationDoesNotUseStaleReceivedOriginAS`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8893_egress_validation_test.go#L881) |
 | `RFC8893-4-1` | It SHOULD be possible to specify a selective origin validation policy to be applied after any existing non-validating outbound policies. (§4) | SHOULD | 4 | **positive:** no positive test. **negative:** no negative test |
 | `RFC8893-4-2` | An implementation SHOULD be able to list announcements that were not sent to a peer, e.g., because they were marked Invalid, as long as the router still has them in memory. (§4) | SHOULD | 4 | **positive:** no positive test. **negative:** no negative test |
 
@@ -172,13 +172,14 @@ A test reads not verified when no record shows it failing after a deliberate fau
 
 A validating BGP speaker MUST apply Route Origin Validation policy semantics (see Section 2 of [RFC6811] and Section 4 of [RFC8481]) after applying any egress configuration and policy. (§1)
 
-Audit verdict: enforced (the tests do what the requirement demands), fresh. Independent re-audit against RFC 8893 Section 1 ('A validating BGP speaker MUST apply Route Origin Validation policy semantics (see Section 2 of [RFC6811] and Section 4 of [RFC8481]) after applying any egress configuration and policy') after stale batch split handling (settleStaleLoss) and filterAllowance plumbing landed in filter_ordered.go, filter_library.go, and stale_readvertise_chain.go. All three tagged tests are unchanged with verified mutant discrimination records; runEgressPolicyChainASN4ForPeer and runStaleChainWithMeta still skip RPKI validation during Pass 1 and invoke runPostEgressRPKIValidation strictly after non-validating egress policy and final judges, and validateOriginForPolicy, captureOriginatedFacts, traceLibraryChain, and traceLibraryChainWithGroups are unchanged.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Independent rejudgment 2027-01-01 by reading, no test and no break run by the auditor. RFC 8893 Section 1: 'A validating BGP speaker MUST apply Route Origin Validation policy semantics (see Section 2 of [RFC6811] and Section 4 of [RFC8481]) after applying any egress configuration and policy.' Every place that runs an export chain holding rpki-validation-state members defers them and runs them last, and each is reached in both directions, Invalid that becomes Valid and Valid that becomes Invalid: runEgressPolicyChainASN4ForPeer, which the forward rails and the gate of originated routes share, also through a live forward with as-override; runStaleChainWithMeta, for a route Ze originates; traceLibraryChain, the dry run; and evaluateStaleForwardWholeChain, for a received route offered again after its export policy changed. The last one was the gap: TestRFC8893StaleReadvertiseKeepsRouteTurnedValid and TestRFC8893StaleReadvertiseWithdrawsRouteTurnedInvalid read the second send from the connection, require the validator to have been asked about the origin AS that is sent and no other, and repeat the offer with the authorization moved, so nothing else explains the answer. Their records break the deferral in the first pass and the last block. The remaining export-direction run, defaultOriginateFilterDecision, judges the condition of default-originate with one plugin filter and holds no validation member; the default route it admits still passes the export gate.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8893EgressValidationRejectsRouteInvalidAfterEgressConfigAndPolicy`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8893_egress_validation_test.go#L339) | unit/verify | mutant, verified |
-| positive | [`TestRPKIPluginPublishesOriginValidatorSeam`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/plugins/rpki/rfc8893_policy_seam_test.go#L16) | unit/verify | mutant, verified |
+| negative | [`TestRFC8893EgressValidationRejectsRouteInvalidAfterEgressConfigAndPolicy`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8893_egress_validation_test.go#L348) | unit/verify | mutant, verified |
+| negative | [`TestRFC8893StaleReadvertiseWithdrawsRouteTurnedInvalid`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8893_stale_readvertise_test.go#L95) | unit/verify | mutant, verified |
 | positive | [`TestRFC8893EgressValidationAppliesAfterEgressConfigAndPolicy`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8893_egress_validation_test.go#L179) | unit/verify | mutant, verified |
+| positive | [`TestRFC8893StaleReadvertiseKeepsRouteTurnedValid`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8893_stale_readvertise_test.go#L128) | unit/verify | mutant, verified |
 
 ### [`RFC8893-1-2`](#rfc8893-1-2)
 
@@ -188,8 +189,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Inde
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8893ASPathModificationToUnauthorizedOriginIsRejected`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8893_egress_validation_test.go#L574) | unit/verify | mutant, verified |
-| positive | [`TestRFC8893ASPathModificationsChangingEffectiveOriginAS`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8893_egress_validation_test.go#L452) | unit/verify | mutant, verified |
+| negative | [`TestRFC8893ASPathModificationToUnauthorizedOriginIsRejected`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8893_egress_validation_test.go#L583) | unit/verify | mutant, verified |
+| positive | [`TestRFC8893ASPathModificationsChangingEffectiveOriginAS`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8893_egress_validation_test.go#L461) | unit/verify | mutant, verified |
 
 ### [`RFC8893-3-1`](#rfc8893-3-1)
 
@@ -199,9 +200,9 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Inde
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8893ValidationStatePrimitiveRefusesInvalidConfigAndInactiveValidator`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8893_egress_validation_test.go#L711) | unit/verify | mutant, verified |
+| negative | [`TestRFC8893ValidationStatePrimitiveRefusesInvalidConfigAndInactiveValidator`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8893_egress_validation_test.go#L720) | unit/verify | mutant, verified |
 | negative | [`TestRFC8893RedistributeInactiveValidatorRefusesValidMatch`](https://github.com/ze-software/ze/blob/main/internal/plugins/redistribute/rfc8893_redistribute_validation_test.go#L117) | unit/verify | mutant, verified |
-| positive | [`TestRFC8893SamePolicyPrimitiveAcrossIngressRedistributionAndEgress`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8893_egress_validation_test.go#L648) | unit/verify | mutant, verified |
+| positive | [`TestRFC8893SamePolicyPrimitiveAcrossIngressRedistributionAndEgress`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8893_egress_validation_test.go#L657) | unit/verify | mutant, verified |
 | positive | [`TestRFC8893RedistributePolicyFiltersByRPKIValidationState`](https://github.com/ze-software/ze/blob/main/internal/plugins/redistribute/rfc8893_redistribute_validation_test.go#L24) | unit/verify | mutant, verified |
 
 ### [`RFC8893-3-2`](#rfc8893-3-2)
@@ -212,8 +213,8 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Inde
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
-| negative | [`TestRFC8893EgressValidationDoesNotUseStaleReceivedOriginAS`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8893_egress_validation_test.go#L872) | unit/verify | mutant, verified |
-| positive | [`TestRFC8893EgressValidationUsesEffectiveAnnouncedOriginAS`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8893_egress_validation_test.go#L786) | unit/verify | mutant, verified |
+| negative | [`TestRFC8893EgressValidationDoesNotUseStaleReceivedOriginAS`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8893_egress_validation_test.go#L881) | unit/verify | mutant, verified |
+| positive | [`TestRFC8893EgressValidationUsesEffectiveAnnouncedOriginAS`](https://github.com/ze-software/ze/blob/main/internal/component/bgp/reactor/rfc8893_egress_validation_test.go#L795) | unit/verify | mutant, verified |
 
 ## Requirement list review
 

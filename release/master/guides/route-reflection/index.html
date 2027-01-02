@@ -338,7 +338,7 @@ A later repeated join cannot remove a replacement or clear its pressure state.</
 </ol>
 <p>Overflow uses a two-tier pool: per-peer pools (64 slots) absorb steady-state traffic, and a shared MixedBufMux overflow pool (auto-sized from peer prefix maximums, overridable via <code>ze.fwd.pool.size</code> byte budget) bounds overflow memory. When the overflow pool is exhausted, items proceed without a pool handle and a warning is logged. Routes are never dropped -- missing a route update is worse than using extra memory. Prometheus metrics expose per-destination overflow depth (<code>ze_bgp_overflow_items</code>), per-source overflow ratio (<code>ze_bgp_overflow_ratio</code>), and global pool utilization (<code>ze_bgp_pool_used_ratio</code>).</p>
 <h3 id="convergent-replay">Convergent Replay</h3>
-<p>When a peer reconnects, the route server replays eligible stored routes from other peers (import-filtered pre-policy entries retained for <code>rs-client true</code> peers under RFC 7947 Section 2.1 are skipped by <code>walkReplayRoutes</code>, <code>replayPathCommand</code>, and <code>routeEligible</code>, so denied routes are never selected or re-advertised):</p>
+<p>When a peer reconnects, the route server replays eligible stored routes from other peers (import-filtered pre-policy entries retained for <code>rs-client true</code> peers under RFC 7947 Section 2.1 are skipped by <code>walkReplayRoutesLocked</code>, <code>replayPathCommand</code>, and <code>routeEligible</code>, so denied routes are never selected or re-advertised):</p>
 <ol>
 <li>Full snapshot replay of non-FlowSpec routes from adj-rib-in</li>
 <li>Delta loop catches those routes received during replay</li>
@@ -620,10 +620,10 @@ announcement can keep the previous one.</p>
         <footer>
             <div class="footer-inner">
                 <div class="footer-bottom">
-                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <span class="footer-copyright">© 2025-2027 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 31 December 2026 09:21 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 2 January 2027 09:00 UTC</span>
                 </div>
             </div>
         </footer>

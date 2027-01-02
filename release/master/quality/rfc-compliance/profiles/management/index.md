@@ -8,8 +8,8 @@ Figures as of the last build, read from [data/rfc/profiles/management.json](../.
 
 ## Figures
 
-- **MUST bar**: Ze verified 63, Not built 69
-- **Overview bar**: Ze MUST verified 63, Not owed 4, Not assessed 30, Not built 69
+- **MUST bar**: Ze verified 62, Not built 70
+- **Overview bar**: Ze MUST verified 62, Not owed 4, Not assessed 30, Not built 70
 
 | Figure | Rows |
 |---|---|
@@ -18,13 +18,13 @@ Figures as of the last build, read from [data/rfc/profiles/management.json](../.
 | Mandatory requirements complete | not complete |
 | MUST rows | 136 |
 | MUST rows kept (the MUST bar) | 132 |
-| Ze verified | 63 |
+| Ze verified | 62 |
 | OS verified | 0 |
 | Tests awaiting verification | 0 |
 | OS testing gap | 0 |
 | Exclusion unchecked | 0 |
 | Not assessed | 0 |
-| Not built | 69 |
+| Not built | 70 |
 | MUST rows not owed | 4 |
 | MUST not owed: feature-declined | 0 |
 | MUST not owed: linux-limit | 0 |
@@ -52,7 +52,7 @@ The RFCs are listed with the standards they build on first. An RFC appears one l
 
 | RFC | Title | MUST bar | Overview bar |
 |---|---|---|---|
-| [RFC 7950](../../rfc7950/) | The YANG 1.1 Data Modeling Language | Ze verified 37, Not built 54 | Ze MUST verified 37, Not built 54 |
+| [RFC 7950](../../rfc7950/) | The YANG 1.1 Data Modeling Language | Ze verified 36, Not built 55 | Ze MUST verified 36, Not built 55 |
 | [OPENCONFIG-GNMI-AUTHENTICATION](../../openconfig-gnmi-authentication/) | gNMI Authentication and Encryption | Ze verified 15, Not built 5 | Ze MUST verified 15, Not assessed 3, Not built 5 |
 
 ### Level 2

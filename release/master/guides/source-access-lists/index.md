@@ -327,6 +327,13 @@ entry gains `allow-from` and `deny-from`:
 - **Monitoring:** Socket service refusals are exported per service as
   `ze_<service>_source_refused_total{reason="denied"|"not-allowed"}` and never
   logged above debug level per packet. See [Monitoring](../monitoring/index.md#service-source-access-refusal-metrics).
+- **Connection limits:** Each listener of the web interface, REST, gRPC, gNMI, MCP,
+  SSH, the looking glass, the metrics exporter, the image server and the BMP
+  receiver holds at most 4096 connections, and at most 256 from one source. A source
+  is one IPv4 address or one IPv6 /64. Loopback has no limit of its own, so a
+  reverse proxy on the router can carry every client. A connection past a limit is
+  closed at once and counted with `reason="full"` or `reason="per-source"`.
+  <!-- source: internal/core/sourceaccess/limit.go -- connectionsMax, connectionsPerSourceMax -->
 <!-- source: internal/core/network/exposure.go -- Exposure.Plan -->
 <!-- source: internal/core/sourceaccess/policy.go -- Counters.Admit -->
 

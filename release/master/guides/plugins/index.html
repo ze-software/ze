@@ -1163,7 +1163,7 @@ deliver messages omitted from the list, such as replay requests.</p>
 </tr>
 <tr>
 <td><code>bgp-adj-rib-in</code></td>
-<td>Adj-RIB-In (raw hex replay, auto-replays on peer-up, retains pre-policy filtered UPDATEs for <code>rs-client true</code> peers, reads <code>policy</code> via <code>ConfigReads</code> for <code>community-list</code>/<code>as-path-list</code> inspection, and asks <code>bgp-rib</code> for path selection via <code>request bgp rib query-selected</code>)</td>
+<td>Adj-RIB-In (keeps received routes, auto-replays on peer-up, retains pre-policy filtered UPDATEs for <code>rs-client true</code> peers, reads <code>policy</code> via <code>ConfigReads</code> for <code>community-list</code>/<code>as-path-list</code> inspection, and asks <code>bgp-rib</code> for path selection via <code>request bgp rib query-selected</code>)</td>
 <td>Receives incoming <code>bgp:update</code> and <code>bgp:update-filtered</code> events and peer state changes. Requests path selection and sends UPDATEs.</td>
 </tr>
 <tr>
@@ -2555,10 +2555,10 @@ the new rights.</p>
         <footer>
             <div class="footer-inner">
                 <div class="footer-bottom">
-                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <span class="footer-copyright">© 2025-2027 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 31 December 2026 22:15 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 2 January 2027 09:00 UTC</span>
                 </div>
             </div>
         </footer>

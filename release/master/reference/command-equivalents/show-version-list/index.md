@@ -15,7 +15,7 @@ Vendor map last reviewed 21 December 2026.
 - Subcommands: none: this command takes no subcommand
 - Answer shape: tab
 - Address fields: none
-- Column order: release\, latest\, selected\, daemon\-running\, owner\, path\, vpp\-bundle\, vpp\-on\-disk
+- Column order: release\, latest\, selected\, daemon\-running\, owner\, path\, vpp\-bundle
 - Pipes, always: json\, ndjson\, table\, text\, yaml\, raw\, transpose\, vertical\, wide\, no\-more\, save\, status\, summary\, get\, depth\, recursive\, where\, match\, exclude\, sort\, count\, first\, last\, select\, hide\, fill
 - Pipes, on its rows: none
 - Pipes, while streaming: log

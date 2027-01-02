@@ -195,7 +195,7 @@
 </tr>
 <tr>
 <td>Leak routes between VRFs</td>
-<td class="cell-yes"><span role="img" aria-label="Yes">✓</span> (per-family import from <instance> rules, zero-copy BGP-to-BGP inside bgp-rib) <details class="comparison-evidence"><summary aria-label="Evidence for Ze, Leak routes between VRFs"><span aria-hidden="true">i</span></summary><span class="comparison-note">Network instances import routes from other instances or default via per-family (ipv4/ipv6) filters under network import and network instance &lt;name&gt; import. Inside bgp-rib, BGP-to-BGP VRF leaking projects best paths directly between VRF tables sharing attrpool.Handle references zero-copy with full path attributes preserved and transitive re-leaking blocked. <a href="https://github.com/ze-software/ze/blob/ef56d16ff3527d2e5317dc44f306301b157aad62/internal/component/bgp/plugins/rib/rib_leak.go" target="_blank" rel="noopener">Source. Reviewed 2026-12-28</a> <a href="https://github.com/ze-software/ze/blob/ef56d16ff3527d2e5317dc44f306301b157aad62/internal/component/config/redistribute/yang/ze-instance-import-conf.yang" target="_blank" rel="noopener">Source 2</a></span></details></td>
+<td class="cell-yes"><span role="img" aria-label="Yes">✓</span> (per-family import from <instance> rules, zero-copy BGP-to-BGP inside bgp-rib) <details class="comparison-evidence"><summary aria-label="Evidence for Ze, Leak routes between VRFs"><span aria-hidden="true">i</span></summary><span class="comparison-note">Network instances import routes from other instances or default via per-family (ipv4/ipv6) filters under network import and network instance &lt;name&gt; import. Inside bgp-rib, BGP-to-BGP VRF leaking projects best paths directly between VRF tables sharing attribute references zero-copy with full path attributes preserved and transitive re-leaking blocked. <a href="https://github.com/ze-software/ze/blob/ef56d16ff3527d2e5317dc44f306301b157aad62/internal/component/bgp/plugins/rib/rib_leak.go" target="_blank" rel="noopener">Source. Reviewed 2026-12-28</a> <a href="https://github.com/ze-software/ze/blob/ef56d16ff3527d2e5317dc44f306301b157aad62/internal/component/config/redistribute/yang/ze-instance-import-conf.yang" target="_blank" rel="noopener">Source 2</a></span></details></td>
 <td class="cell-yes"><span role="img" aria-label="Yes">✓</span> (pipe protocol, or L3VPN route targets) <details class="comparison-evidence"><summary aria-label="Evidence for BIRD 3, Leak routes between VRFs"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://bird.nic.cz/doc/bird-3.4.1.html#l3vpn" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a></span></details></td>
 <td class="cell-yes"><span role="img" aria-label="Yes">✓</span> (pipe protocol, or L3VPN route targets) <details class="comparison-evidence"><summary aria-label="Evidence for BIRD 2, Leak routes between VRFs"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://bird.nic.cz/doc/bird-2.20.1.html#l3vpn" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a></span></details></td>
 <td class="cell-yes"><span role="img" aria-label="Yes">✓</span> (<code>import vrf</code>) <details class="comparison-evidence"><summary aria-label="Evidence for FRR, Leak routes between VRFs"><span aria-hidden="true">i</span></summary><span class="comparison-note"><a href="https://github.com/FRRouting/frr/blob/frr-10.7.1/doc/user/bgp.rst#L3593-L3598" target="_blank" rel="noopener">Source. Reviewed 2026-12-26</a></span></details></td>
@@ -305,10 +305,10 @@ signals peers before closing sessions.</p>
         <footer>
             <div class="footer-inner">
                 <div class="footer-bottom">
-                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <span class="footer-copyright">© 2025-2027 Thomas Mangin.</span>
                     <a href="../../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 28 December 2026 00:22 UTC · Updated 31 December 2026 09:53 UTC</span>
+                    <span class="footer-published">Published 28 December 2026 00:22 UTC · Updated 2 January 2027 09:00 UTC</span>
                 </div>
             </div>
         </footer>

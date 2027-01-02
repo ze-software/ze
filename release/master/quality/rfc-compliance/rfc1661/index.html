@@ -132,7 +132,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <article class="rfc-card rfc-ok"><span>One polarity plus reason</span><strong>10</strong><b>of 85 mandatory requirements</b><p>the requirement admits no counter-case, so one polarity plus a recorded reason supplies the complete test coverage required</p></article>
 <article class="rfc-card rfc-ok"><span>One polarity, unexcused</span><strong>0</strong><b>of 85 mandatory requirements</b><p>one direction is tested, the other is neither tested nor excused, and nothing states which</p></article>
 <article class="rfc-card rfc-ok"><span>Partial test coverage</span><strong>0</strong><b>of 85 mandatory requirements</b><p>scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit</p></article>
-<article class="rfc-card rfc-ok"><span>Tests shown to detect a fault</span><strong>215</strong><b>215 of 272 tests linked to requirements, 57 with no fault record, 0 with a recorded reason for having no fault test and 0 with outdated fault tests</b><p>each test was observed to fail when the code it checks was deliberately broken. The test and its stated claim are checked against the saved record for changes (changing the implementation code alone does not invalidate the record); the deliberate fault is not run again. A requirement Ze&#39;s own code performs counts as Ze verified once at least one linked test covering it has a current fault-detection record (while the compliance gate still requires both positive and negative tests unless annotated), unless the Linux kernel or a library Ze uses performs the behavior</p></article>
+<article class="rfc-card rfc-ok"><span>Tests shown to detect a fault</span><strong>221</strong><b>221 of 278 tests linked to requirements, 57 with no fault record, 0 with a recorded reason for having no fault test and 0 with outdated fault tests</b><p>each test was observed to fail when the code it checks was deliberately broken. The test and its stated claim are checked against the saved record for changes (changing the implementation code alone does not invalidate the record); the deliberate fault is not run again. A requirement Ze&#39;s own code performs counts as Ze verified once at least one linked test covering it has a current fault-detection record (while the compliance gate still requires both positive and negative tests unless annotated), unless the Linux kernel or a library Ze uses performs the behavior</p></article>
 </div>
 <h3>Negative</h3>
 <p>what Ze owes</p>
@@ -251,16 +251,16 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>0</td>
 </tr>
 <tr><td>Test tags</td>
-<td>272</td>
+<td>278</td>
 </tr>
 <tr><td>Tests linked to requirements</td>
-<td>272</td>
+<td>278</td>
 </tr>
 <tr><td>Recorded audit verdicts</td>
 <td>66</td>
 </tr>
 <tr><td>Fault test records</td>
-<td>215</td>
+<td>221</td>
 </tr>
 <tr><td>Summary</td>
 <td><code>standards/rfc/short/rfc1661.md</code></td>
@@ -434,10 +434,16 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>2</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC1661-2-1">
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc1661_protocol_values_test.go#L57" title="internal/component/l2tp/pppoeclient/rfc1661_protocol_values_test.go" target="_blank" rel="noopener"><code>TestRFC1661ClientWritesCompliantProtocolValues</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_test.go#L233" title="internal/component/l2tp/ppp/rfc1661_test.go" target="_blank" rel="noopener"><code>TestRFC1661CompliantProtocolRecognized</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_clauses_test.go#L48" title="internal/component/l2tp/ppp/rfc1661_clauses_test.go" target="_blank" rel="noopener"><code>TestRFC1661ProtocolWithOddHighOctetTreatedUnrecognized</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_protocol_values_test.go#L61" title="internal/component/l2tp/ppp/rfc1661_protocol_values_test.go" target="_blank" rel="noopener"><code>TestRFC1661ServerWritesCompliantProtocolValues</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoe/dataplane/vpp/rfc1661_ipv6_protocol_test.go#L88" title="internal/component/l2tp/pppoe/dataplane/vpp/rfc1661_ipv6_protocol_test.go" target="_blank" rel="noopener"><code>TestVPPIPv6CarrierWritesLiteralDHCPv6</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc1661_noncompliant_protocol_test.go#L255" title="internal/component/l2tp/pppoeclient/rfc1661_noncompliant_protocol_test.go" target="_blank" rel="noopener"><code>TestRFC1661ClientIgnoresNonCompliantProtocols</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc1661_noncompliant_protocol_test.go#L147" title="internal/component/l2tp/pppoeclient/rfc1661_noncompliant_protocol_test.go" target="_blank" rel="noopener"><code>TestRFC1661ClientRejectsNonCompliantProtocols</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_test.go#L198" title="internal/component/l2tp/ppp/rfc1661_test.go" target="_blank" rel="noopener"><code>TestRFC1661NonCompliantProtocolTreatedUnrecognized</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_clauses_test.go#L49" title="internal/component/l2tp/ppp/rfc1661_clauses_test.go" target="_blank" rel="noopener"><code>TestRFC1661ProtocolWithOddHighOctetTreatedUnrecognized</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_clauses_test.go#L51" title="internal/component/l2tp/ppp/rfc1661_clauses_test.go" target="_blank" rel="noopener"><code>TestRFC1661ProtocolWithOddHighOctetTreatedUnrecognized</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_auth_protocol_test.go#L96" title="internal/component/l2tp/ppp/rfc1661_auth_protocol_test.go" target="_blank" rel="noopener"><code>TestRFC1661ServerAuthenticationReadsNoNonCompliantProtocol</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoe/dataplane/vpp/rfc1661_ipv6_protocol_test.go#L35" title="internal/component/l2tp/pppoe/dataplane/vpp/rfc1661_ipv6_protocol_test.go" target="_blank" rel="noopener"><code>TestRFC1661VPPReaderTakesNoNonCompliantIPv6Protocol</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc1661-2-2">RFC1661-2-2</code></td><td colspan="3"><span class="rfc-subject">The maximum length for the Information field, including Padding, but not including the Protocol field, is termed the Maximum Receive Unit (MRU), which defaults to 1500 octets. (§2)</span></td></tr>
@@ -616,7 +622,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST NOT</td>
 <td>3.7</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC1661-3.7-1">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_clauses_test.go#L378" title="internal/component/l2tp/ppp/rfc1661_clauses_test.go" target="_blank" rel="noopener"><code>TestRFC1661TerminateAckHoldsLinkForRestartTime</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_clauses_test.go#L380" title="internal/component/l2tp/ppp/rfc1661_clauses_test.go" target="_blank" rel="noopener"><code>TestRFC1661TerminateAckHoldsLinkForRestartTime</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_test.go#L559" title="internal/component/l2tp/ppp/rfc1661_test.go" target="_blank" rel="noopener"><code>TestRFC1661TerminateAckSentAndLinkHeld</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
 </div><p class="rfc-mark"><strong>{single-polarity}:</strong> on the shared L2TP and PPPoE server, the Opened+RTR edge of LCPDoTransition (internal/component/l2tp/ppp/ppp_fsm.go) lands in Stopping, and applyTransition reports the session down only once the automaton is Closed or Stopped (internal/component/l2tp/ppp/session_run.go), so after sending a Terminate-Ack that server holds the link and has no early-disconnect branch to assert. The PPPoE client waits one configured Restart time after its first Terminate-Ack in every phase (acknowledgeTerminate in internal/component/l2tp/pppoeclient/lcp_opened.go); only a local stop, a PADT, a transport or write failure, or IPv4 or IPv6 that cannot be stopped ends that wait early or skips it</p></td>
@@ -638,7 +644,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc1661_renegotiation_test.go#L126" title="internal/component/l2tp/pppoeclient/rfc1661_renegotiation_test.go" target="_blank" rel="noopener"><code>TestRFC1661ClientRenegotiatesLCPDuringAuth</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc1661_renegotiation_test.go#L189" title="internal/component/l2tp/pppoeclient/rfc1661_renegotiation_test.go" target="_blank" rel="noopener"><code>TestRFC1661ClientRenegotiatesLCPDuringIPCP</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc1661_renegotiation_test.go#L197" title="internal/component/l2tp/pppoeclient/rfc1661_renegotiation_test.go" target="_blank" rel="noopener"><code>TestRFC1661ClientRenegotiatesLCPInNetworkPhase</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_clauses_test.go#L222" title="internal/component/l2tp/ppp/rfc1661_clauses_test.go" target="_blank" rel="noopener"><code>TestRFC1661ConfigureRequestInOpenedRenegotiates</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_clauses_test.go#L224" title="internal/component/l2tp/ppp/rfc1661_clauses_test.go" target="_blank" rel="noopener"><code>TestRFC1661ConfigureRequestInOpenedRenegotiates</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_test.go#L619" title="internal/component/l2tp/ppp/rfc1661_test.go" target="_blank" rel="noopener"><code>TestRFC1661RenegotiateOnConfigureRequestInOpened</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/renegotiate_test.go#L239" title="internal/component/l2tp/ppp/renegotiate_test.go" target="_blank" rel="noopener"><code>TestRenegotiationEmitsParamsChangedNotSessionUp</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_test.go#L658" title="internal/component/l2tp/ppp/rfc1661_test.go" target="_blank" rel="noopener"><code>TestRFC1661EchoDoesNotRenegotiate</code></a></span></div>
@@ -650,7 +656,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>4.3</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC1661-4.3-2">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_test.go#L682" title="internal/component/l2tp/ppp/rfc1661_test.go" target="_blank" rel="noopener"><code>TestRFC1661NewConfigureRequestAcceptedAfterTerminateRequest</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_clauses_test.go#L263" title="internal/component/l2tp/ppp/rfc1661_clauses_test.go" target="_blank" rel="noopener"><code>TestRFC1661StoppedAfterPeerTerminateTakesNewConfigureRequest</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_clauses_test.go#L265" title="internal/component/l2tp/ppp/rfc1661_clauses_test.go" target="_blank" rel="noopener"><code>TestRFC1661StoppedAfterPeerTerminateTakesNewConfigureRequest</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>no test</code></span><span role="cell">no negative test</span></div>
 </div><p class="rfc-mark"><strong>{single-polarity}:</strong> after RTR in Opened the automaton waits in Stopping for one Restart time, where Section 4.1 gives RCR no action, then reaches Stopped, where LCPDoTransition (internal/component/l2tp/ppp/ppp_fsm.go) answers a fresh Configure-Request with irc, scr and sca or scn; after RTR in Req-Sent, Ack-Rcvd or Ack-Sent it is in Req-Sent and answers at once. No code path consults an administrative flag first, so there is no refusing counterpart to assert</p></td>
 </tr>
@@ -670,8 +676,8 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>5.1</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC1661-5.1-1">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_test.go#L708" title="internal/component/l2tp/ppp/rfc1661_test.go" target="_blank" rel="noopener"><code>TestRFC1661OpenTransmitsConfigureRequest</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_clauses_test.go#L426" title="internal/component/l2tp/ppp/rfc1661_clauses_test.go" target="_blank" rel="noopener"><code>TestRFC1661OpenTransmitsConfigureRequestOnWire</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_clauses_test.go#L427" title="internal/component/l2tp/ppp/rfc1661_clauses_test.go" target="_blank" rel="noopener"><code>TestRFC1661OpenTransmitsConfigureRequestOnWire</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_clauses_test.go#L428" title="internal/component/l2tp/ppp/rfc1661_clauses_test.go" target="_blank" rel="noopener"><code>TestRFC1661OpenTransmitsConfigureRequestOnWire</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_clauses_test.go#L429" title="internal/component/l2tp/ppp/rfc1661_clauses_test.go" target="_blank" rel="noopener"><code>TestRFC1661OpenTransmitsConfigureRequestOnWire</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_test.go#L739" title="internal/component/l2tp/ppp/rfc1661_test.go" target="_blank" rel="noopener"><code>TestRFC1661UpWithoutOpenSendsNoConfigureRequest</code></a></span></div>
 </div></td>
 </tr>
@@ -757,9 +763,9 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>5.3</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC1661-5.3-2">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_test.go#L976" title="internal/component/l2tp/ppp/rfc1661_test.go" target="_blank" rel="noopener"><code>TestRFC1661BooleanOptionsUseRejectNotNak</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_clauses_test.go#L98" title="internal/component/l2tp/ppp/rfc1661_clauses_test.go" target="_blank" rel="noopener"><code>TestRFC1661WellFormedBooleanDeclinedWithReject</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_clauses_test.go#L100" title="internal/component/l2tp/ppp/rfc1661_clauses_test.go" target="_blank" rel="noopener"><code>TestRFC1661WellFormedBooleanDeclinedWithReject</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_test.go#L998" title="internal/component/l2tp/ppp/rfc1661_test.go" target="_blank" rel="noopener"><code>TestRFC1661ValuedOptionUsesNak</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_clauses_test.go#L99" title="internal/component/l2tp/ppp/rfc1661_clauses_test.go" target="_blank" rel="noopener"><code>TestRFC1661WellFormedBooleanDeclinedWithReject</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_clauses_test.go#L101" title="internal/component/l2tp/ppp/rfc1661_clauses_test.go" target="_blank" rel="noopener"><code>TestRFC1661WellFormedBooleanDeclinedWithReject</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc1661-5.3-3">RFC1661-5.3-3</code></td><td colspan="3"><span class="rfc-subject">Each Configuration Option which is allowed only a single instance MUST be modified to a value acceptable to the Configure-Nak sender. (Section 5.3)</span></td></tr>
@@ -795,9 +801,9 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST NOT</td>
 <td>5.3</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC1661-5.3-6">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_clauses_test.go#L144" title="internal/component/l2tp/ppp/rfc1661_clauses_test.go" target="_blank" rel="noopener"><code>TestRFC1661NakFiltersAcceptableOptions</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_clauses_test.go#L146" title="internal/component/l2tp/ppp/rfc1661_clauses_test.go" target="_blank" rel="noopener"><code>TestRFC1661NakFiltersAcceptableOptions</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_test.go#L1054" title="internal/component/l2tp/ppp/rfc1661_test.go" target="_blank" rel="noopener"><code>TestRFC1661NakPreservesRequestOrder</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_clauses_test.go#L145" title="internal/component/l2tp/ppp/rfc1661_clauses_test.go" target="_blank" rel="noopener"><code>TestRFC1661NakFiltersAcceptableOptions</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_clauses_test.go#L147" title="internal/component/l2tp/ppp/rfc1661_clauses_test.go" target="_blank" rel="noopener"><code>TestRFC1661NakFiltersAcceptableOptions</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_test.go#L1082" title="internal/component/l2tp/ppp/rfc1661_test.go" target="_blank" rel="noopener"><code>TestRFC1661NakOrderFollowsRequestNotAFixedOrder</code></a></span></div>
 </div></td>
 </tr>
@@ -827,13 +833,13 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>5.4</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC1661-5.4-1">
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc1661_option_length_test.go#L250" title="internal/component/l2tp/pppoeclient/rfc1661_option_length_test.go" target="_blank" rel="noopener"><code>TestRFC1661ClientUnrecognizedTypeOutranksInvalidLength</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_clauses_test.go#L175" title="internal/component/l2tp/ppp/rfc1661_clauses_test.go" target="_blank" rel="noopener"><code>TestRFC1661ConfigureRejectForOptionRefusedByConfiguration</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_clauses_test.go#L177" title="internal/component/l2tp/ppp/rfc1661_clauses_test.go" target="_blank" rel="noopener"><code>TestRFC1661ConfigureRejectForOptionRefusedByConfiguration</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_test.go#L828" title="internal/component/l2tp/ppp/rfc1661_test.go" target="_blank" rel="noopener"><code>TestRFC1661ConfigureRejectForUnrecognizedOption</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_option_length_test.go#L544" title="internal/component/l2tp/ppp/rfc1661_option_length_test.go" target="_blank" rel="noopener"><code>TestRFC1661LCPUnrecognizedTypeOutranksInvalidLength</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_option_length_test.go#L611" title="internal/component/l2tp/ppp/rfc1661_option_length_test.go" target="_blank" rel="noopener"><code>TestRFC1661NCPUnrecognizedTypeOutranksInvalidLength</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc1661_option_length_test.go#L407" title="internal/component/l2tp/pppoeclient/rfc1661_option_length_test.go" target="_blank" rel="noopener"><code>TestRFC1661ClientAcceptsServerAuthProtocol</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc1661_option_length_test.go#L255" title="internal/component/l2tp/pppoeclient/rfc1661_option_length_test.go" target="_blank" rel="noopener"><code>TestRFC1661ClientUnrecognizedTypeOutranksInvalidLength</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_clauses_test.go#L176" title="internal/component/l2tp/ppp/rfc1661_clauses_test.go" target="_blank" rel="noopener"><code>TestRFC1661ConfigureRejectForOptionRefusedByConfiguration</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_clauses_test.go#L178" title="internal/component/l2tp/ppp/rfc1661_clauses_test.go" target="_blank" rel="noopener"><code>TestRFC1661ConfigureRejectForOptionRefusedByConfiguration</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_option_length_test.go#L616" title="internal/component/l2tp/ppp/rfc1661_option_length_test.go" target="_blank" rel="noopener"><code>TestRFC1661NCPUnrecognizedTypeOutranksInvalidLength</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_test.go#L859" title="internal/component/l2tp/ppp/rfc1661_test.go" target="_blank" rel="noopener"><code>TestRFC1661NoConfigureRejectWhenAllOptionsRecognized</code></a></span></div>
 <div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_dns_options_test.go#L81" title="internal/component/l2tp/ppp/rfc1661_dns_options_test.go" target="_blank" rel="noopener"><code>TestRFC1877ConfigureRejectEchoesUnsupportedOnly</code></a></span></div>
@@ -1874,13 +1880,18 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <p>A test reads not verified when no record shows it failing after a deliberate fault. Until then, the test has not been shown to detect a fault in the required behavior. A requirement the Linux kernel or a library Ze uses performs needs no such record.</p>
 <h3><a href="#rfc1661-2-1"><code>RFC1661-2-1</code></a></h3>
 <p>All Protocols MUST be odd; the least significant bit of the least significant octet MUST equal &#34;1&#34;.  Also, all Protocols MUST be assigned such that the least significant bit of the most significant octet equals &#34;0&#34;.  Frames received which don&#39;t comply with these rules MUST be treated as having an unrecognized Protocol. (§2)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Section 2: &#34;Frames received which don&#39;t comply with these rules MUST be treated as having an unrecognized Protocol.&#34; Each parity rule has its own input. 0xC020 (even low octet) and 0xC121 (odd high octet) each carry an Echo-Request into an Opened session, and each must draw exactly one Protocol-Reject naming that value, with the state still Opened. That is the Section 5.7 treatment of an unknown protocol, so a dispatcher that masks either octet answers with an Echo-Reply and goes red. 0xC021 with the same body must draw the Echo-Reply, so refusing every frame goes red too. The Protocol-Reject itself is now checked on the wire as Protocol 0xC021. Limits: the positive claim &#39;every Protocol value ze transmits&#39; is checked by reading seven constants from a list written in the test, and only the Protocol-Reject frame is observed. A new protocol constant would not be covered until someone adds it to the list. Reading every WriteFrame caller in ppp and pppoeclient found only those constants. The PPPoE client&#39;s refusal of such frames carries no tag for this row, and neither does the silent drop before Opened.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Independent rejudgment 2027-01-02 by reading the tree, no test and no break run by the auditor. RFC 1661 Section 2: &#39;All Protocols MUST be odd; the least significant bit of the least significant octet MUST equal &#34;1&#34;.&#39;, the matching rule for the most significant octet, and &#39;Frames received which don&#39;t comply with these rules MUST be treated as having an unrecognized Protocol.&#39; The two VPP gaps of the last audit are closed. controlSocket.Read, which compares the Protocol before the PPP session does, returns a valid Router Solicitation under 0x0056 and under 0x0157 unchanged, queues nothing and counts no discard, and the same packet under 0x0057 is queued, which shows that the carrier was open. Its record masks both parity bits. writeIPv6Control, the one writer behind Router Advertisements and DHCPv6 replies on VPP, is read as 0x00 0x57 in a literal packet, and its record writes 0x0157. The other readers are each reached under both rules: handleFrame, runPAPAuthPhase, waitCHAPLike and serveFrameAwaitingDecision in the server, and negotiateLCP, runClientAuth, runIPCP, keepaliveLoop and receiveStopping in the client, each with the right value as fence. LCP, PAP, CHAP, IPCP and IPv6CP are read from real writers of the server and of the client against literal values. Limits: one or two frames of each protocol are read and not every call of WriteFrame, so the MS-CHAPv2 writers, which pass the same constant, are not read. The Protocol field of forwarded IPv4 and IPv6 packets is written and read by Linux or by VPP, and no test here reads it.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_clauses_test.go#L49" title="internal/component/l2tp/ppp/rfc1661_clauses_test.go" target="_blank" rel="noopener"><code>TestRFC1661ProtocolWithOddHighOctetTreatedUnrecognized</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_auth_protocol_test.go#L96" title="internal/component/l2tp/ppp/rfc1661_auth_protocol_test.go" target="_blank" rel="noopener"><code>TestRFC1661ServerAuthenticationReadsNoNonCompliantProtocol</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_clauses_test.go#L51" title="internal/component/l2tp/ppp/rfc1661_clauses_test.go" target="_blank" rel="noopener"><code>TestRFC1661ProtocolWithOddHighOctetTreatedUnrecognized</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -1889,13 +1900,38 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoe/dataplane/vpp/rfc1661_ipv6_protocol_test.go#L35" title="internal/component/l2tp/pppoe/dataplane/vpp/rfc1661_ipv6_protocol_test.go" target="_blank" rel="noopener"><code>TestRFC1661VPPReaderTakesNoNonCompliantIPv6Protocol</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc1661_noncompliant_protocol_test.go#L255" title="internal/component/l2tp/pppoeclient/rfc1661_noncompliant_protocol_test.go" target="_blank" rel="noopener"><code>TestRFC1661ClientIgnoresNonCompliantProtocols</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+<tr><td>negative</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc1661_noncompliant_protocol_test.go#L147" title="internal/component/l2tp/pppoeclient/rfc1661_noncompliant_protocol_test.go" target="_blank" rel="noopener"><code>TestRFC1661ClientRejectsNonCompliantProtocols</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_clauses_test.go#L48" title="internal/component/l2tp/ppp/rfc1661_clauses_test.go" target="_blank" rel="noopener"><code>TestRFC1661ProtocolWithOddHighOctetTreatedUnrecognized</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_protocol_values_test.go#L61" title="internal/component/l2tp/ppp/rfc1661_protocol_values_test.go" target="_blank" rel="noopener"><code>TestRFC1661ServerWritesCompliantProtocolValues</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
 <td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_test.go#L233" title="internal/component/l2tp/ppp/rfc1661_test.go" target="_blank" rel="noopener"><code>TestRFC1661CompliantProtocolRecognized</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoe/dataplane/vpp/rfc1661_ipv6_protocol_test.go#L88" title="internal/component/l2tp/pppoe/dataplane/vpp/rfc1661_ipv6_protocol_test.go" target="_blank" rel="noopener"><code>TestVPPIPv6CarrierWritesLiteralDHCPv6</code></a></td>
+<td>unit/verify</td>
+<td>mutant, verified</td>
+</tr>
+<tr><td>positive</td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/pppoeclient/rfc1661_protocol_values_test.go#L57" title="internal/component/l2tp/pppoeclient/rfc1661_protocol_values_test.go" target="_blank" rel="noopener"><code>TestRFC1661ClientWritesCompliantProtocolValues</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -2291,7 +2327,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_clauses_test.go#L378" title="internal/component/l2tp/ppp/rfc1661_clauses_test.go" target="_blank" rel="noopener"><code>TestRFC1661TerminateAckHoldsLinkForRestartTime</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_clauses_test.go#L380" title="internal/component/l2tp/ppp/rfc1661_clauses_test.go" target="_blank" rel="noopener"><code>TestRFC1661TerminateAckHoldsLinkForRestartTime</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -2325,7 +2361,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_clauses_test.go#L222" title="internal/component/l2tp/ppp/rfc1661_clauses_test.go" target="_blank" rel="noopener"><code>TestRFC1661ConfigureRequestInOpenedRenegotiates</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_clauses_test.go#L224" title="internal/component/l2tp/ppp/rfc1661_clauses_test.go" target="_blank" rel="noopener"><code>TestRFC1661ConfigureRequestInOpenedRenegotiates</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -2360,7 +2396,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_clauses_test.go#L263" title="internal/component/l2tp/ppp/rfc1661_clauses_test.go" target="_blank" rel="noopener"><code>TestRFC1661StoppedAfterPeerTerminateTakesNewConfigureRequest</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_clauses_test.go#L265" title="internal/component/l2tp/ppp/rfc1661_clauses_test.go" target="_blank" rel="noopener"><code>TestRFC1661StoppedAfterPeerTerminateTakesNewConfigureRequest</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -2405,7 +2441,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_clauses_test.go#L427" title="internal/component/l2tp/ppp/rfc1661_clauses_test.go" target="_blank" rel="noopener"><code>TestRFC1661OpenTransmitsConfigureRequestOnWire</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_clauses_test.go#L429" title="internal/component/l2tp/ppp/rfc1661_clauses_test.go" target="_blank" rel="noopener"><code>TestRFC1661OpenTransmitsConfigureRequestOnWire</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -2415,7 +2451,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_clauses_test.go#L426" title="internal/component/l2tp/ppp/rfc1661_clauses_test.go" target="_blank" rel="noopener"><code>TestRFC1661OpenTransmitsConfigureRequestOnWire</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_clauses_test.go#L428" title="internal/component/l2tp/ppp/rfc1661_clauses_test.go" target="_blank" rel="noopener"><code>TestRFC1661OpenTransmitsConfigureRequestOnWire</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -2640,7 +2676,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_clauses_test.go#L99" title="internal/component/l2tp/ppp/rfc1661_clauses_test.go" target="_blank" rel="noopener"><code>TestRFC1661WellFormedBooleanDeclinedWithReject</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_clauses_test.go#L101" title="internal/component/l2tp/ppp/rfc1661_clauses_test.go" target="_blank" rel="noopener"><code>TestRFC1661WellFormedBooleanDeclinedWithReject</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -2650,7 +2686,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_clauses_test.go#L98" title="internal/component/l2tp/ppp/rfc1661_clauses_test.go" target="_blank" rel="noopener"><code>TestRFC1661WellFormedBooleanDeclinedWithReject</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_clauses_test.go#L100" title="internal/component/l2tp/ppp/rfc1661_clauses_test.go" target="_blank" rel="noopener"><code>TestRFC1661WellFormedBooleanDeclinedWithReject</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -2719,7 +2755,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_clauses_test.go#L145" title="internal/component/l2tp/ppp/rfc1661_clauses_test.go" target="_blank" rel="noopener"><code>TestRFC1661NakFiltersAcceptableOptions</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_clauses_test.go#L147" title="internal/component/l2tp/ppp/rfc1661_clauses_test.go" target="_blank" rel="noopener"><code>TestRFC1661NakFiltersAcceptableOptions</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -2729,7 +2765,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_clauses_test.go#L144" title="internal/component/l2tp/ppp/rfc1661_clauses_test.go" target="_blank" rel="noopener"><code>TestRFC1661NakFiltersAcceptableOptions</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_clauses_test.go#L146" title="internal/component/l2tp/ppp/rfc1661_clauses_test.go" target="_blank" rel="noopener"><code>TestRFC1661NakFiltersAcceptableOptions</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -2799,7 +2835,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_clauses_test.go#L176" title="internal/component/l2tp/ppp/rfc1661_clauses_test.go" target="_blank" rel="noopener"><code>TestRFC1661ConfigureRejectForOptionRefusedByConfiguration</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_clauses_test.go#L178" title="internal/component/l2tp/ppp/rfc1661_clauses_test.go" target="_blank" rel="noopener"><code>TestRFC1661ConfigureRejectForOptionRefusedByConfiguration</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -2829,7 +2865,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_clauses_test.go#L175" title="internal/component/l2tp/ppp/rfc1661_clauses_test.go" target="_blank" rel="noopener"><code>TestRFC1661ConfigureRejectForOptionRefusedByConfiguration</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/component/l2tp/ppp/rfc1661_clauses_test.go#L177" title="internal/component/l2tp/ppp/rfc1661_clauses_test.go" target="_blank" rel="noopener"><code>TestRFC1661ConfigureRejectForOptionRefusedByConfiguration</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -4373,10 +4409,10 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
         <footer>
             <div class="footer-inner">
                 <div class="footer-bottom">
-                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <span class="footer-copyright">© 2025-2027 Thomas Mangin.</span>
                     <a href="../../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 2 December 2026 15:19 UTC · Updated 31 December 2026 09:53 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 15:19 UTC · Updated 2 January 2027 09:00 UTC</span>
                 </div>
             </div>
         </footer>

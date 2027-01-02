@@ -252,6 +252,10 @@ only at Debug. iBGP and multihop eBGP still reject the speaker's own addresses,
 but do not apply the one-hop common-subnet condition. A sender at a loopback
 address, or at an address this host holds, runs on the receiving host. It is zero
 IP hops away, so the common-subnet condition does not apply to it either.</p>
+<p>This check reads the NEXT_HOP of the legacy IPv4 announcements alone. <code>bgp-rib</code> makes
+the same comparison for every address family, with every interface address of the
+network instance, when it elects
+(<a href="https://github.com/ze-software/ze/blob/main/docs/architecture/bgp/interface-event-reactions.md#the-decisions" target="_blank" rel="noopener">how it learns them</a>).</p>
 <h3 id="received-multicast-prefix">Received multicast prefix</h3>
 <p>RFC 4271 Section 6.3: "If a prefix in the NLRI field is semantically incorrect
 (e.g., an unexpected multicast IP address), an error SHOULD be logged locally,
@@ -641,7 +645,9 @@ automatically, returns <code>"hidden": true</code> and <code>"hidden-reason": "n
 alongside <code>"warning"</code> naming the next hop and remedy, and writes one <code>WARN</code> log
 carrying <code>doctor-bgp-next-hop-unresolvable</code>. A next hop that resolves through
 itself is the exception: it is logged once, not once per inject (next-hop
-recursion, below), and each answer still carries the <code>"warning"</code>.</li>
+recursion, below), and each answer still carries the <code>"warning"</code>. An inject that
+the attribute tables have no room for answers an error and stores nothing. The older
+route that it replaces is removed, and the prefix is elected again.</li>
 <li><strong>Runtime doctor checks:</strong> <code>bgp-rib</code> tracks unresolved forwarding exclusions
 in bounded per-RIB <code>unresolvedNextHopTracker</code> instances
 (<code>maxTrackedUnresolvedNextHops = 4096</code>, cleared on resolution, withdrawal, or
@@ -815,8 +821,9 @@ route, and the Loc-RIB then selects the aggregate over it. The Loc-RIB ranks
 routes of other sources against the aggregate by distance. The learned route is
 selected again when the aggregate goes.</p>
 <h3 id="candidate-extraction">Candidate Extraction</h3>
-<p>Before comparison, each route's attributes are extracted from pool handles into a
-flat <code>Candidate</code> struct: LocalPref, AIGP, HasAIGP, IGPCost, ASPathLen, FirstAS,
+<p>Before comparison, each route's stored attributes are read under one mark, and the
+distance to its next hop is asked for when that mark has ended. Both go into a flat
+<code>Candidate</code> struct: LocalPref, AIGP, HasAIGP, IGPCost, ASPathLen, FirstAS,
 Origin, MED, PeerASN, LocalASN, OriginatorIP, ClusterListEntries, PeerIP, PeerAddr,
 StaleLevel. Router ID
 and peer address comparisons use typed <code>netip.Addr</code> fields for zero-allocation
@@ -851,7 +858,7 @@ COMMUNITY, a LOCAL_PREF) publishes a best change, and BMP's Loc-RIB follows it.
 A zero fingerprint is unknown and never compares equal. Attaching a community to
 a stored route changes its fingerprint once, so it publishes one change. A published change
 carries the winner's attribute set as an owned copy (<code>storedAttributes</code>), read
-before the candidates are released; a handle that no longer resolves publishes
+before the candidates are released; stored attributes that cannot be read publish
 the change without it and logs a warning, and a consumer that needs the set
 refuses that entry. The replay walks read the same pair through <code>replayPath</code>.</p>
 <h3 id="enforced-before-selection-not-best-path-reasons">Enforced Before Selection (Not Best-Path Reasons)</h3>
@@ -1182,10 +1189,10 @@ updated after.</li>
         <footer>
             <div class="footer-inner">
                 <div class="footer-bottom">
-                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <span class="footer-copyright">© 2025-2027 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 31 December 2026 09:21 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 2 January 2027 09:00 UTC</span>
                 </div>
             </div>
         </footer>

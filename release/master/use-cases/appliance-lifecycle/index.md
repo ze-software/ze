@@ -136,6 +136,10 @@ commit accept
 commit abort
 ```
 
+If you work in `ze cli` or `ze ssh`, `commit monitored 120` can watch the connection for you. Ze rolls the change back when your session no longer answers or a new SSH login does not work, and keeps it when both held for the 120 seconds, with no `commit accept`. It checks your own access and nothing else, so test routing yourself before the time ends, and type `commit abort` if it is wrong. Ze refuses the command from another SSH client, such as OpenSSH, and in the web editor. It also cannot work with a one-time password, because your client logs in twice. See [Commit Monitored](../../guides/config-editor/#commit-monitored) for the time it needs and its other limits.
+<!-- source: internal/component/config/confirm/monitored.go -- Window.Monitored -->
+<!-- source: internal/component/ssh/heartbeat_admit.go -- monitoredSession.Admit, refusePeriod -->
+
 To restore a previous store snapshot on the running appliance:
 <!-- source: internal/component/config/storage/cli/data_rpc.go -- handleDataBackup, handleDataRestore -->
 
@@ -161,6 +165,7 @@ For workstation disaster recovery of the appliance credentials and manifest, exp
 - **SSH `config-push` + reboot persistence in QEMU:** `./le test qemu appliance-config` (`internal/le/test/qemu/install_config_push.go`)
 - **Appliance functional tests:** `./le test functional appliance` (`test/appliance/`)
 - **Commit-confirmed timeout, accept, abort, disconnect, and restart tests:** `./le test bgp plugin --pattern session-editor-commit-confirmed` (`test/plugin/session-editor-commit-confirmed-*.ci`)
+- **Commit-monitored tests in QEMU, each over real SSH between network namespaces (a route change that cuts the operator off, a blocked new login, a change that is kept, a daemon that is killed):** `./le test qemu ci test test/plugin/commit-monitored-route-loss.ci`, and the same command for each other `test/plugin/commit-monitored-*.ci`
 - **Live and offline backup/restore tests:** `test/plugin/data-backup.ci`, `test/plugin/data-backup-live.ci`, `test/plugin/data-backup-refused-live.ci`
 
 ## Current limits

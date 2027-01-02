@@ -289,7 +289,7 @@ On a router with VPP, what happens to the routes in VPP depends on who runs VPP
 
 | VPP runs | While Ze restarts |
 |----------|-------------------|
-| In its systemd unit | VPP keeps running and forwards by the routes it has, until BGP has chosen its routes again ([The Routes Ze Keeps While It Restarts](#the-routes-ze-keeps-while-it-restarts)). Ze does not check them against the ones it installed, so the bit is 0. The peers drop the routes of Ze when the session is back, also the ones that VPP still forwards, until Ze sends them again |
+| In its systemd unit | After `ze request restart`, VPP keeps running and forwards by the routes it has, until BGP has chosen its routes again ([The Routes Ze Keeps While It Restarts](#the-routes-ze-keeps-while-it-restarts)). Ze does not check them against the ones it installed, so the bit is 0. The peers drop the routes of Ze when the session is back, also the ones that VPP still forwards, until Ze sends them again |
 | As a child of Ze: on the appliance, in a container, on a host without systemd | VPP stops with Ze, and its routes are gone |
 <!-- source: internal/component/vpp/lifecycle.go -- stopAndCleanupActive, startSystemdVPPInstance, startExecVPPInstance -->
 <!-- source: internal/plugins/fib/vpp/register.go -- init, runFibVPPWithOpeners -->
@@ -1268,7 +1268,7 @@ LLGR_STALE, and the export input it kept from the first send with it: the
 community is on both views of the sent copy, so the readvertisement carries it
 whether the engine restates the sent attributes or runs export policy again
 over the input. It retains unrelated attributes, including unknown transitive ones,
-and does not edit shared pool bytes. NO_LLGR deletion, End-of-RIB purge, and
+and does not edit stored bytes that other routes share. NO_LLGR deletion, End-of-RIB purge, and
 expiry remove only advertisements owned by that received source route and send
 withdrawals to their recorded destinations. This applies to native NLRIs as
 well as CIDR routes: received labeled routes use stripped prefix keys, whereas

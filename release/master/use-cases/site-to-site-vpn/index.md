@@ -21,6 +21,9 @@ Route-based IPsec binds an IKEv2 peer to an `xfrm` interface (`if-id 42`) and ro
 
 ```ze
 interface {
+    ethernet uplink {
+        mac { match 00:00:5e:00:53:01; }
+    }
     xfrm vpn-xfrm {
         if-id 42;
         mtu 1400;
@@ -39,7 +42,8 @@ static {
 
 vpn {
     ipsec {
-        interface eth0;
+        interface uplink;
+        unmatched bypass;
         ike-group IKE-PSK {
             key-exchange ikev2;
             lifetime 28800;
@@ -83,6 +87,8 @@ vpn {
     }
 }
 ```
+
+`unmatched bypass` lets traffic that no IPsec rule names pass, as on a router without IPsec, so a firewall has to decide about it. Without the line Ze drops that traffic, and today it also drops the answers that the tunnel brings for the hosts of the LAN. What the route sends into `vpn-xfrm` goes through the tunnel or is dropped, with the line too.
 
 X.509 certificate authentication uses `pki { ca ...; certificate ...; }` with `authentication { mode x509; remote-id ...; ca-certificate ...; certificate ...; }` (see `test/interop-topology/cpe/ze-cpe.conf`). Set `remote-id` to the identity in the peer's certificate: without it, any certificate from that CA authenticates as the peer.
 <!-- source: internal/component/ike/engine/cert_payload.go -- getRemoteCert -->

@@ -87,6 +87,10 @@ received path and revision, native NLRI identity, and the captured Initial
 replay session must remain valid. It does not overwrite a route already
 accepted on the new session.
 
+When the RIB had no room to keep the attributes of a sent route, it cannot send that
+route again. Ze logs how many routes it left out of the replay. A route that a command
+announced is then missing at the peer until it is announced again.
+
 This is not durable storage across daemon or RIB plugin restarts. Config-static
 routes come from the current configuration instead of old sent history.
 Operators migrating from the removed `bgp-persist` plugin must remove its

@@ -434,8 +434,8 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>Timeout</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC2349-x-1">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/rfc2349_timeout_test.go#L16" title="internal/plugins/tftpserver/rfc2349_timeout_test.go" target="_blank" rel="noopener"><code>TestRFC2349ServerAcknowledgesTimeout</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/rfc2349_timeout_test.go#L20" title="internal/plugins/tftpserver/rfc2349_timeout_test.go" target="_blank" rel="noopener"><code>TestRFC2349ServerAcknowledgesTimeout</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/rfc2349_timeout_test.go#L19" title="internal/plugins/tftpserver/rfc2349_timeout_test.go" target="_blank" rel="noopener"><code>TestRFC2349ServerAcknowledgesTimeout</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/rfc2349_timeout_test.go#L23" title="internal/plugins/tftpserver/rfc2349_timeout_test.go" target="_blank" rel="noopener"><code>TestRFC2349ServerAcknowledgesTimeout</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc2349-x-2">RFC2349-x-2</code></td><td colspan="3"><span class="rfc-subject">The number of seconds to wait before retransmitting, specified in ASCII. Valid values range between &#34;1&#34; and &#34;255&#34; seconds, inclusive. (§Timeout Interval Option Specification)</span></td></tr>
@@ -443,8 +443,8 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <td>MUST</td>
 <td>Timeout</td>
 <td><div class="rfc-tests" role="table" aria-label="tests bound to RFC2349-x-2">
-<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/rfc2349_timeout_test.go#L55" title="internal/plugins/tftpserver/rfc2349_timeout_test.go" target="_blank" rel="noopener"><code>TestRFC2349ServerDeclinesTimeoutOutOfRange</code></a></span></div>
-<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/rfc2349_timeout_test.go#L57" title="internal/plugins/tftpserver/rfc2349_timeout_test.go" target="_blank" rel="noopener"><code>TestRFC2349ServerDeclinesTimeoutOutOfRange</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">positive</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/rfc2349_timeout_test.go#L58" title="internal/plugins/tftpserver/rfc2349_timeout_test.go" target="_blank" rel="noopener"><code>TestRFC2349ServerDeclinesTimeoutOutOfRange</code></a></span></div>
+<div class="rfc-tests-row" role="row"><span role="cell">negative</span><span role="cell"><code>unit/verify</code></span><span role="cell"><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/rfc2349_timeout_test.go#L60" title="internal/plugins/tftpserver/rfc2349_timeout_test.go" target="_blank" rel="noopener"><code>TestRFC2349ServerDeclinesTimeoutOutOfRange</code></a></span></div>
 </div></td>
 </tr>
 <tr class="rfc-span"><td class="rfc-subject-id"><code id="rfc2349-x-3">RFC2349-x-3</code></td><td colspan="3"><span class="rfc-subject">In Read Request packets, a size of &#34;0&#34; is specified in the request and the size of the file, in octets, is returned in the OACK. (§Transfer Size Option Specification)</span></td></tr>
@@ -512,12 +512,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/rfc2349_timeout_test.go#L20" title="internal/plugins/tftpserver/rfc2349_timeout_test.go" target="_blank" rel="noopener"><code>TestRFC2349ServerAcknowledgesTimeout</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/rfc2349_timeout_test.go#L23" title="internal/plugins/tftpserver/rfc2349_timeout_test.go" target="_blank" rel="noopener"><code>TestRFC2349ServerAcknowledgesTimeout</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/rfc2349_timeout_test.go#L16" title="internal/plugins/tftpserver/rfc2349_timeout_test.go" target="_blank" rel="noopener"><code>TestRFC2349ServerAcknowledgesTimeout</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/rfc2349_timeout_test.go#L19" title="internal/plugins/tftpserver/rfc2349_timeout_test.go" target="_blank" rel="noopener"><code>TestRFC2349ServerAcknowledgesTimeout</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -532,12 +532,12 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
 <tbody>
 <tr><td>negative</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/rfc2349_timeout_test.go#L57" title="internal/plugins/tftpserver/rfc2349_timeout_test.go" target="_blank" rel="noopener"><code>TestRFC2349ServerDeclinesTimeoutOutOfRange</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/rfc2349_timeout_test.go#L60" title="internal/plugins/tftpserver/rfc2349_timeout_test.go" target="_blank" rel="noopener"><code>TestRFC2349ServerDeclinesTimeoutOutOfRange</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
 <tr><td>positive</td>
-<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/rfc2349_timeout_test.go#L55" title="internal/plugins/tftpserver/rfc2349_timeout_test.go" target="_blank" rel="noopener"><code>TestRFC2349ServerDeclinesTimeoutOutOfRange</code></a></td>
+<td><a href="https://github.com/ze-software/ze/blob/main/internal/plugins/tftpserver/rfc2349_timeout_test.go#L58" title="internal/plugins/tftpserver/rfc2349_timeout_test.go" target="_blank" rel="noopener"><code>TestRFC2349ServerDeclinesTimeoutOutOfRange</code></a></td>
 <td>unit/verify</td>
 <td>mutant, verified</td>
 </tr>
@@ -701,10 +701,10 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
         <footer>
             <div class="footer-inner">
                 <div class="footer-bottom">
-                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <span class="footer-copyright">© 2025-2027 Thomas Mangin.</span>
                     <a href="../../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 2 December 2026 15:19 UTC · Updated 29 December 2026 18:32 UTC</span>
+                    <span class="footer-published">Published 2 December 2026 15:19 UTC · Updated 1 January 2027 20:55 UTC</span>
                 </div>
             </div>
         </footer>

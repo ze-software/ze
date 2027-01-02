@@ -214,18 +214,21 @@ to start the service yourself.</p>
 systemctl status ze.service
 </code></pre>
 <p>Package upgrades and downgrades snapshot prior service state atomically into
-<code>/var/lib/ze-package/transaction.json</code> (<code>0600 root:root</code>), record any active
-<code>ze-vpp@&lt;release&gt;.service</code> instance in <code>/var/lib/ze-package/prior-vpp-unit</code>,
-preserve <code>/etc/ze</code>,
+<code>/var/lib/ze-package/transaction.json</code> (<code>0600 root:root</code>), preserve <code>/etc/ze</code>,
 administrator drop-ins under <code>/etc/systemd/system/ze.service.d/</code>, and <code>/dev/null</code>
 masks byte-identically, restart <code>ze.service</code> only if it was active before the
-transaction, wait up to 30 seconds for <code>ze-vpp@&lt;new-release&gt;.service</code> before
-cleaning orphaned <code>&lt;old-release&gt;/vpp</code> directories (leaving old VPP files intact
-if the upgrade or new VPP service start fails), and survive interrupted-transaction
-retries. Removing the package
+transaction, and survive interrupted-transaction retries.</p>
+<p>An upgrade leaves a running VPP alone and does not wait for it. The new Ze then
+keeps that VPP, or replaces it once when the new release carries another VPP.
+Run <code>ze doctor</code> after the upgrade: it reports a VPP that did not start.</p>
+<p>VPP is inside <code>ze</code>, so a package creates and deletes no
+<code>/usr/lib/ze/&lt;release&gt;/vpp</code> folder. An older nightly may have left one. When VPP
+runs from a newer release, you can delete that folder.</p>
+<p>Removing the package
 (<code>apt remove ze</code> / <code>dnf remove ze</code>) stops <code>ze.service</code> and any active
 <code>ze-vpp@*.service</code> instance, and removes the VPP runtime directories
-(<code>/run/ze-vpp</code>, <code>/var/log/ze-vpp</code>, <code>/run/ze-vpp-cards</code>) and <code>/usr/lib/ze</code>. It keeps
+(<code>/run/ze-vpp</code>, <code>/var/log/ze-vpp</code>, <code>/run/ze-vpp-cards</code>) and the package's files
+under <code>/usr/lib/ze</code>. It keeps
 <code>/etc/ze</code> and the user <code>ze</code>; only <code>dpkg --purge ze</code> / <code>apt purge ze</code> removes <code>/etc/ze</code> and
 <code>/var/lib/ze-package</code>. Because the package manager owns binary upgrades,
 <code>system { update-check { auto-apply true; } }</code> emits
@@ -539,10 +542,9 @@ latest version. When <code>ze install release</code> replaces the version the se
 with a build of the same number, <code>ze show version list</code> prints <code>unknown</code> for the
 daemon until you restart the service. The listing and its JSON output also report
 each installed release's embedded VPP bundle (<code>vpp-bundle</code>: <code>none</code>, or
-<code>&lt;vpp-version&gt; commit=&lt;source-commit&gt; patches=&lt;digest&gt;</code>) and whether unpacked VPP
-files sit under <code>&lt;prefix&gt;/lib/ze/&lt;release&gt;/vpp</code> (<code>vpp-on-disk</code>), and
-<code>ze uninstall version &lt;release&gt;</code> deletes <code>&lt;release&gt;/vpp/</code> along with <code>ze</code>
-while leaving all other versions intact. Configuration and credentials in <code>/etc/ze</code> are untouched.
+<code>&lt;vpp-version&gt; commit=&lt;source-commit&gt; patches=&lt;digest&gt;</code>).
+<code>ze uninstall version &lt;release&gt;</code> deletes the whole folder of that release and
+leaves all other versions intact. Configuration and credentials in <code>/etc/ze</code> are untouched.
 Inspect installed versions and which one the daemon runs with:</p>
 <pre><code class="language-bash">ze show version list
 ze show version list | ze pipe json
@@ -765,8 +767,8 @@ any recorded DPDK cards via the root card helper (<code>/usr/local/libexec/ze-vp
 on standalone installs; <code>/usr/lib/ze/vpp-cards</code> on package removal), removes
 <code>ze.service</code>, <code>ze-vpp@.service</code>, <code>/usr/local/libexec/ze-vpp-cards</code>, the VPP
 polkit/tmpfiles/udev setup and runtime directories (<code>/run/ze-vpp</code>, <code>/var/log/ze-vpp</code>,
-<code>/run/ze-vpp-cards</code>), every version directory under <code>&lt;prefix&gt;/lib/ze/</code> (both
-<code>ze</code> and unpacked <code>vpp/</code> files), and <code>&lt;prefix&gt;/bin/ze</code>, while keeping <code>/etc/ze</code>,
+<code>/run/ze-vpp-cards</code>), every version directory under <code>&lt;prefix&gt;/lib/ze/</code>,
+and <code>&lt;prefix&gt;/bin/ze</code>, while keeping <code>/etc/ze</code>,
 credentials, and the <code>ze</code> service account. Pass <code>--purge</code> to also remove <code>/etc/ze</code>
 and remove user and group <code>ze</code> last after all VPP processes have stopped and
 all files are gone.</p>
@@ -1065,7 +1067,7 @@ omit <code>--kernel</code>, <code>--initrd</code> and <code>--ipxe-dir</code>.</
 what you type. The image from step 1 already has credentials and keeps
 them. See <a href="#ssh-credentials">SSH credentials</a>.</p>
 <p>This runs DHCP (with PXE options and iPXE chainloading), TFTP (bootloaders),
-and the HTTP image server on <code>eth0</code>. It serves the image at
+and the HTTP image server on <code>eth0</code>, the Linux name of the card on this host. It serves the image at
 <code>/install/image/&lt;filename&gt;</code>, a dynamically generated iPXE boot script at
 <code>/install/boot/boot.ipxe</code>, and a credential <code>database.zefs</code> (generated from
 <code>--ssh-*</code>, password stored hashed) at <code>/install/database.zefs</code>.
@@ -1240,7 +1242,7 @@ Supply the <a href="#ipxe-boot-files">iPXE boot files</a> in <code>./ipxe-boot</
   --ssh-username admin \
   --ssh-password-stdin
 </code></pre>
-<p>Enter the <a href="#ssh-credentials">bootstrap password</a> at the prompt. Ze then starts three servers on <code>eth0</code>.</p>
+<p>Enter the <a href="#ssh-credentials">bootstrap password</a> at the prompt. Ze then starts three servers on <code>eth0</code>, the Linux name of the card on the provisioning host.</p>
 <table>
 <thead>
 <tr>
@@ -1471,12 +1473,12 @@ plugins:</p>
 manually and running <code>ze start &lt;config-file&gt;</code>.</p>
 <p>Each of the three services must name the interfaces it listens on when it is
 enabled. Name one interface, or repeat <code>listen-interface</code> for each network. This
-image server serves two install networks:</p>
+image server serves two install networks. Declare both interfaces under <code>interface</code>:</p>
 <pre><code class="language-ze">service {
     image-server {
         enabled true
-        listen-interface eth1
-        listen-interface eth2
+        listen-interface install-a
+        listen-interface install-b
         image-directory /srv/images
     }
 }
@@ -1488,7 +1490,7 @@ replace <code>listen-interface</code>.</p>
 and a reload refuse the configuration. <code>ze start</code> still starts Ze, but leaves
 the image server stopped. The log and <code>ze doctor</code> then give the command to run,
 with the name of the interface to serve:</p>
-<pre><code class="language-ze">set service image-server listen-interface eth1
+<pre><code class="language-ze">set service image-server listen-interface install-a
 </code></pre>
 <p><code>ze doctor</code> also warns, under <code>doctor-image-listen</code>, about a named interface
 that does not exist or has no IPv4 address.</p>
@@ -2014,10 +2016,10 @@ real network and <code>./bin/ze-host install remote</code> on port 80.</p>
         <footer>
             <div class="footer-inner">
                 <div class="footer-bottom">
-                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <span class="footer-copyright">© 2025-2027 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 31 December 2026 11:03 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 1 January 2027 20:55 UTC</span>
                 </div>
             </div>
         </footer>

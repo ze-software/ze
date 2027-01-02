@@ -424,7 +424,7 @@ must not be restarted stops ze at startup with an error naming both sides.</p>
 <tr>
 <td><code>adj-rib-in</code></td>
 <td><code>ze adj-rib-in</code></td>
-<td>Adj-RIB-In storage (raw hex), received-route replay</td>
+<td>Adj-RIB-In storage in binary records, received-route replay</td>
 </tr>
 <tr>
 <td><code>gr</code></td>
@@ -829,9 +829,12 @@ opens or creates <code>database/</code> and <code>database.lock</code>, <code>jo
 PID file, all as <code>ze.user</code> holding <code>DaemonCapabilities</code>.</li>
 </ol>
 <p>On bare <code>ze start</code> without <code>ZE_USER</code> in the OS environment, Ze keeps strict
-store ownership checks (<code>secureNode</code>). If a root-owned database holds a stored
-config with <code>environment { daemon { user ...; } }</code>, Ze refuses startup before
-<code>joinDeclaredPlugins</code> instead of switching UID under an open root-owned store.</p>
+store ownership checks (<code>secureNode</code>), and it cannot switch UID under an open
+root-owned store. A Ze that runs as root on a store on disk therefore refuses each
+change that sets <code>environment { daemon { user ...; } }</code>: a commit, an import, a
+reload and a fleet push. A start that finds the setting stored ignores it, stays
+root and reports it under <code>doctor-service-not-started</code>, so that the router can
+still be reached and corrected.</p>
 <p>Because <code>privilege.Drop</code> sheds <code>CAP_DAC_OVERRIDE</code> and <code>CAP_SYS_MODULE</code>, the
 containing config directory and any PID file directory must be writable by
 <code>ze.user</code>. On vendor Linux kernels, <code>kmodloader.LoadForStart</code> runs post-drop
@@ -1035,10 +1038,10 @@ passes validation.</p>
         <footer>
             <div class="footer-inner">
                 <div class="footer-bottom">
-                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <span class="footer-copyright">© 2025-2027 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 31 December 2026 21:09 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 2 January 2027 09:26 UTC</span>
                 </div>
             </div>
         </footer>

@@ -241,7 +241,7 @@ server does not answer.</p>
 <td><code>cache size</code></td>
 <td>uint32, 0-10000000</td>
 <td>100000</td>
-<td>The most entries the answer cache holds, and the most the negative cache holds. 0 disables caching.</td>
+<td>The most entries the answer cache holds, and the most the negative cache holds. Each cache also uses at most 2 KiB of memory for each entry of this number, so large answers leave room for fewer. 0 disables caching.</td>
 </tr>
 <tr>
 <td><code>cache max-ttl</code></td>
@@ -505,10 +505,10 @@ and address with port. The list is in
         <footer>
             <div class="footer-inner">
                 <div class="footer-bottom">
-                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <span class="footer-copyright">© 2025-2027 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 31 December 2026 09:21 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 1 January 2027 20:55 UTC</span>
                 </div>
             </div>
         </footer>

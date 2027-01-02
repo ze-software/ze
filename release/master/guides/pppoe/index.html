@@ -102,7 +102,8 @@ Auth/Pool/Shaper plugins (shared with L2TP)
 </code></pre>
 <h2 id="configuration">Configuration</h2>
 <pre><code class="language-ze">interface {
-    ethernet eth0 {
+    ethernet access {
+        mac { match 00:00:5e:00:53:01; }
         unit 100 {
             vlan-id 100
         }
@@ -123,9 +124,9 @@ pppoe {
         max-configure 10        # transmissions without a valid reply
         max-failure 5           # Naks before rejecting unacceptable options
     }
-    interface eth0 {
+    interface access {
     }
-    interface eth0.100 {
+    interface access.100 {
         service-name "vlan100"
         max-sessions 1000
         max-sessions-per-mac 2
@@ -135,8 +136,8 @@ pppoe {
 <p>See <a href="../configuration-model/#pppoe-access">configuration guide</a> for all settings.</p>
 <p>Each access <code>interface</code> must name an interface the config declares: an entry
 of any interface kind (an <code>ethernet</code> entry for a physical port), the peer end
-of a veth, or a VLAN unit written <code>&lt;interface&gt;.&lt;vlan-id&gt;</code>. Above, <code>eth0</code> is an
-<code>ethernet</code> entry and <code>eth0.100</code> is its VLAN 100 unit. <code>ze config validate</code>,
+of a veth, or a VLAN unit written <code>&lt;interface&gt;.&lt;vlan-id&gt;</code>. Above, <code>access</code> is an
+<code>ethernet</code> entry and <code>access.100</code> is its VLAN 100 unit. <code>ze config validate</code>,
 boot, reload and commit refuse any other name, and name the command that
 declares it: <code>set interface ethernet &lt;name&gt;</code>, or for a VLAN unit
 <code>set interface ethernet &lt;parent&gt; unit &lt;vlan-id&gt; vlan-id &lt;vlan-id&gt;</code>. An
@@ -463,13 +464,14 @@ ignores IPv6CP leaves the IPv4 session up. The same container takes
 <code>accept-ra</code>, <code>autoconf</code> and <code>forwarding</code>, written to the session device each
 time a session creates it, and a <code>dhcpv6</code> block that runs the DHCPv6 client on
 the session device. Ze refuses the other <code>ipv6</code> leaves while <code>enabled</code> is not
-true. For a router on the uplink <code>eth2</code>, declared as an <code>ethernet</code> entry, that
+true. For a router on the uplink <code>fiber</code>, declared as an <code>ethernet</code> entry, that
 learns its default route from the access concentrator's Router Advertisements
 and asks for a delegated /56, the <code>interface</code> block holds:</p>
-<pre><code class="language-ze-security-interface">ethernet eth2 {
+<pre><code class="language-ze-security-interface">ethernet fiber {
+    mac { match 00:00:5e:00:53:02; }
 }
 pppoe-client pppoe0 {
-    source-interface eth2
+    source-interface fiber
     authentication { username user@isp.example; password secret; }
     ipv6 {
         enabled true
@@ -485,7 +487,8 @@ and IAIDs from the source interface unless <code>dhcpv6 duid</code> is set. The 
 prefix is published as a lease on <code>pppoe0</code>.</p>
 <p>A LAN unit takes a /64 from it with <code>ipv6 delegated-prefix</code>, named after the
 <code>pppoe-client</code>:</p>
-<pre><code class="language-ze-security-lan">interface ethernet eth1 {
+<pre><code class="language-ze-security-lan">interface ethernet lan {
+    mac { match 00:00:5e:00:53:03; }
     unit 0 {
         ipv6 {
             forwarding true
@@ -495,7 +498,7 @@ prefix is published as a lease on <code>pppoe0</code>.</p>
     }
 }
 </code></pre>
-<p>With <code>2001:db8:aa00::/56</code> delegated, <code>eth1</code> holds <code>2001:db8:aa00:1::1/64</code>. The
+<p>With <code>2001:db8:aa00::/56</code> delegated, <code>lan</code> holds <code>2001:db8:aa00:1::1/64</code>. The
 subnet id sits in the bits between the delegated length and 64, so a /56 holds
 ids 0 to 255; <code>interface-identifier</code> defaults to <code>::1</code>. The address takes the
 lifetimes that remain of the delegation, and a renew refreshes them (RFC 9915
@@ -771,10 +774,10 @@ ID for L2TP) and SessionID.</p>
         <footer>
             <div class="footer-inner">
                 <div class="footer-bottom">
-                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <span class="footer-copyright">© 2025-2027 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 31 December 2026 13:47 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 1 January 2027 20:55 UTC</span>
                 </div>
             </div>
         </footer>

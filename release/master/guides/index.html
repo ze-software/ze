@@ -69,7 +69,7 @@
 <h2 id="try-a-configuration-change">Try a configuration change</h2>
 <ol>
 <li>Pick one result to check, such as a peer reaching Established or one prefix appearing in a routing table. Record the current state and keep a copy of the working configuration.</li>
-<li>Adapt the example to your lab. Check the <a href="system-readiness/#offline-ze-doctor">startup requirements</a> and <a href="config-editor/#example-workflow">review the diff</a>. For a remote edit, use <a href="config-editor/#commit-confirmed">commit confirmed</a> so a lost connection leaves a way back.</li>
+<li>Adapt the example to your lab. Check the <a href="system-readiness/#offline-ze-doctor">startup requirements</a> and <a href="config-editor/#example-workflow">review the diff</a>. For a remote edit, use <a href="config-editor/#commit-confirmed">commit confirmed</a> so a lost connection leaves a way back. In <code>ze cli</code> or <code>ze ssh</code>, <a href="config-editor/#commit-monitored">commit monitored</a> can watch the connection for you.</li>
 <li>Repeat the same check. If the commit fails, <a href="production-diagnostics/#13-config-commit-failure">read the validation error</a>. If it succeeds and nothing changes, <a href="production-diagnostics/#13a-config-accepted-but-the-feature-does-nothing">check whether the feature is active</a>.</li>
 <li>Accept a confirmed change only after verifying the result. To end a trial, remove the test settings or <a href="config-editor/#rollback">restore the saved revision</a>, then compare with the original state.</li>
 </ol>
@@ -276,10 +276,10 @@
         <footer>
             <div class="footer-inner">
                 <div class="footer-bottom">
-                    <span class="footer-copyright">© 2025-2026 Thomas Mangin.</span>
+                    <span class="footer-copyright">© 2025-2027 Thomas Mangin.</span>
                     <a href="../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 31 December 2026 09:21 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 2 January 2027 09:00 UTC</span>
                 </div>
             </div>
         </footer>

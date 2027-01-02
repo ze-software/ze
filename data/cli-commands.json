@@ -46893,6 +46893,216 @@
     "wire-method": "ze-managed:fleet-task-retry"
   },
   {
+    "answer-shape": "doc",
+    "args": [
+      {
+        "description": "Registered read-only diagnostic tool identifier (1 to 64 bytes).",
+        "mandatory": true,
+        "name": "id",
+        "short-help": "Diagnostic tool identifier.",
+        "type": "string"
+      },
+      {
+        "description": "One device name or a quoted space-separated list of 1 to 200 managed device names.",
+        "mandatory": true,
+        "name": "devices",
+        "short-help": "Target managed device names.",
+        "type": "string"
+      }
+    ],
+    "column-orders": [
+      [
+        "id",
+        "tool",
+        "command",
+        "state",
+        "targets",
+        "devices",
+        "failed-without-read"
+      ]
+    ],
+    "description": "Runs one registered read-only diagnostic tool on 1 to 200 managed devices as one diagnostic-run fleet task. Pass one device name or a quoted space-separated list of device names.",
+    "grammar": [
+      {
+        "kind": "keyword",
+        "text": "request"
+      },
+      {
+        "kind": "keyword",
+        "text": "fleet"
+      },
+      {
+        "kind": "keyword",
+        "text": "tool"
+      },
+      {
+        "kind": "keyword",
+        "text": "id"
+      },
+      {
+        "kind": "value",
+        "text": "id"
+      },
+      {
+        "kind": "keyword",
+        "text": "run"
+      },
+      {
+        "kind": "value",
+        "text": "devices"
+      }
+    ],
+    "mode": "daemon",
+    "path": "request fleet tool id run",
+    "pipe-operations": [
+      {
+        "argument": "optional",
+        "available": "always",
+        "class": "global",
+        "description": "JSON output",
+        "name": "json",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "One JSON object per line",
+        "name": "ndjson",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Render as table",
+        "name": "table",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Space-aligned columns",
+        "name": "text",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "YAML output",
+        "name": "yaml",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Dispatcher JSON, unformatted",
+        "name": "raw",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Flip rows and columns across the screen",
+        "name": "transpose",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Render each item as a stacked vertical block",
+        "name": "vertical",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Keep horizontal columns without width-based flipping",
+        "name": "wide",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "global",
+        "description": "Disable paging",
+        "name": "no-more",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "when-streaming",
+        "class": "stream",
+        "description": "Append each update instead of replacing it, where the command keeps answering",
+        "name": "log",
+        "source": "generic"
+      },
+      {
+        "argument": "path",
+        "available": "always",
+        "class": "global",
+        "description": "Write the answer to a file",
+        "local-only": true,
+        "name": "save",
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "data",
+        "description": "Show health and status fields",
+        "name": "status",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "data",
+        "description": "Show compact overview and totals",
+        "name": "summary",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "text",
+        "available": "always",
+        "class": "data",
+        "description": "Extract a nested object, list, or scalar value and re-root it",
+        "name": "get",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "count",
+        "available": "always",
+        "class": "data",
+        "description": "Expand nested structures up to depth N",
+        "name": "depth",
+        "overridable": true,
+        "source": "generic"
+      },
+      {
+        "argument": "none",
+        "available": "always",
+        "class": "data",
+        "description": "Expand all nested structures without a depth limit",
+        "name": "recursive",
+        "overridable": true,
+        "source": "generic"
+      }
+    ],
+    "short-help": "Run a registered read-only diagnostic tool on managed devices.",
+    "usage": "request fleet tool id <id> run <devices>",
+    "wire-method": "ze-managed:fleet-tool-run"
+  },
+  {
     "description": "Ze writes every goroutine stack through the daemon logger at warning\nlevel, with a 1 MB buffer, and then stops the way 'request shutdown' does,\nstop drain included. Use it where a daemon is stuck and the stacks are the\nevidence.",
     "grammar": [
       {
@@ -93182,6 +93392,7 @@
     "answer-shape": "doc",
     "column-orders": [
       [
+        "whole-hub",
         "interval-seconds",
         "configured-retention-days",
         "effective-retention-seconds",
@@ -93211,7 +93422,7 @@
         "effective-retention-seconds"
       ]
     ],
-    "description": "Show hub-wide metric history storage usage, configured and effective retention, budget caps, capacity pressure, checkpoint health, and caller-scoped per-device byte usage.",
+    "description": "Show metric history storage usage, configured and effective retention, budget caps, capacity pressure, checkpoint health, and per-device byte usage. The whole-hub field says whether the totals are of the whole hub or only of the devices the caller may read; the hub budget, capacity pressure and checkpoint health are given only for the whole hub.",
     "grammar": [
       {
         "kind": "keyword",
@@ -104259,15 +104470,17 @@
       [
         "name",
         "live-slots",
-        "dead-slots",
+        "waiting-slots",
+        "free-slots",
         "live-bytes",
-        "dead-bytes",
+        "waiting-bytes",
+        "free-bytes",
         "intern",
         "hits",
         "dedup-rate"
       ]
     ],
-    "description": "Returns allocated entries, reference counts, and deduplication hit\nrates per attribute type. Watch the dedup rate to gauge how much\nmemory pooling is saving you.",
+    "description": "Shows how much memory each table of BGP route attributes uses. Ze\nstores each value once, and routes share it. Live values are in use.\nWaiting values are released and not freed yet, because a read can\nstill see them. Some always wait. A number that grows and does not\ncome down means that one read lasts too long: see show doctor. Free\nis room that the next values take, and needs no action. The dedup\nrate is the share of the stored values that were there already.",
     "grammar": [
       {
         "kind": "keyword",
@@ -104518,7 +104731,7 @@
         "source": "generic"
       }
     ],
-    "short-help": "Show attribute pool memory usage and dedup efficiency.",
+    "short-help": "Show the memory use and sharing of the BGP attribute tables.",
     "usage": "show metrics pool",
     "wire-method": "ze-bgp:pool-stats"
   },
@@ -131131,8 +131344,7 @@
         "daemon-running",
         "owner",
         "path",
-        "vpp-bundle",
-        "vpp-on-disk"
+        "vpp-bundle"
       ]
     ],
     "description": "Returns one row per installed Ze release with whether it is the latest, whether this command would run it, whether a daemon runs it, its owner, and its path. On a package install or appliance it returns one row.",
@@ -132019,7 +132231,7 @@
         "displaced-final-action"
       ]
     ],
-    "description": "Lists each policy with its selector prefixes\nand ports, direction, priority, upper-layer protocol, if_id, interface index,\ntunnel endpoints, and the peer that installed it. Each policy also names the SPD\nthat holds it (spd: node for if_id 0, the bound XFRM interface, or if-id and the\nnumber) and the job Ze installed it for (role), which reads unknown for a policy\nZe did not install. A per-socket policy, which overrides every SPD entry for its one\nsocket, reads spd socket, its direction in, out or fwd, and role esp-form-socket for\nZe's own ESP form reader, ike-bypass for its IKE sockets, ospf for an OSPFv3 socket\nthat requires IPsec, or socket-override for any other process's. A policy with no matching SA is the failure\nthis command exists to show. RFC 4301 Section 4.4 keeps the SPD and the SAD\nseparate, and so does this tree.",
+    "description": "Lists each policy with its selector prefixes\nand ports, direction, priority, upper-layer protocol, if_id, interface index,\ntunnel endpoints, and the peer that installed it. Each policy also names the SPD\nthat holds it (spd: node for if_id 0, the bound XFRM interface, or if-id and the\nnumber) and the job Ze installed it for (role), which reads unknown for a policy\nZe did not install. On VPP the role tunnel-hold is an entry that drops the traffic of a\npeer whose tunnel an earlier ze had, until that tunnel is back. A per-socket policy, which overrides every SPD entry for its one\nsocket, reads spd socket, its direction in, out or fwd, and role esp-form-socket for\nZe's own ESP form reader, ike-bypass for its IKE sockets, ospf for an OSPFv3 socket\nthat requires IPsec, or socket-override for any other process's. A policy with no matching SA is the failure\nthis command exists to show. RFC 4301 Section 4.4 keeps the SPD and the SAD\nseparate, and so does this tree.",
     "grammar": [
       {
         "kind": "keyword",
@@ -137463,7 +137675,7 @@
         "type": "string"
       }
     ],
-    "description": "Imports one config through the store the daemon owns, so it works while ze\nruns. For the daemon's own config, the content is staged as the candidate and\nthe same reload a SIGHUP runs promotes it: the config becomes active only when\nthe reload accepts it, and a refused config leaves the active config, its\npointers and the daemon unchanged, with the reload's reason in the refusal.\nThe import is refused while a confirmed-commit window is open, with the\nwindow's own refusal, and while another change is staged. For any other name,\nthe content is committed as a new active version, the previous one kept as\nrollback, and nothing reloads. The answer carries the name, the version stamp\nand the byte count. The content is never recorded: the audit log, the\naccounting record, the SSH exec log and the session transcript hold a\nplaceholder in its place.",
+    "description": "Imports one config through the store the daemon owns, so it works while ze\nruns. For the daemon's own config, the content is staged as the candidate and\nthe same reload a SIGHUP runs promotes it: the config becomes active only when\nthe reload accepts it, and a refused config leaves the active config, its\npointers and the daemon unchanged, with the reload's reason in the refusal.\nThe import is refused while a confirmed or a monitored commit is open, with the\nwindow's own refusal, and while another change is staged. For any other name,\nthe content is committed as a new active version, the previous one kept as\nrollback, and nothing reloads. The answer carries the name, the version stamp\nand the byte count. The content is never recorded: the audit log, the\naccounting record, the SSH exec log and the session transcript hold a\nplaceholder in its place.",
     "grammar": [
       {
         "kind": "keyword",
