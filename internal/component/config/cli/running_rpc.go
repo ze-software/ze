@@ -31,9 +31,10 @@ var errNoRunningConfig = errors.New("show config running: this daemon holds no r
 // in force while the file already holds the refused text.
 //
 // Every secret leaf (ze:sensitive or ze:bcrypt, config.SecretKeys) is replaced
-// with config.SecretDataPlaceholder. The answer leaves the daemon over SSH,
-// REST and gRPC, so it never carries the $9$ form `show config dump` writes:
-// that form is reversible.
+// with config.SecretDataPlaceholder, and each secret inside a template
+// (ze:config-template) is hidden in its text. The answer leaves the daemon over
+// SSH, REST and gRPC, so it never carries the $9$ form `show config dump`
+// writes: that form is reversible.
 //
 // When the command-declared `| implied` pipe operation is requested, the
 // response wraps the byte-pure masked configuration under "config" beside the
@@ -57,6 +58,9 @@ func handleShowConfigRunning(ctx *plugindispatch.CommandContext, args command.Va
 	}
 	activeMap := config.ActiveConfigMap(tree)
 	masked := runningConfigView(activeMap, config.SecretKeys(schema))
+	config.VisitTemplateSources(masked, schema, func(holder map[string]any, name, _ string) {
+		holder[name] = config.MaskTemplateValue(holder[name], schema)
+	})
 	if !hasPipeOperation(args.PipeOperations(), pipeOpImplied) {
 		return &zePlugin.Response{
 			Status: zePlugin.StatusDone,

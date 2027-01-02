@@ -314,11 +314,13 @@ not configuration: `ToMap`, the diff and the set printers ignore them.
 <!-- source: internal/component/config/template_text.go -- CheckTemplateSource, RenderTemplate, CheckTemplateSources, TemplateRefusal -->
 
 A template is a configuration text with placeholders, which Ze renders for one
-device at a time. No shipped configuration leaf holds a template yet, so nothing
-in Ze checks or renders one. The display masks and the commit guard already read
-a `ze:config-template` leaf with this parser, to find the secrets in its text
-([secrets inside a template](../ssh/fixit-bcrypt-hash-credential.md)).
+device at a time. Ze checks each `ze:config-template` leaf wherever it validates
+a configuration ("Where Ze checks a template", below). No shipped configuration
+leaf holds a template yet, so nothing in Ze renders one. The display masks and
+the commit guard read the leaf with this parser too, to find the secrets in its
+text ([secrets inside a template](../ssh/fixit-bcrypt-hash-credential.md)).
 <!-- source: internal/component/config/template_mask.go -- MaskTemplateSource, RejectMaskedTemplateSources -->
+<!-- source: internal/component/config/register_template_check.go -- refuseTemplateSources -->
 
 | Placeholder | Stands for |
 |-------------|------------|
@@ -400,10 +402,46 @@ What a refusal names depends on what it is about:
 | A quoted string with no closing quote | in its words only: `TemplateRefusal.Line` answers none | no |
 | The whole text: empty, all deactivated, too long, too long once rendered, or with words the parser would leave out | no | no |
 
-No refusal prints a value, a list key or an unknown word, because a template
-that is not accepted can hold a clear secret at any place. `TemplateRefusal`
-does not expose the parser's `LineError`: its line is a line of the template,
-not of the configuration file that holds the template.
+With the line, a refusal names the column of the refused word, counted in bytes
+from 1 (`TemplateRefusal.Column`). For a value of several words, that is the
+first word. It leaves the column out where the parser kept only the line, such
+as for a member of a leaf-list. The check of a whole configuration also puts the leaf that
+holds the template first, as an operator types it:
+
+```text
+bus hub template edge source: column 10 of line 3 of the template: ...
+```
+
+The refusals of an ordinary configuration name the line alone, as before.
+
+No refusal prints a value, a list key or an unknown word of the template,
+because a template that is not accepted can hold a clear secret at any place.
+`TemplateRefusal` does not expose the parser's `LineError`: its line is a line of
+the template, not of the configuration file that holds the template.
+<!-- source: internal/component/config/line_error.go -- LineError, textPlace, refusedColumn -->
+<!-- test: internal/component/config/template_check_test.go TestTemplateRefusalNamesTheColumn -->
+
+**Where Ze checks a template.** `CheckTemplateSources` is registered as the
+located validator `config-template`, so it runs with the other checks of a whole
+configuration. It leaves a deactivated template out, and its code is
+`config-template-invalid` (`ze show diagnostic config-template-invalid`).
+
+| Entry point | A template that Ze refuses |
+|-------------|----------------------------|
+| A reload, `ze config validate`, a commit in any editor (`force` included), a web upload, a commit over REST, gRPC or gNMI | The whole configuration is refused |
+| `ze start` | The block that holds the template is left out and reported, and the rest of the configuration starts. A feature that registers that block as a closed one (`RegisterClosedBlock`) keeps it in the running configuration, reported with what the feature does not do |
+| `set` in an editor or a form of the web interface | Kept in the draft. The commit judges it |
+| `ze config set`, `deactivate`, `activate`, `fmt -w` and `migrate -o` on a file | Written. These commands judge the statement or the syntax, and not the whole configuration |
+| An offline import, `ze data restore`, `ze config rollback`, and `rollback` in an editor over a file | Written as it is |
+
+A text from the last two rows is judged by the next load or by
+`ze config validate`.
+<!-- source: internal/component/config/register_template_check.go -- CodeConfigTemplateInvalid -->
+<!-- source: internal/component/config/validate_sections.go -- ValidateCustomSections -->
+<!-- test: internal/component/config/template_check_test.go TestTemplateCheckAtEachLoad -->
+<!-- test: internal/component/cli/template_check_test.go TestTemplateCheckEntryPoints -->
+<!-- test: internal/component/config/cli/cmd_validate_template_test.go TestValidateNamesTheRefusedTemplate -->
+<!-- test: cmd/ze/hub/config_validation_template_test.go TestConfigValidationHookRefusesATemplate -->
 
 ---
 

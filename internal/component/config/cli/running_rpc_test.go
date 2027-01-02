@@ -7,9 +7,11 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ze-software/ze/internal/component/config"
+	"github.com/ze-software/ze/internal/component/config/secret"
 	"github.com/ze-software/ze/internal/component/plugin"
 	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	pluginserver "github.com/ze-software/ze/internal/component/plugin/server"
+	"github.com/ze-software/ze/internal/test/yangtest"
 )
 
 // runningTree is a running configuration as the daemon holds it: DDoS FlowSpec
@@ -86,6 +88,33 @@ func TestShowConfigRunningMasksSecretsWithoutTouchingTheRunningTree(t *testing.T
 
 	live := mapAt(t, tree, "system", "authentication", "user", "ci")
 	assert.Equal(t, "$2a$10$abcdefghijklmnopqrstuv", live["password"])
+}
+
+// VALIDATES: AC-23. `show config running` answers a template with its secrets
+// hidden, the $9$ text too, and the rest of the text readable. A leaf with the
+// same name that is no template is answered as it is, and the running tree
+// keeps the stored text.
+// PREVENTS: the secrets of a template leaving the daemon over SSH, REST or gRPC,
+// and a mask that writes into the live tree.
+// MUTATION: drop the VisitTemplateSources call from handleShowConfigRunning.
+func TestRunningTemplateSource(t *testing.T) {
+	t.Cleanup(yangtest.UseTemplateModule(t))
+	encoded, err := secret.Encode("a-test-value")
+	require.NoError(t, err)
+	source := "template-probe { target { host edge-01; token " + encoded + "; } }"
+	tree := map[string]any{"template-probe": map[string]any{
+		"template": map[string]any{"edge": map[string]any{"source": source}},
+		"rule":     map[string]any{"nat": map[string]any{"source": "192.0.2.1"}},
+	}}
+
+	resp := dispatchRunning(t, plugin.NewCoordinator(tree))
+	require.Equal(t, plugin.StatusDone, resp.Status, resp.Error)
+	data, ok := resp.Data.(plugin.Map)
+	require.True(t, ok)
+	want := `template-probe { target { host edge-01; token "` + config.SecretDataPlaceholder + `"; } }`
+	assert.Equal(t, want, mapAt(t, data, "template-probe", "template", "edge")["source"])
+	assert.Equal(t, "192.0.2.1", mapAt(t, data, "template-probe", "rule", "nat")["source"])
+	assert.Equal(t, source, mapAt(t, tree, "template-probe", "template", "edge")["source"])
 }
 
 // mapAt walks nested maps by key and fails the test where one is missing.

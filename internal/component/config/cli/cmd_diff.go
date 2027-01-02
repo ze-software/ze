@@ -301,7 +301,9 @@ func outputDiffText(diff *config.ConfigDiff) int {
 // drawConfigDiff draws a comparison as the lines an operator reads: one
 // `+ path: value` per added leaf, then one `- path: value` per removed leaf,
 // then one `~ path: old -> new` per changed leaf, each set in path order, or
-// "No differences" when nothing differs. It is the one declaration of that
+// "No differences" when nothing differs. The line of a changed template ends
+// with "(secret changed)" when its masked texts do not show the change of a
+// secret. It is the one declaration of that
 // format: `ze config diff` prints it (outputDiffText), and the text rendering
 // of the `show config diff` and `show config supplied diff` answers draws it
 // (renderConfigDiffText). It masks nothing itself: infra.DiffConfigs already
@@ -319,7 +321,11 @@ func drawConfigDiff(diff *config.ConfigDiff) string {
 	}
 	for _, k := range slices.Sorted(maps.Keys(diff.Changed)) {
 		pair := diff.Changed[k]
-		tb.Str("~ ").Str(k).Str(": ").Str(fmt.Sprint(pair.Old)).Str(" -> ").Str(fmt.Sprint(pair.New)).Byte('\n')
+		tb.Str("~ ").Str(k).Str(": ").Str(fmt.Sprint(pair.Old)).Str(" -> ").Str(fmt.Sprint(pair.New))
+		if pair.SecretChanged {
+			tb.Str(" (secret changed)")
+		}
+		tb.Byte('\n')
 	}
 	return tb.String()
 }

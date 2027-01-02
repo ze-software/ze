@@ -315,8 +315,10 @@ func resolveDumpBytes(path string, data []byte, stripPrivate bool, diag *textbuf
 	// parser also refuses $9$ on a bcrypt leaf). MaskBcrypt clones, so the on-disk
 	// config is untouched. The sensitive/$9$ masking below skips a value that is
 	// already the placeholder, so a bcrypt leaf whose name also happens to be
-	// ze:sensitive in another module is not re-encoded as $9$.
-	tree = config.MaskBcrypt(tree, schema)
+	// ze:sensitive in another module is not re-encoded as $9$. The secrets inside
+	// a template follow mode in this same step: the masking below reads names of
+	// leaves, and a template holds text.
+	tree = config.MaskBcrypt(tree, schema, mode)
 
 	dumpMap := tree.ToMap()
 	// A dump states what the config holds, so a config with no bgp{} block
