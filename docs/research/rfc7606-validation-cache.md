@@ -18,7 +18,8 @@ identical path attributes.
 - Bundle dedup analysis: 55M routes (`docs/research/attribute-bundle-dedup.md`)
 - UPDATE density: 5-minute BGP4MP stream (`docs/architecture/update-density-analysis.md`)
 - Benchmarks: `internal/component/bgp/message/rfc7606_bench_test.go` +
-  `internal/component/bgp/attrpool/benchmark_test.go`
+  `internal/component/bgp/attrpool/benchmark_test.go` <!-- doc-links: ignore (the package was removed after this study; the page keeps the source it measured or read) -->
+  (the attribute store at the time; `internal/component/bgp/attrtable` has replaced it)
 
 ## Results
 

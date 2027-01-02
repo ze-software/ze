@@ -207,7 +207,9 @@ The cost of the uniform copy is that each field must be listed by hand in `copyB
 ## Ze: Attribute Pools
 
 BGP routes in Ze's RIB plugin hold references to attribute bytes. The bytes are stored
-once per distinct value in per-type pools (`internal/component/bgp/attrpool`). Details
+once per distinct value in per-type pools (`internal/component/bgp/attrpool`). <!-- doc-links: ignore (the package was removed after this study; the page keeps the source it measured or read) -->
+Since this review, `internal/component/bgp/attrtable` has replaced these pools
+(`docs/architecture/pool-architecture.md`). Details
 are in `21-attribute-pools.md`. The essentials are:
 
 - A `Handle` is **32 bits**: one buffer bit, five bits of pool index and 26 bits of slot.

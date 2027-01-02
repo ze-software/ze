@@ -2,6 +2,8 @@
 
 Reviewed 28 December 2026 by Claude Opus 5.6, an AI model, against freeRtr 1b42821451 (2026-12-28) and Ze 171c10d1f0. It read source and ran neither.
 
+Since this review, Ze has replaced the pools described here with one table for each attribute (`docs/architecture/pool-architecture.md`).
+
 ## The Problem: Attribute Redundancy in Large RIBs
 
 BGP routes repeat the same attributes. Most routes have the same ORIGIN, routes from one
@@ -101,7 +103,7 @@ route again without change, the RIB sees equal values and skips parsing and inte
 
 ## Interning
 
-Shortened from `internal/component/bgp/attrpool/pool.go`:
+Shortened from `internal/component/bgp/attrpool/pool.go` at the reviewed commit: <!-- doc-links: ignore (the package was removed after this study; the page keeps the source it measured or read) -->
 
 ```go
 func (s *shard) intern(data []byte) (Handle, error) {
