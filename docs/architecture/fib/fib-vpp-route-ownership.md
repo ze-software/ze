@@ -388,18 +388,23 @@ table 0 ([mpls-kernel.md](../mpls/mpls-kernel.md#the-drift-check-of-label-entrie
 and reports each route that is missing, extra, or has other paths. It changes
 nothing in VPP.
 
-**VPP stops forwarding while it lists an IP table.** `ip_route_v2_dump` holds the
-worker barrier for its whole run. A measured 1,000,000 IPv4 routes and 600 tables took
-4.5 seconds ([vpp-deployment-reference.md](../../research/vpp-deployment-reference.md),
-"Facts"). Because a router MUST NOT stop packet forwarding automatically, `fib-vpp`
-declares `ManualDriftSubsystems` (`manual-drift-subsystems`) in Stage 1: the
-background sweep, `show doctor`, support archive, and bare `show system drift` skip it
-and return `unavailable` without contacting VPP. Only explicit
-`show system drift | limit subsystem fib-vpp` runs the check. The declared long
-read keeps the alive test from taking the silence for a loss. It does not shorten it.
-Two checks never run together. A check has 15 seconds. One that still waits for its turn
-when its caller stops waiting does not run, so a caller that tries again adds no further
-stop.
+**Worker threads keep forwarding during a dump on Ze's patched VPP.** Upstream
+VPP takes the worker barrier during `ip_route_v2_dump`, `ip_table_dump`,
+`ip_route_lookup_v2`, `mpls_route_dump`, and `fib_source_dump`. Ze's patch
+`third_party/vpp-patches-v26.06/0114-fib-mp-safe-route-dumps.patch` marks those
+read-only FIB query handlers MP-safe (`is_mp_safe = 1`), so worker threads keep
+forwarding packets uninterrupted during `fib-vpp` drift checks, startup stale
+sweeps, and `fib-vpp-linux-routes` (`show doctor`). A full-table check still
+keeps main thread 0 busy for the duration of the dump (4.5 seconds measured at
+1,000,000 IPv4 routes and 600 tables;
+[vpp-deployment-reference.md](../../research/vpp-deployment-reference.md),
+"Facts"), so control-plane API handlers serialize behind it, and on
+single-threaded VPP (`workers 0`) thread 0 is also the forwarding thread
+(`system diagnostics drift-interval 0` disables periodic sweeps). The declared
+long read keeps the alive test from taking main-thread silence for a loss. Two
+checks never run together. A check has 15 seconds. One that still waits for its
+turn when its caller stops waiting does not run, so a caller that tries again
+adds no further main-thread work.
 
 **A commit does not wait for the check.** The check runs on a worker of its own, beside the
 other callbacks of the plugin (`OnConcurrentDriftCheck`), because a commit has one second.
@@ -487,7 +492,7 @@ judged. More than 65,536 of them, or a table that leaves VPP, make the answer
 Findings are in order of table and prefix, then of label. 64 are listed, and
 `drifted-count` counts all.
 <!-- test: pkg/plugin/sdk/sdk_drift_check_test.go TestConcurrentDriftCheckHoldsNoConfigCallback, TestConcurrentDriftCheckDropsAbandoned -->
-<!-- test: internal/plugins/fib/vpp/drift_deployment_integration_linux_test.go TestVPPDriftFullTableDeployment -->
+<!-- test: internal/plugins/fib/vpp/drift_deployment_integration_linux_test.go TestVPPDriftFullTableDeployment, TestVPPDriftDoesNotStopForwarding -->
 <!-- source: internal/plugins/fib/vpp/drift.go -- answerDriftCheckWhile, checkDriftWhile, beginDriftCheck, compareWithVPP, judgeUnlisted, hiddenRoute, driftFindings -->
 <!-- source: internal/plugins/fib/vpp/drift_record.go -- sentRecord, routeForm, appendPath, describeForm -->
 <!-- source: internal/plugins/fib/vpp/routesource.go -- sendRoute, dumpSourceRoutes, leftover -->

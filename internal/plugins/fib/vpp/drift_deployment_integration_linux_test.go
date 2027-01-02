@@ -26,6 +26,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.fd.io/govpp/api"
+	"go.fd.io/govpp/binapi/fib"
 	"go.fd.io/govpp/binapi/fib_types"
 	interfaces "go.fd.io/govpp/binapi/interface"
 	"go.fd.io/govpp/binapi/interface_types"
@@ -313,8 +314,8 @@ const (
 //
 // VALIDATES: a check of a full table completes inside drift.CheckTimeout, counts
 // every route and finds nothing.
-// PREVENTS: a check that stops forwarding and then answers nothing, because its
-// caller stopped waiting.
+// PREVENTS: a full-table check timing out before VPP finishes dumping its
+// routes or losing routes over GoVPP.
 // Red when: the check of 1,000,000 routes takes longer than drift.CheckTimeout,
 // GoVPP drops a listed route because Ze reads too slowly, or a dump waits longer
 // than the reply timeout.
@@ -354,6 +355,401 @@ func TestVPPDriftFullTableDeployment(t *testing.T) {
 	assert.Zero(t, out.Drifted)
 	assert.Empty(t, out.Findings)
 	assert.Less(t, took, drift.CheckTimeout)
+}
+
+const (
+	vppDriftForwardingRoutes      = 150_000
+	vppDriftForwardingLinuxRoutes = 60_000
+	vppDriftLinuxFirst            = 30 << 24
+	vppDriftLinuxBatch            = 512
+)
+
+// pingReplySample is one parsed timestamped ICMP echo reply from `ping -D`.
+type pingReplySample struct {
+	epochSec float64
+	seq      int
+	rtt      time.Duration
+}
+
+// pingLogSummary holds the parsed statistics and reply samples from a ping run.
+type pingLogSummary struct {
+	transmitted int
+	received    int
+	samples     []pingReplySample
+}
+
+var (
+	rePingReplyLine = regexp.MustCompile(`(?m)^\[(\d+\.\d+)\].*icmp_seq=(\d+)\s.*time=(\d+(?:\.\d+)?)\s*ms`)
+	rePingStatLine  = regexp.MustCompile(`(\d+)\s+packets transmitted,\s+(\d+)\s+received`)
+)
+
+// TestVPPDriftDoesNotStopForwarding proves live on VPP v26.06 with a worker
+// thread (vpp_wk_0) that neither the fib-vpp drift check nor the
+// fib-vpp-linux-routes doctor check stalls packet forwarding.
+//
+// VALIDATES: VPP patch 0114-fib-mp-safe-route-dumps marks ip_table_dump,
+// ip_route_dump, ip_route_v2_dump, ip_route_lookup, ip_route_lookup_v2,
+// mpls_route_dump, and fib_source_dump MP-safe so worker thread 0 continues
+// forwarding packets with zero loss and low RTT throughout both full-table
+// checks.
+// PREVENTS: automatic drift checks or `show doctor` freezing VPP packet
+// forwarding on multi-worker deployments.
+// Red when: any FIB query handler acquires the worker barrier across the dump
+// (unpatched VPP stalls forwarding for >= dump duration or drops packets).
+func TestVPPDriftDoesNotStopForwarding(t *testing.T) {
+	cpu := vppcomp.CPUSettings{
+		MainCore:    new(uint8(0)),
+		WorkerCores: []uint8{1},
+	}
+	inv := vppcomp.CPUInventory{Online: []uint8{0, 1}}
+	conn, vppctl, run, sockDir, container := startVPPDriftContainerWith(t, "2G", "256M", cpu, inv, true)
+
+	threads := vppctl("show", "threads")
+	t.Logf("VPP threads:\n%s", strings.TrimSpace(threads))
+	require.Contains(t, threads, "vpp_wk_0")
+
+	setupForwardingNamespaces(t, run, vppctl)
+
+	rxPlacement := vppctl("show", "interface", "rx-placement")
+	t.Logf("RX placement:\n%s", strings.TrimSpace(rxPlacement))
+	require.Contains(t, rxPlacement, "vpp_wk_0")
+
+	warmup := run("ip", "netns", "exec", "src", "ping", "-n", "-c", "3", "-W", "1", "198.51.100.2")
+	t.Logf("Warmup ping:\n%s", strings.TrimSpace(warmup))
+
+	ch, err := conn.NewChannel()
+	require.NoError(t, err)
+	t.Cleanup(ch.Close)
+	require.NoError(t, ch.CheckCompatiblity(
+		&fib.FibSourceAdd{}, &fib.FibSourceAddReply{},
+		&ip.IPRouteAddDelV2{}, &ip.IPRouteAddDelV2Reply{},
+		&ip.IPRouteV2Dump{}, &ip.IPRouteV2Details{},
+		&mpls.MplsRouteDump{}, &mpls.MplsRouteDetails{},
+	))
+
+	// Register linuxStaticSourceName and install non-overlapping routes under it
+	// so fib-vpp-linux-routes streams a real multi-hundred-ms ip_route_v2_dump
+	// while still finding zero hidden Ze routes.
+	lcpAddReply := &fib.FibSourceAddReply{}
+	require.NoError(t, ch.SendRequest(&fib.FibSourceAdd{
+		Src: fib.FibSource{Name: linuxStaticSourceName, Priority: fibSourcePriority},
+	}).ReceiveReply(lcpAddReply))
+	pg0Index := resolveVPPL3VPNSwIfIndex(t, ch, "pg0")
+	installLinuxSourceRoutes(t, ch, lcpAddReply.ID, uint32(pg0Index), vppDriftForwardingLinuxRoutes)
+
+	require.NoError(t, registerTableIface())
+	require.NoError(t, iface.LoadBackend("vpp"))
+	t.Cleanup(func() { assert.NoError(t, iface.CloseBackend()) })
+	testVPPIfaceIndices.Store("pg0", int(pg0Index))
+	t.Cleanup(func() { testVPPIfaceIndices.Delete("pg0") })
+
+	f, err := openFibVPPWriter(conn, 0, nil, nil)
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, f.backend.close()) })
+	require.NoError(t, f.ensureMPLSTableLocked())
+	f.replayCompleted.Store(true)
+
+	loading := time.Now()
+	changes := make([]incomingChange, 0, vppDriftFullBatch)
+	for i := range uint32(vppDriftForwardingRoutes) {
+		var octets [4]byte
+		binary.BigEndian.PutUint32(octets[:], vppDriftFullFirst+i<<(32-vppDriftFullPrefix))
+		changes = append(changes, incomingChange{
+			TableID: testMainTable, Action: routeaction.Add, Interface: "pg0",
+			Prefix:  netip.PrefixFrom(netip.AddrFrom4(octets), vppDriftFullPrefix),
+			NextHop: netip.MustParseAddr("203.0.113.2"),
+		})
+		if len(changes) < vppDriftFullBatch {
+			continue
+		}
+		f.processEvent(makeBatch(changes...))
+		require.Empty(t, f.routeFailures, "VPP did not take a route")
+		changes = changes[:0]
+	}
+	require.Empty(t, changes)
+	t.Logf("installed %d routes in %s", vppDriftForwardingRoutes, time.Since(loading))
+
+	pingLogPath := filepath.Join(sockDir, "ping.log")
+	pingPIDPath := filepath.Join(sockDir, "ping.pid")
+	docker := interoplab.NewDocker()
+	stopPing := startContainerPing(t, docker, container, pingLogPath, pingPIDPath, "198.51.100.2")
+	t.Cleanup(stopPing)
+
+	waitForPingCount(t, pingLogPath, 5, 10*time.Second)
+
+	driftStart := epochNow()
+	driftBegin := time.Now()
+	out := answerDriftCheck(f, nil)
+	driftTook := time.Since(driftBegin)
+	driftEnd := epochNow()
+
+	require.Empty(t, out.Error)
+	assert.Equal(t, string(drift.StatusClean), out.Status)
+	assert.Equal(t, vppDriftForwardingRoutes, out.Checked)
+	assert.Zero(t, out.Drifted)
+	assert.Empty(t, out.Findings)
+
+	afterDriftCount := countPingReplies(pingLogPath)
+	waitForPingCount(t, pingLogPath, afterDriftCount+5, 5*time.Second)
+
+	linuxStart := epochNow()
+	linuxBegin := time.Now()
+	findings := linuxRouteDoctorFindings(f)
+	linuxTook := time.Since(linuxBegin)
+	linuxEnd := epochNow()
+
+	assert.Empty(t, findings)
+
+	afterLinuxCount := countPingReplies(pingLogPath)
+	waitForPingCount(t, pingLogPath, afterLinuxCount+10, 5*time.Second)
+	stopPing()
+	waitForPingSummary(t, pingLogPath, 5*time.Second)
+
+	summary := parseContainerPingLog(t, pingLogPath)
+	driftReplies, driftMaxGap, driftMaxRTT := analyzeWindowPing(summary.samples, driftStart, driftEnd)
+	linuxReplies, linuxMaxGap, linuxMaxRTT := analyzeWindowPing(summary.samples, linuxStart, linuxEnd)
+	overallMaxRTT := maxSampleRTT(summary.samples)
+
+	t.Logf("fib-vpp drift: took=%s replies_during=%d max_gap=%s max_rtt=%s",
+		driftTook, driftReplies, driftMaxGap, driftMaxRTT)
+	t.Logf("fib-vpp-linux-routes: took=%s replies_during=%d max_gap=%s max_rtt=%s",
+		linuxTook, linuxReplies, linuxMaxGap, linuxMaxRTT)
+	t.Logf("overall ping: transmitted=%d received=%d max_rtt=%s",
+		summary.transmitted, summary.received, overallMaxRTT)
+
+	assert.GreaterOrEqual(t, driftTook, 100*time.Millisecond, "dump was too short to distinguish a worker freeze")
+	assert.GreaterOrEqual(t, linuxTook, 100*time.Millisecond, "linux-routes dump was too short to distinguish a worker freeze")
+	assert.Positive(t, summary.transmitted)
+	assert.Equal(t, summary.transmitted, summary.received, "packet loss occurred during VPP dumps")
+	assert.GreaterOrEqual(t, driftReplies, 5, "forwarding stalled during fib-vpp drift dump")
+	assert.GreaterOrEqual(t, linuxReplies, 5, "forwarding stalled during fib-vpp-linux-routes dump")
+	assert.Less(t, driftMaxGap, driftTook/2, "forwarding paused across fib-vpp drift dump")
+	assert.Less(t, linuxMaxGap, linuxTook/2, "forwarding paused across fib-vpp-linux-routes dump")
+	assert.Less(t, driftMaxRTT, driftTook/3, "packet RTT inflated by worker barrier during fib-vpp drift dump")
+	assert.Less(t, linuxMaxRTT, linuxTook/3, "packet RTT inflated by worker barrier during fib-vpp-linux-routes dump")
+}
+
+func installLinuxSourceRoutes(t *testing.T, ch api.Channel, srcID uint8, swIfIndex uint32, count int) {
+	t.Helper()
+	nhProto, nhAddr := nextHopAddress(netip.MustParseAddr("203.0.113.2"))
+	pending := make([]api.RequestCtx, 0, vppDriftLinuxBatch)
+	flush := func() {
+		for _, req := range pending {
+			require.NoError(t, req.ReceiveReply(&ip.IPRouteAddDelV2Reply{}))
+		}
+		pending = pending[:0]
+	}
+	for i := range uint32(count) {
+		var octets [4]byte
+		binary.BigEndian.PutUint32(octets[:], vppDriftLinuxFirst+i<<(32-vppDriftFullPrefix))
+		prefix := netip.PrefixFrom(netip.AddrFrom4(octets), vppDriftFullPrefix)
+		req := &ip.IPRouteAddDelV2{
+			IsAdd: true,
+			Route: ip.IPRouteV2{
+				TableID: 0,
+				Src:     srcID,
+				Prefix:  toVPPPrefix(prefix),
+				NPaths:  1,
+				Paths: []fib_types.FibPath{{
+					SwIfIndex: swIfIndex,
+					Proto:     nhProto,
+					Nh:        fib_types.FibPathNh{Address: nhAddr},
+				}},
+			},
+		}
+		pending = append(pending, ch.SendRequest(req))
+		if len(pending) >= vppDriftLinuxBatch {
+			flush()
+		}
+	}
+	flush()
+}
+
+func setupForwardingNamespaces(t *testing.T, run, vppctl func(...string) string) {
+	t.Helper()
+	script := strings.Join([]string{
+		"ip netns add src",
+		"ip netns add dst",
+		"ip link add veth-src type veth peer name veth-src-vpp",
+		"ip link set veth-src netns src",
+		"ip -n src addr add 192.0.2.2/24 dev veth-src",
+		"ip -n src link set lo up",
+		"ip -n src link set veth-src up",
+		"ip -n src route add default via 192.0.2.1",
+		"ip link set veth-src-vpp up",
+		"ip link add veth-dst type veth peer name veth-dst-vpp",
+		"ip link set veth-dst netns dst",
+		"ip -n dst addr add 198.51.100.2/24 dev veth-dst",
+		"ip -n dst link set lo up",
+		"ip -n dst link set veth-dst up",
+		"ip -n dst route add default via 198.51.100.1",
+		"ip link set veth-dst-vpp up",
+	}, " && ")
+	run("sh", "-c", script)
+
+	for _, cmd := range []string{
+		"create host-interface name veth-src-vpp",
+		"set interface ip address host-veth-src-vpp 192.0.2.1/24",
+		"set interface state host-veth-src-vpp up",
+		"create host-interface name veth-dst-vpp",
+		"set interface ip address host-veth-dst-vpp 198.51.100.1/24",
+		"set interface state host-veth-dst-vpp up",
+		"create packet-generator interface pg0",
+		"set interface ip address pg0 203.0.113.1/24",
+		"set interface state pg0 up",
+		"set ip neighbor pg0 203.0.113.2 " + vppDriftPeerMAC + " static",
+	} {
+		vppctl(strings.Fields(cmd)...)
+	}
+}
+
+func startContainerPing(t *testing.T, docker *interoplab.Docker, container, pingLogPath, pingPIDPath, dst string) func() {
+	t.Helper()
+	require.NoError(t, os.WriteFile(pingLogPath, nil, 0o666)) //nolint:gosec // test scratch file in t.TempDir()
+	require.NoError(t, os.Chmod(pingLogPath, 0o666))          //nolint:gosec // readable by host and container
+	containerCmd := "echo $$ > " + vppcomp.DefaultRunDir + "/ping.pid && exec stdbuf -oL ping -n -D -i 0.01 " + dst + " > " + vppcomp.DefaultRunDir + "/ping.log 2>&1"
+	require.NoError(t, docker.ExecDetached(t.Context(), container, []string{"ip", "netns", "exec", "src", "sh", "-c", containerCmd}, nil))
+	stopped := false
+	return func() {
+		if stopped {
+			return
+		}
+		stopped = true
+		pidBytes, err := os.ReadFile(pingPIDPath) //nolint:gosec // test scratch file in t.TempDir()
+		if err != nil {
+			return
+		}
+		pid := strings.TrimSpace(string(pidBytes))
+		if pid == "" {
+			return
+		}
+		stopCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_, _ = docker.Exec(stopCtx, container, []string{"kill", "-INT", pid}, nil)
+	}
+}
+
+func countPingReplies(path string) int {
+	data, err := os.ReadFile(path) //nolint:gosec // test scratch file in t.TempDir()
+	if err != nil {
+		return 0
+	}
+	return len(rePingReplyLine.FindAllStringIndex(string(data), -1))
+}
+
+func waitForPingCount(t *testing.T, path string, want int, timeout time.Duration) {
+	t.Helper()
+	ticker := time.NewTicker(10 * time.Millisecond)
+	defer ticker.Stop()
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	for {
+		if countPingReplies(path) >= want {
+			return
+		}
+		select {
+		case <-t.Context().Done():
+			t.Fatalf("context ended waiting for %d ping replies: %v", want, t.Context().Err())
+		case <-timer.C:
+			raw, _ := os.ReadFile(path) //nolint:gosec // test scratch file in t.TempDir()
+			t.Fatalf("timed out after %s waiting for %d ping replies (got %d)\nping.log:\n%s", timeout, want, countPingReplies(path), string(raw))
+		case <-ticker.C:
+		}
+	}
+}
+
+func waitForPingSummary(t *testing.T, path string, timeout time.Duration) {
+	t.Helper()
+	ticker := time.NewTicker(10 * time.Millisecond)
+	defer ticker.Stop()
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	for {
+		if raw, err := os.ReadFile(path); err == nil { //nolint:gosec // test scratch file in t.TempDir()
+			if rePingStatLine.Match(raw) {
+				return
+			}
+		}
+		select {
+		case <-t.Context().Done():
+			t.Fatalf("context ended waiting for ping summary: %v", t.Context().Err())
+		case <-timer.C:
+			raw, _ := os.ReadFile(path) //nolint:gosec // test scratch file in t.TempDir()
+			t.Fatalf("timed out waiting for ping summary in %s:\n%s", path, string(raw))
+		case <-ticker.C:
+		}
+	}
+}
+
+func parseContainerPingLog(t *testing.T, path string) pingLogSummary {
+	t.Helper()
+	raw, err := os.ReadFile(path) //nolint:gosec // test scratch file in t.TempDir()
+	require.NoError(t, err)
+	text := string(raw)
+	m := rePingStatLine.FindStringSubmatch(text)
+	require.Len(t, m, 3, "missing ping summary in:\n%s", text)
+	tx, err := strconv.Atoi(m[1])
+	require.NoError(t, err)
+	rx, err := strconv.Atoi(m[2])
+	require.NoError(t, err)
+
+	var samples []pingReplySample
+	for line := range strings.SplitSeq(text, "\n") {
+		parts := rePingReplyLine.FindStringSubmatch(line)
+		if len(parts) != 4 {
+			continue
+		}
+		epoch, eErr := strconv.ParseFloat(parts[1], 64)
+		require.NoError(t, eErr)
+		seq, sErr := strconv.Atoi(parts[2])
+		require.NoError(t, sErr)
+		rttMs, rErr := strconv.ParseFloat(parts[3], 64)
+		require.NoError(t, rErr)
+		samples = append(samples, pingReplySample{
+			epochSec: epoch,
+			seq:      seq,
+			rtt:      time.Duration(rttMs * float64(time.Millisecond)),
+		})
+	}
+	return pingLogSummary{transmitted: tx, received: rx, samples: samples}
+}
+
+func analyzeWindowPing(samples []pingReplySample, startEpoch, endEpoch float64) (count int, maxGap, maxRTT time.Duration) {
+	prev := startEpoch
+	for _, s := range samples {
+		if s.epochSec < startEpoch {
+			continue
+		}
+		if s.epochSec > endEpoch {
+			break
+		}
+		count++
+		if gap := time.Duration((s.epochSec - prev) * float64(time.Second)); gap > maxGap {
+			maxGap = gap
+		}
+		if s.rtt > maxRTT {
+			maxRTT = s.rtt
+		}
+		prev = s.epochSec
+	}
+	if tailGap := time.Duration((endEpoch - prev) * float64(time.Second)); tailGap > maxGap {
+		maxGap = tailGap
+	}
+	return count, maxGap, maxRTT
+}
+
+func maxSampleRTT(samples []pingReplySample) time.Duration {
+	var best time.Duration
+	for _, s := range samples {
+		if s.rtt > best {
+			best = s.rtt
+		}
+	}
+	return best
+}
+
+func epochNow() float64 {
+	return float64(time.Now().UnixNano()) / 1e9
 }
 
 // vppDriftBucket finds each bucket of the load balance in `show ip fib`. What a
@@ -754,25 +1150,40 @@ func openVPPDriftLab(t *testing.T, conn *vppcomp.Connector, vppctl func(...strin
 // route.
 func startVPPDriftContainer(t *testing.T, mainHeap, statsSegment string) (*vppcomp.Connector, func(...string) string) {
 	t.Helper()
+	conn, vppctl, _, _, _ := startVPPDriftContainerWith(t, mainHeap, statsSegment, vppcomp.CPUSettings{}, vppcomp.CPUInventory{}, false)
+	return conn, vppctl
+}
+
+// startVPPDriftContainerWith runs VPP in a container with explicit CPU thread
+// placement and optional af_packet plugin support.
+func startVPPDriftContainerWith(
+	t *testing.T,
+	mainHeap, statsSegment string,
+	cpu vppcomp.CPUSettings,
+	inv vppcomp.CPUInventory,
+	afPacket bool,
+) (conn *vppcomp.Connector, vppctl, run func(...string) string, sockDir, container string) {
+	t.Helper()
 	docker := interoplab.NewDocker()
 	if err := docker.Probe(t.Context()); err != nil {
 		t.Fatalf("docker is required for %s: %v", t.Name(), err)
 	}
-	sockDir := t.TempDir()
+	sockDir = t.TempDir()
 	settings := &vppcomp.VPPSettings{
 		Enabled:   true,
 		APISocket: vppcomp.DefaultAPISocket,
+		CPU:       cpu,
 		Memory:    vppcomp.MemorySettings{MainHeap: mainHeap, HugepageSize: "default", Buffers: 16384},
 		Stats:     vppcomp.StatsSettings{SegmentSize: statsSegment, SocketPath: vppcomp.DefaultStatsSocket, PollInterval: 30},
 		LCP:       vppcomp.LCPSettings{Enabled: false},
-		Plugins:   vppcomp.PluginSettings{DPDK: new(false)},
+		Plugins:   vppcomp.PluginSettings{DPDK: new(false), AFPacket: new(afPacket)},
 	}
 	var startup bytes.Buffer
-	require.NoError(t, vppcomp.GenerateStartupConf(&startup, settings, vppcomp.CPUInventory{}))
+	require.NoError(t, vppcomp.GenerateStartupConf(&startup, settings, inv))
 	require.NoError(t, os.WriteFile(filepath.Join(sockDir, "startup.conf"), startup.Bytes(), 0o600))
 
 	ctx := t.Context()
-	container := "ze-vpp-drift-" + strconv.Itoa(os.Getpid())
+	container = "ze-vpp-drift-" + strconv.Itoa(os.Getpid())
 	t.Cleanup(func() {
 		if t.Failed() {
 			if log, err := os.ReadFile(filepath.Join(sockDir, "vpp.log")); err == nil { //nolint:gosec // test-owned log file in t.TempDir()
@@ -799,7 +1210,7 @@ func startVPPDriftContainer(t *testing.T, mainHeap, statsSegment string) (*vppco
 		t.Fatalf("start %s: %v. Fix: `./le build vpp deployment` builds the image", vppL3VPNDeploymentImage, err)
 	}
 
-	run := func(argv ...string) string {
+	run = func(argv ...string) string {
 		t.Helper()
 		result, err := docker.Exec(ctx, container, argv, nil)
 		if err != nil {
@@ -807,7 +1218,7 @@ func startVPPDriftContainer(t *testing.T, mainHeap, statsSegment string) (*vppco
 		}
 		return result.Stdout
 	}
-	vppctl := func(args ...string) string {
+	vppctl = func(args ...string) string {
 		t.Helper()
 		return run(append([]string{"vppctl", "-s", vppL3VPNCLISocket}, args...)...)
 	}
@@ -816,8 +1227,8 @@ func startVPPDriftContainer(t *testing.T, mainHeap, statsSegment string) (*vppco
 	run("chmod", "0666", vppcomp.DefaultAPISocket)
 	t.Logf("VPP version: %s", strings.TrimSpace(vppctl("show", "version")))
 
-	conn := vppcomp.NewConnector(apiSock)
+	conn = vppcomp.NewConnector(apiSock)
 	require.NoError(t, conn.Connect(ctx, 10, 200*time.Millisecond))
 	t.Cleanup(conn.Close)
-	return conn, vppctl
+	return conn, vppctl, run, sockDir, container
 }

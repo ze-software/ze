@@ -1419,16 +1419,15 @@ interval at once, with no restart. The first check runs one full interval after
 Ze starts or after the interval changes, so a router that is still installing its
 routes is not reported.
 
-**On a router that forwards with VPP, `fib-vpp` drift checks pause packet forwarding while VPP lists its
-routes:** about 4.5 seconds for 1,000,000 routes, and less for a smaller table, which is long enough
-for aggressive BFD timers to treat as a peer failure. Because a router must keep forwarding traffic
-uninterrupted, `fib-vpp` is declared manual-only: the background sweep, `show doctor`, `show system
-diagnostics`, `ze://diagnostics`, `request support archive`, and bare `show system drift` skip `fib-vpp`
-and report it as `unavailable` without touching VPP. Non-disruptive Linux kernel checks (`fib-kernel`,
-`firewall`, `interface`, `ipsec`) continue running normally in all automatic and general sweeps. Run
-`show system drift | limit subsystem fib-vpp` when you explicitly want to inspect VPP route drift during
-a maintenance window.
-<!-- source: internal/plugins/fib/vpp/drift.go -- driftManualReason, checkDriftWhile, compareWithVPP -->
+**On a router that forwards with VPP:** on Ze's patched VPP (`0114-fib-mp-safe-route-dumps`),
+`fib-vpp` drift checks and `show doctor` (`fib-vpp-linux-routes`) run their FIB dumps MP-safe without
+taking the worker barrier, so dedicated worker threads keep forwarding traffic uninterrupted. Two
+caveats remain: on a multi-worker VPP, a full 1,000,000-route dump still keeps the control-plane main
+thread busy for ~4.5 seconds (delaying concurrent route installs or VRF teardown commits during the
+dump); and on a single-threaded VPP (`workers 0`), the main thread also forwards packets. Set
+`drift-interval 0` on a single-threaded VPP with a full table to turn off periodic sweeps, and check on
+demand with `show system drift | limit subsystem fib-vpp`.
+<!-- source: internal/plugins/fib/vpp/drift.go -- checkDriftWhile, compareWithVPP -->
 <!-- source: internal/component/plugin/server/drift.go -- collectPluginDriftWithin, manualDriftReport -->
 <!-- source: internal/component/cmd/show/diagnostics.go -- diagnosticsDoctor -->
 <!-- source: internal/component/mcp/resources.go -- readDiagnosticsResource -->

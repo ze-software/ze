@@ -6,8 +6,10 @@
 //
 // The check reads the routes of Ze's FIB source in every IP table, and MPLS
 // table 0, and compares them with what VPP acknowledged. It changes nothing in
-// VPP. VPP stops forwarding while it lists an IP table, for as long as the table
-// takes: ip_route_v2_dump holds the worker barrier.
+// VPP. On Ze's patched VPP (0114-fib-mp-safe-route-dumps), these read-only
+// dumps run MP-safe without taking the worker barrier, so VPP worker threads
+// keep forwarding packets uninterrupted. Single-threaded VPP (workers 0) still
+// shares thread 0 with the API handler.
 //
 // SRv6 steering is not under Ze's source, so it is neither checked nor taken for
 // an unknown route.
@@ -33,9 +35,6 @@ import (
 const (
 	// driftSubsystem is the name `show system drift` lists this check under.
 	driftSubsystem = "fib-vpp"
-	// driftManualReason explains why fib-vpp is excluded from automatic and
-	// general drift sweeps until VPP stops taking the worker barrier on dumps.
-	driftManualReason = "pauses VPP packet forwarding while dumping routes"
 	// driftAbsent is what a finding says of the side that has no route.
 	driftAbsent = "absent"
 	// driftLongRead names the read for the alive test of the connection.
@@ -47,8 +46,9 @@ const (
 
 // answerDriftCheckWhile answers the drift check of f, the current writer, or says
 // why there is nothing to compare. unreachable is why there is no writer. The caller
-// MUST run one check at a time, whatever the writer: two would each stop VPP. The
-// SDK does, because its drift-check worker serves one request after another.
+// MUST run one check at a time, whatever the writer: two would each tie up VPP's
+// main thread for another table walk. The SDK does, because its drift-check
+// worker serves one request after another.
 //
 // It runs beside every other callback of the plugin, so the caller MUST NOT hold the
 // lifecycle lock. It holds no lock of f while it waits for VPP.

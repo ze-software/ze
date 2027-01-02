@@ -887,7 +887,7 @@ func TestFibVPPDriftCap(t *testing.T) {
 func TestFibVPPDriftCheckWiring(t *testing.T) {
 	reg := engineRegistration()
 	assert.Equal(t, []string{driftSubsystem}, reg.DriftSubsystems)
-	assert.Contains(t, reg.ManualDriftSubsystems[driftSubsystem], "pauses VPP packet forwarding")
+	assert.Empty(t, reg.ManualDriftSubsystems)
 
 	w := newDriftWriter(t)
 	w.program()

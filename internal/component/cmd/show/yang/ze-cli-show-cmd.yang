@@ -251,9 +251,8 @@ recent automatically captured stall records with bounded goroutine stacks.";
                 ze:command "ze-cmd:show-system-drift";
                 description "Runs read-only dataplane drift checks comparing Ze's intended state against
 live programmed state across non-disruptive registered subsystems. Subsystems
-declared manual-only because checking them disrupts packet forwarding (such as
-fib-vpp, which pauses VPP packet forwarding while dumping routes) are skipped
-by bare sweeps and automatic checks; pass '| limit subsystem <name>' to
+declared manual-only because checking them disrupts packet forwarding are
+skipped by bare sweeps and automatic checks; pass '| limit subsystem <name>' to
 inspect one on demand.";
                 ze:help "Check intended state against live dataplane state for drift.";
             }

@@ -7,7 +7,7 @@ const (
 	// PinnedVPPSourceCommit is the upstream FD.io VPP git commit compiled into the bundle.
 	PinnedVPPSourceCommit = "c3200b88dc46bd380f00a49ca3392a102cc1980b"
 	// PinnedVPPPatchDigest is the SHA-256 digest of third_party/vpp-patches-v26.06/.
-	PinnedVPPPatchDigest = "348543de7fd19e55c3d5f4ba62b5dce5e6b7d7086e647b3b63916b9dbb6b97b3"
+	PinnedVPPPatchDigest = "69b08019efa5dcd203f13aabf091f276e0fc0aacdb87a0f0d33e8a1e195d9fa3"
 )
 
 // BundlePin identifies the exact VPP version, upstream commit, and Ze patch

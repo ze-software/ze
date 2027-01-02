@@ -239,14 +239,23 @@ func TestOperatorDeclarationIsAShortList(t *testing.T) {
 		require.NotEmpty(t, key, field.Name)
 		input := &rpc.DeclareRegistrationInput{}
 		value := reflect.ValueOf(input).Elem().Field(i)
-		if value.Kind() == reflect.Slice {
+		switch {
+		case value.Kind() == reflect.Slice:
 			value.Set(reflect.MakeSlice(field.Type, 0, 0))
 			assert.NoError(t, refuseOperatorDeclaration(person, input), "an empty %s asks for nothing", key)
 			value.Set(reflect.MakeSlice(field.Type, 1, 1))
 			if key == "sends" { // TestOperatorDeclaresOnlySendsItCanUse judges the messages.
 				input.Sends[0].Message = adHocSend
 			}
-		} else {
+		case value.Kind() == reflect.Map:
+			value.Set(reflect.MakeMap(field.Type))
+			assert.NoError(t, refuseOperatorDeclaration(person, input), "an empty %s asks for nothing", key)
+			elemKey := reflect.New(field.Type.Key()).Elem()
+			setTestScalar(t, elemKey)
+			elemVal := reflect.New(field.Type.Elem()).Elem()
+			setTestScalar(t, elemVal)
+			value.SetMapIndex(elemKey, elemVal)
+		default:
 			setTestScalar(t, value)
 		}
 

@@ -1,0 +1,83 @@
+From: Ze contributors
+Subject: [PATCH] fib, ip, mpls: mark read-only FIB query APIs MP-safe
+
+Type: fix
+
+In VPP v26.06, read-only FIB query handlers (VL_API_IP_TABLE_DUMP,
+VL_API_IP_ROUTE_DUMP, VL_API_IP_ROUTE_V2_DUMP, VL_API_IP_ROUTE_LOOKUP,
+VL_API_IP_ROUTE_LOOKUP_V2 in src/vnet/ip/ip_api.c,
+VL_API_MPLS_ROUTE_DUMP in src/vnet/mpls/mpls_api.c, and
+VL_API_FIB_SOURCE_DUMP in src/vnet/fib/fib_api.c) omit
+vl_api_set_msg_thread_safe (..., 1), so VPP acquires the worker-thread
+barrier across the entire dump. On a router with 1,000,000 routes, dumping
+the FIB pauses worker packet forwarding for ~4.5 seconds.
+
+Every FIB mutation runs exclusively on main thread 0 (fib_entry_alloc
+asserts vm->thread_index == 0) and binary API handlers execute serialized
+on thread 0 alongside ip_route_add_del_v2 (already marked MP-safe).
+Workers only read lockless forwarding structures. Mark these seven
+read-only FIB query handlers MP-safe so dumps and exact lookups do not
+halt worker packet forwarding.
+
+This change is released under the Apache License, Version 2.0, the licence
+of the VPP code it modifies (LICENSE in this directory).
+
+Upstream: https://github.com/FDio/vpp at c3200b88dc46bd380f00a49ca3392a102cc1980b
+(tag v26.06).
+
+diff --git a/src/vnet/ip/ip_api.c b/src/vnet/ip/ip_api.c
+--- a/src/vnet/ip/ip_api.c
++++ b/src/vnet/ip/ip_api.c
+@@ -2160,6 +2160,20 @@
+   vl_api_set_msg_thread_safe (am, REPLY_MSG_ID_BASE + VL_API_IP_ADDRESS_DUMP,
+ 			      1);
+ 
++  /*
++   * Mark read-only FIB query APIs as MP safe: API handlers execute serialized on
++   * the main thread (the sole FIB writer) while workers only read forwarding
++   * structures locklessly, so dumps and exact lookups do not need a worker barrier.
++   */
++  vl_api_set_msg_thread_safe (am, REPLY_MSG_ID_BASE + VL_API_IP_TABLE_DUMP, 1);
++  vl_api_set_msg_thread_safe (am, REPLY_MSG_ID_BASE + VL_API_IP_ROUTE_DUMP, 1);
++  vl_api_set_msg_thread_safe (am, REPLY_MSG_ID_BASE + VL_API_IP_ROUTE_V2_DUMP,
++			      1);
++  vl_api_set_msg_thread_safe (am, REPLY_MSG_ID_BASE + VL_API_IP_ROUTE_LOOKUP,
++			      1);
++  vl_api_set_msg_thread_safe (
++    am, REPLY_MSG_ID_BASE + VL_API_IP_ROUTE_LOOKUP_V2, 1);
++
+   return 0;
+ }
+ 
+diff --git a/src/vnet/mpls/mpls_api.c b/src/vnet/mpls/mpls_api.c
+--- a/src/vnet/mpls/mpls_api.c
++++ b/src/vnet/mpls/mpls_api.c
+@@ -547,6 +547,9 @@
+    */
+   REPLY_MSG_ID_BASE = setup_message_id_table ();
+ 
++  vl_api_set_msg_thread_safe (am, REPLY_MSG_ID_BASE + VL_API_MPLS_ROUTE_DUMP,
++			      1);
++
+   return 0;
+ }
+ 
+diff --git a/src/vnet/fib/fib_api.c b/src/vnet/fib/fib_api.c
+--- a/src/vnet/fib/fib_api.c
++++ b/src/vnet/fib/fib_api.c
+@@ -645,11 +645,15 @@
+ static clib_error_t *
+ fib_api_hookup (vlib_main_t * vm)
+ {
++  api_main_t *am = vlibapi_get_main ();
++
+   /*
+    * Set up the (msg_name, crc, message-id) table
+    */
+   fib_base_msg_id = setup_message_id_table ();
+ 
++  vl_api_set_msg_thread_safe (am, fib_base_msg_id + VL_API_FIB_SOURCE_DUMP, 1);
++
+   return (NULL);
+ }
+ 

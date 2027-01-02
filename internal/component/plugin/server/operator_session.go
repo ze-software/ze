@@ -203,8 +203,15 @@ func refuseOperatorDeclaration(proc *process.Process, input *rpc.DeclareRegistra
 		if value.IsZero() {
 			continue
 		}
-		if value.Kind() == reflect.Slice && value.Len() == 0 {
-			continue
+		if value.Kind() == reflect.Slice {
+			if value.Len() == 0 {
+				continue
+			}
+		}
+		if value.Kind() == reflect.Map {
+			if value.Len() == 0 {
+				continue
+			}
 		}
 		return refuseOperatorUse(operator.Caller.Username, "declare "+key)
 	}

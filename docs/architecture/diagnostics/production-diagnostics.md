@@ -16,7 +16,7 @@ is part of the binary.
 | Proactive dataplane drift sweep interval is configured by YANG leaf `system { diagnostics { drift-interval <0..86400>; } }` (default `300` seconds, `0` disables background sweeps) with automatic `ze.system.diagnostics.drift-interval` env and `--system-diagnostics-drift-interval` CLI overrides (`CLI > env > config > default`). | An env-only drift sweep interval with no YANG leaf, or placing `drift-interval` under `environment { ... }`. | plan/release/fixes/spec-dataplane-drift-coverage-and-monitoring.md | 2026-12-31 |
 | `fib-kernel` `AF_MPLS` and `fib-vpp` (IP + MPLS) drift checks compare `missing`, `extra`, and `mismatch` (storing compact intended MPLS/VPP forwarding specs and comparing normalized VPP paths) rather than presence-only. | Presence-only MPLS or `fib-vpp` drift checks that ignore wrong out-labels or mismatched next-hops. | plan/release/fixes/spec-dataplane-drift-coverage-and-monitoring.md | 2026-12-31 |
 | Dataplane drift checks use one subsystem name per dataplane owner (`fib-kernel`, `fib-vpp`, `ipsec`), reporting IP and MPLS findings under the owning FIB subsystem rather than splitting separate `-mpls` subsystems. | Registering separate `fib-kernel-mpls` or `fib-vpp-mpls` drift subsystems. | plan/release/fixes/spec-dataplane-drift-coverage-and-monitoring.md | 2026-12-31 |
-| Automatic and general drift sweeps run periodically (`system { diagnostics { drift-interval <0..86400>; } }`, default `300` seconds, `0` disables background sweeps) and on demand only for non-disruptive dataplanes; checks that freeze packet forwarding (such as `fib-vpp` via `ip_route_v2_dump`, until VPP can dump routes without stopping workers) declare `manual-drift-subsystems` and run only when explicitly named via `show system drift \| limit subsystem <name>`, never in the background monitor, `show doctor`, support archive, or bare `show system drift`. | Running a forwarding-pausing drift check automatically or in general sweeps; periodic checks that an operator cannot turn off with `drift-interval 0`. | ai/META-DECISIONS.md "Goal and scope", f46de27eea | 2027-01-02 |
+| Automatic and general drift sweeps run periodically (`system { diagnostics { drift-interval <0..86400>; } }`, default `300` seconds, `0` disables background sweeps) and on demand for all non-disruptive dataplanes (including `fib-vpp` on Ze's patched VPP `0114-fib-mp-safe-route-dumps`, where read-only FIB dumps are MP-safe and leave worker forwarding uninterrupted); any plugin whose check would freeze packet forwarding MUST declare `manual-drift-subsystems` so `CheckAll` (background monitor, `show doctor`, support archive, bare `show system drift`) skips it while explicit `show system drift \| limit subsystem <name>` remains available; single-threaded VPP (`workers 0`) deployments can turn off periodic sweeps with `drift-interval 0`. | Running a forwarding-pausing drift check automatically or in general sweeps; periodic checks that an operator cannot turn off with `drift-interval 0`. | ai/META-DECISIONS.md "Goal and scope", f46de27eea | 2027-01-02 |
 
 ## CLI first, MCP for free
 
@@ -40,7 +40,7 @@ is the reason none of them needed a bespoke transport.
 | Operation correlation | process-scoped `op-<N>` IDs (`internal/core/opid`) propagated across commands, reloads, logs, events, report-bus issues, and audit records, queried with `\| limit operation <id>` |
 | Reload history | 32-entry leaf-locked reload transaction journal (`show system reload \| history`) with per-plugin verify/apply/rollback timings and errors |
 | Liveness & wedge survival | bounded 60s operator handler timeouts (`doctor-command-handler-hung`) and always-on daemon liveness watchdog (`internal/core/watchdog`, `show system watchdog`, `doctor-daemon-stall-detected`) |
-| Dataplane drift | read-only intent-vs-actual checks (`internal/core/drift`, `ze-plugin-callback:drift-check`) across internal and forked plugins (`firewall`, `fib-kernel` for IP and MPLS, `interface`, `ipsec`), exposed via `show system drift [\| limit subsystem <name>]` and `show doctor` (`doctor-dataplane-drift`), with a background monitor (`internal/core/drift/monitor.go`). `show system drift` also answers for `fib-vpp` (IP and MPLS) |
+| Dataplane drift | read-only intent-vs-actual checks (`internal/core/drift`, `ze-plugin-callback:drift-check`) across internal and forked plugins (`firewall`, `fib-kernel` and `fib-vpp` for IP and MPLS, `interface`, `ipsec`), exposed via `show system drift [\| limit subsystem <name>]` and `show doctor` (`doctor-dataplane-drift`), with a background monitor (`internal/core/drift/monitor.go`) |
 | Decision trace | read-only offline firewall packet evaluation over `firewall.LastApplied()` (`show firewall trace`), alongside existing BGP best-path (`show rib bgp \| best \| reason`) and policy dry-run (`show policy test`) |
 | Bad-packet ring | always-on 16-slot x 4 KiB circular ring (`internal/core/badpacket`) of malformed wire and panic-unwind frames queried via `show system bad-packets [\| limit protocol <name>] [\| first <N>]` |
 | Support bundle modules | registrable `internal/core/supportreg` leaf combining 20 static modules with 7 core and 3 daemon-registered bounded live runtime modules in `request support archive` |
@@ -271,12 +271,13 @@ and to `64` findings per subsystem (`MaxFindingsPerSubsystem`). On `Server.Start
 or `sdk.OnConcurrentDriftCheck` for the two FIB plugins, whose check runs beside a commit)
 across both internal (`DirectBridge`) and forked (`MuxConn`) plugins declaring
 Stage 1 `drift-subsystems` (`firewall`, `fib-kernel`, `fib-vpp`, `interface`,
-`ipsec`). Plugins whose check disrupts packet forwarding (such as `fib-vpp`,
-which pauses VPP forwarding while dumping routes) declare those names in
+`ipsec`). Plugins whose check disrupts packet forwarding declare those names in
 `manual-drift-subsystems` with a forwarding-impact reason so `drift.CheckAll`
 skips them without contacting the plugin, leaving them `unavailable` with the
-explicit `show system drift | limit subsystem <name>` command. The two FIB
-subsystems cover IP routes and MPLS entries.
+explicit `show system drift | limit subsystem <name>` command. On Ze's patched
+VPP (`0114-fib-mp-safe-route-dumps`), `fib-vpp` queries run MP-safe without a
+worker barrier so `fib-vpp` participates normally in automatic and general
+sweeps. The two FIB subsystems cover IP routes and MPLS entries.
 
 `show system drift` (`ze-cmd:show-system-drift`) exposes every non-disruptive
 registered subsystem under one uniform JSON shape (`status`, `subsystems`,
@@ -317,8 +318,11 @@ forwarding ([process-protocol.md](../api/process-protocol.md), "A late callback"
 <!-- source: internal/component/plugin/stage1/stage1_checks.go -- stage1Checks drift-subsystems -->
 <!-- source: internal/component/plugin/server/server_locks.go -- driftRegistry -->
 <!-- source: internal/component/plugin/server/drift.go -- collectPluginDriftWithin, queryPluginDrift, manualDriftReport -->
-<!-- source: internal/plugins/fib/vpp/drift.go -- driftSubsystem, driftManualReason -->
+<!-- source: internal/plugins/fib/vpp/drift.go -- driftSubsystem, checkDriftWhile, answerDriftCheckWhile -->
 <!-- source: internal/plugins/fib/vpp/register.go -- engineRegistration -->
+<!-- source: internal/component/vpp/bundle_pin.go -- PinnedVPPPatchDigest -->
+<!-- source: internal/component/plugin/server/operator_session.go -- refuseOperatorDeclaration -->
+<!-- test: internal/plugins/fib/vpp/drift_deployment_integration_linux_test.go TestVPPDriftDoesNotStopForwarding -->
 <!-- source: internal/component/cmd/show/yang/ze-cli-show-cmd.yang -- container drift -->
 <!-- source: internal/component/doctor/local_route.go -- daemonDoctorTimeout -->
 <!-- source: internal/component/support/runtime_collectors.go -- collectDrift -->

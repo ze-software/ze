@@ -35,6 +35,7 @@ them.
 | 0111 (Ze) | Skip IPv6 DAD NS transmission on non-Ethernet interfaces (`src/vnet/ip6-nd/ip6_dad.c`), preventing `adj_l2_midchain_node_fn` SIGSEGV on L3 tunnels |
 | 0112 (Ze) | Route WireGuard handshake/keepalive control packets via `peer->table_id` (`src/plugins/wireguard/wireguard_send.c`) when the underlay lives in a non-zero FIB table |
 | 0113 (Ze) | Redirect IPv4 punted packets (such as Router Alert IP-option frames) from LCP host TAPs to their paired physical interface (`src/plugins/linux-cp/lcp_interface.c`) |
+| 0114 (Ze) | Mark read-only FIB query API handlers (`ip_table_dump`, `ip_route_dump`, `ip_route_v2_dump`, `ip_route_lookup`, `ip_route_lookup_v2`, `mpls_route_dump`, `fib_source_dump`) MP-safe so dumps and exact lookups do not acquire the worker barrier or stop packet forwarding |
 | `ze/0100` (Ze) | Add a lab-only regression of control binding validation (`test pppoe cp-binding`), leaving the binding producer unchanged |
 | `ze/0101` (Ze) | Validate control binding software indices and refuse deletion unless both mappings identify the exact pair |
 | `ze/0102` (Ze) | Exercise the three receive lanes and control dispatch through the native graph (`test pppoe receive-bounds`) |
@@ -223,6 +224,39 @@ With the patch, when `lip->lip_host_type == LCP_ITF_HOST_TAP`,
 `FIB_ROUTE_PATH_DVR`, and `lcp_itf_pair_del` removes it with
 `ip4_punt_redirect_del (lip->lip_host_sw_if_index)`.
 
+## What 0114 changes
+
+In upstream VPP v26.06, the seven read-only FIB query API handlers
+(`ip_table_dump`, `ip_route_dump`, `ip_route_v2_dump`, `ip_route_lookup`,
+`ip_route_lookup_v2` in `src/vnet/ip/ip_api.c`; `mpls_route_dump` in
+`src/vnet/mpls/mpls_api.c`; `fib_source_dump` in `src/vnet/fib/fib_api.c`)
+omit `vl_api_set_msg_thread_safe (..., 1)`. Because VPP's binary API dispatches
+any handler without `is_mp_safe = 1` inside `vlib_worker_thread_barrier_sync`,
+every `fib-vpp` drift check, startup stale sweep, and `fib-vpp-linux-routes`
+doctor check stops all worker threads from forwarding packets for the entire
+dump (~4.5 seconds at 1,000,000 IPv4 routes).
+
+Every FIB write executes exclusively on main thread 0 (`fib_entry_alloc` asserts
+`vm->thread_index == 0`), VPP binary API handlers run serialized on thread 0
+alongside `ip_route_add_del_v2` (already marked MP-safe upstream), and forwarding
+workers only read lockless mtrie/DPO structures. With this patch, all seven
+read-only FIB query handlers call `vl_api_set_msg_thread_safe (..., 1)`.
+
+Live worker-thread packet-forwarding verification (`TestVPPDriftDoesNotStopForwarding`
+in `internal/plugins/fib/vpp/drift_deployment_integration_linux_test.go`, VPP
+v26.06 with worker thread `vpp_wk_0`, 150,000 `ze-fib-vpp` routes and 60,000
+`lcp-rt` routes, 10 ms continuous ICMP `ping -D`):
+
+| Image | `fib-vpp` drift | `fib-vpp-linux-routes` | Outcome |
+|-------|-----------------|------------------------|---------|
+| Unpatched (`2026-12-28`) | `took=603.7ms`, `max_gap=588.5ms`, `max_rtt=588ms` | `took=362.1ms`, `replies_during=0`, `max_gap=362.1ms` | RED (worker barrier paused forwarding across both dumps) |
+| Patched `0114` (`2027-01-02`) | `took=554.9ms`, `replies_during=50`, `max_gap=12.0ms`, `max_rtt=557µs` | `took=250.6ms`, `replies_during=23`, `max_gap=11.0ms`, `max_rtt=564µs` | GREEN (0% loss across 101 pings, overall `max_rtt=1.53ms`) |
+
+Caveats that remain unchanged by `0114`: on single-threaded VPP (`workers 0`),
+main thread 0 also forwards packets so a large dump shares CPU with forwarding;
+on multi-worker VPP, main thread 0 still runs one binary API handler at a time
+while streaming a full table (~4.5 s at 1,000,000 routes).
+
 ## Building and using it
 
 `Dockerfile` compiles the pinned v26.06 source with the root `*.patch` layer,
@@ -281,7 +315,7 @@ Every bundled binary component's licence and distribution clause (reviewed again
 
 | Component | Licence | Source archive | Distribution clause relied on |
 |-----------|---------|----------------|-------------------------------|
-| `vpp` (and Ze's patches `0098`–`0113`, `ze/0100`–`0105`, `vpp_plugins`, `vpp_crypto_engines`, `vpp_drivers`) | `Apache-2.0` | Not required | Apache-2.0 §4(a),(c): redistribute binary object form with a copy of the Licence (`licences/vpp-LICENSE`) and retain existing notices |
+| `vpp` (and Ze's patches `0098`–`0114`, `ze/0100`–`0105`, `vpp_plugins`, `vpp_crypto_engines`, `vpp_drivers`) | `Apache-2.0` | Not required | Apache-2.0 §4(a),(c): redistribute binary object form with a copy of the Licence (`licences/vpp-LICENSE`) and retain existing notices |
 | `dpdk` (`libdpdk.a` linked into `dpdk_plugin.so`) | `BSD-3-Clause` | Not required | BSD-3-Clause clauses 1–3: redistribute binaries reproducing copyright notice, conditions, and disclaimer (`licences/dpdk-LICENSE`) |
 | `libc6` (`libc.so.6`, `libm.so.6`, `ld-linux-x86-64.so.2`) | `LGPL-2.1-or-later` | `sources/glibc_*.orig.tar.xz` (+ `.debian.tar.xz`, `.dsc`) | LGPL-2.1 §4 / §6(a): binary redistribution accompanied by copyright notice (`licences/libc6-copyright`) and the complete corresponding machine-readable source code as release assets |
 | `libnl-3-200`, `libnl-route-3-200` (`libnl-3.so.200`, `libnl-route-3.so.200`) | `LGPL-2.1-only` | `sources/libnl3_*.orig.tar.gz` (+ `.debian.tar.xz`, `.dsc`) | LGPL-2.1 §4 / §6(a): binary shared-library redistribution with notice (`licences/libnl-3-200-copyright`, `licences/libnl-route-3-200-copyright`) and complete corresponding source archives |

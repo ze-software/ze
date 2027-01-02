@@ -495,9 +495,6 @@ func engineRegistration() *sdk.Registration {
 			noWriterCheckDecl,
 		},
 		DriftSubsystems: []string{driftSubsystem},
-		ManualDriftSubsystems: map[string]string{
-			driftSubsystem: driftManualReason,
-		},
 	}
 }
 
