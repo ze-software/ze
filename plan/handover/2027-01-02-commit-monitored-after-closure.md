@@ -2,9 +2,58 @@
 
 **Spec:** none. `spec-commit-monitored` is closed in 432964f1b5.
 **Branch:** main
-**Goal:** finish the items that no spec owns. Each one stands alone.
+**Goal:** publish the website first. Then finish the items that no spec owns, each of which
+stands alone.
+
+## First: publish the website
+
+Thomas ordered it on 2 January 2027. Shown the list of what was left, which ended with
+"Publish the website, once I've shown you what would go out", he wrote: "commit and push the
+website and give me an handover for the rest". Then he asked for a handover "so we can push the
+website". The session that wrote this file has stopped its own run, so nobody else works on it.
+
+State at 09:20 UTC:
+
+- `../gh-pages` holds a full `./le site build` of 09:00 UTC: 1260 pages, 1443 changed files and 2
+  new ones, none deleted, nothing committed. It carries the news of 11 changes, with the fleet
+  pages, VPP and PPPoE among them.
+- `./le site check` refused examples. On the Mac, 69 of them only miss a feature of the Linux
+  kernel, which is no fault. Four were real, one in `docs/guide/firewall.md` and three in
+  `docs/guide/ipsec.md`. 51bfbaf2df repairs them: the checker supplies the settings that each
+  one adds to. The pages are not rendered again since, and no check has run since.
+- `main` is ahead of `origin/main`, and the new pages link to its commits. So `main` goes up
+  before the website, or those links answer 404.
+
+Steps:
+
+1. `./le site build producer docs` renders the guides again. Use plain `./le`, which is built from
+   committed code. With `--name`, the half-written code of other sessions can break the build.
+2. `./le test qemu docker-lab lab "site check" timeout 20m` runs the whole check on Ze's own
+   kernel. Correct what it refuses in the source of the page, and go back to step 1. Never hide
+   an example from the check.
+3. Commit the website:
+
+   ```
+   dir=tmp/session/site-publish && mkdir -p $dir
+   git -C ../gh-pages -c core.quotePath=false status --porcelain | grep -v '^ D' | sed 's/^...//' > $dir/add.txt
+   ZE_REPO_ROOT=../gh-pages ./le commit create replace subject "site: rebuild Pages artifact for 2027-01-02" body "Republish the generated Pages artifact, with commit monitored and ten other changes." file-list $PWD/$dir/add.txt
+   ```
+
+   Read the list first. Add a `remove-list` when a file was deleted. Then run the script at the
+   path that it prints.
+4. Give Thomas the two push commands, `main` first. `./le commit push '<his words>'` refuses an
+   agent and prints the whole line for his terminal; for the website it is the same command with
+   `ZE_REPO_ROOT` set to the `gh-pages` checkout. Look for old commit scripts of your session in
+   `tmp/` before, because one that never ran makes the push refuse.
+5. When GitHub Pages has finished, open <https://ze-software.net/> and the page of
+   `commit monitored` in the configuration editor guide.
+
+`./le site record` needs a full build during which HEAD does not move. With other sessions that
+commit, it refuses. It is a receipt, and the website can go out without one: say so to Thomas.
 
 ## Status
+
+The nightly `nightly-26.53.60` is built from 11f77e4c50, so it has `commit monitored` and its fixes.
 
 Done and on `origin/main` since 2 January 2027:
 
