@@ -1,17 +1,26 @@
 {
-  "note": "Re-judged 2027-01-01 by an auditor who wrote neither the tests nor the change; source reading only, nothing run. RFC 7950 Section 8.1: \"The running configuration datastore MUST always be valid.\" Valid means every constraint of Section 8.1 holds. The two negatives (LoadConfig, and a reload through diskConfigLoaders and doReload) each prove that one ze:validate violation under bus is refused and that no tree, or the earlier valid tree, results; both have a verified one-line mutant. They stay green while Ze runs an invalid config, so they do not prove \"always\". Three holes: (1) bgpMandatoryFailures and mandatoryFailures keep only ErrTypeMissing, so the load walk drops a cardinality or ze:validate failure under bgp and under every section outside validatedSections; for example bgp/pre-policy-rib/peer over max-elements 4096, which readPrePolicyConfig does not cap either. Owner: plan/release/fixes/spec-validation-walks-every-schema-section.md AC-1. (2) The walk evaluates no unique or choice exclusivity, which the rows RFC7950-8.1-1 and RFC7950-8.1-4 already record as a gap. Owner: plan/release/fixes/spec-config-yang-when-unique-choice.md. (3) Boot loads through ReadConfigForStart (cmd/ze/hub/main.go), which isolates failing blocks instead of refusing; no tagged unit drives it, and the file comment of rfc7950_datastore_test.go that names LoadConfig as the start route is out of date. The code does not meet the whole requirement, but the row carries no {gap} or {partial} annotation, so unimplemented and partial cannot be stamped; weak is the recordable finding until the row is annotated. This replaces enforced, which judged the refusals and not the constraints left out. The web commit unit no longer carries this id: it reads the config file only.",
-  "requirement_sha": "ac895bc9c1082f2f",
+  "code": {
+    "internal/component/config/service_blocks.go::excludeInvalidServiceBlocks": "8f9aa5574f229aad"
+  },
+  "note": "Independent rejudgment 2027-01-02 by reading the tree, no test and no break run by the auditor. RFC 7950 Section 8.1: 'The running configuration datastore MUST always be valid.' Tested: \"running configuration datastore\". Gap: \"always\", split by case. Producer: internal/component/config/service_blocks.go::excludeInvalidServiceBlocks, which decides what a start does with each refusal. Tested holds on both routes into the running configuration. Start, through ReadConfigForStart, the loader runYANGConfig calls: a valid text runs whole and equals the tree of the parser alone; an archive entry that a ze:validate rule refuses is left out, reported with its cause, and the strict loader accepts the rest; a refused value that no registered block owns ends the start with no configuration. Reload, through diskConfigLoaders and doReload: a valid text reaches the reactor, and a refused one leaves the earlier valid tree there. The records break the decision to leave a block out, the refusal of the start, the strict refusal of a reload and of LoadConfig, and the installed map. Unmet, as the annotation says and as the code shows: a refused closed block stays in the tree that a start runs, which TestRFC7950StartKeepsARefusedClosedBlock reads and rightly does not tag; bgpMandatoryFailures and mandatoryFailures keep a missing node alone, so a cardinality or ze:validate failure under bgp and the unlisted sections is dropped; no walk evaluates when, unique or the exclusivity of a choice. The fourth case of the annotation was read and not run: ApplyConfigPathOverrides writes a ze.<config-path> value of the environment or the command line into the tree after the walk, at a start (cmd/ze/hub/main.go::runYANGConfig) and at a reload (loadConfig). A scalar leaf is checked there against its YANG type alone (validateConfigPathValue), so neither its ze:validate rule nor a reference from or to it is checked again. TestRFC7950RunningDatastoreAcceptsAValidConfig was reported red at HEAD because its test binary lacked an interface backend; that does not carry this verdict, because the start and the reload each have a positive of their own.",
+  "requirement_sha": "3d8564ab35001556",
   "tests": {
     "cmd/ze/hub/rfc7950_reload_validation_test.go::TestRFC7950ReloadInstallsAValidConfig": "c33b595396989765",
     "cmd/ze/hub/rfc7950_reload_validation_test.go::TestRFC7950ReloadRefusesAConstraintViolation": "c33b595396989765",
-    "internal/component/config/rfc7950_datastore_test.go::TestRFC7950RunningDatastoreAcceptsAValidConfig": "b2af7db5141d35cf",
-    "internal/component/config/rfc7950_datastore_test.go::TestRFC7950RunningDatastoreRefusesAViolationAfterParse": "b2af7db5141d35cf"
+    "internal/component/config/archive/rfc7950_start_path_test.go::TestRFC7950StartLeavesOutARefusedServiceBlock": "47083448c7ddc652",
+    "internal/component/config/archive/rfc7950_start_path_test.go::TestRFC7950StartRefusesAValueWithNoService": "47083448c7ddc652",
+    "internal/component/config/archive/rfc7950_start_path_test.go::TestRFC7950StartRunsAValidConfigWhole": "47083448c7ddc652",
+    "internal/component/config/rfc7950_datastore_test.go::TestRFC7950RunningDatastoreAcceptsAValidConfig": "69884e9f5117a59b",
+    "internal/component/config/rfc7950_datastore_test.go::TestRFC7950RunningDatastoreRefusesAViolationAfterParse": "69884e9f5117a59b"
   },
   "units": {
     "cmd/ze/hub/rfc7950_reload_validation_test.go::TestRFC7950ReloadInstallsAValidConfig": "af342b5622e32205",
     "cmd/ze/hub/rfc7950_reload_validation_test.go::TestRFC7950ReloadRefusesAConstraintViolation": "b82555770f1f7bef",
+    "internal/component/config/archive/rfc7950_start_path_test.go::TestRFC7950StartLeavesOutARefusedServiceBlock": "545970660e594597",
+    "internal/component/config/archive/rfc7950_start_path_test.go::TestRFC7950StartRefusesAValueWithNoService": "490f3f8ae095323e",
+    "internal/component/config/archive/rfc7950_start_path_test.go::TestRFC7950StartRunsAValidConfigWhole": "d613ddbbcadff11d",
     "internal/component/config/rfc7950_datastore_test.go::TestRFC7950RunningDatastoreAcceptsAValidConfig": "a4dd1bf5400ad5d7",
     "internal/component/config/rfc7950_datastore_test.go::TestRFC7950RunningDatastoreRefusesAViolationAfterParse": "7eb6d4af79b2f4c6"
   },
-  "verdict": "weak"
+  "verdict": "partial"
 }

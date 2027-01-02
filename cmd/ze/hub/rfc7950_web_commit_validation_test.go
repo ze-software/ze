@@ -73,29 +73,36 @@ func TestRFC7950WebCommitWritesAValidEdit(t *testing.T) {
 // VALIDATES: an edit that a ze:validate rule refuses is refused at commit, and
 // the config file keeps what it held. The edit passes the YANG type, so only the
 // whole-config validation the commit runs can see it.
-// PREVENTS: an edit-config window that writes a config the running datastore
-// would then load as invalid. Three checks of the commit refuse this value, so
-// the test stays green when one of them breaks: the transition validation
-// (EditorManager.validateTransition, internal/component/web) refuses it first,
-// then the check of the draft (Editor.SaveDraft, internal/component/cli), then
-// the check of the staged tree (Editor.validateStagedTree, same package).
+// PREVENTS: a commit that writes a config the running datastore would then load
+// as invalid. Three checks of the commit see the value, so the test stays green
+// when one of them breaks: the transition validation
+// (EditorManager.validateTransition, internal/component/web), then the check of
+// the draft (Editor.SaveDraft, internal/component/cli), then the check of the
+// staged tree (Editor.validateStagedTree, same package). All three refuse it
+// through one rule, archive-timeout (config.ArchiveTimeoutValidator), and no
+// other rule refuses it, so the commit is written when that rule breaks. The
+// file is read first, so that the test reports such a write.
 //
-// RFC requirement: RFC7950-8.3-1 negative -- through the web editor factory the daemon installs, setting bus/endpoint p1 internal to "no-such-plugin-here" and committing returns an error naming the value, and the config file is byte-identical to its content before the commit.
+// RFC requirement: RFC7950-8.3-1 negative -- through the web editor factory the daemon installs, setting system/archive offsite timeout to "web-refused-timeout", which the archive-timeout ze:validate rule refuses, and committing leaves the config file byte-identical to its content before the commit and returns an error that names the value and gives that rule's reason, that it is not a Go duration.
 func TestRFC7950WebCommitRefusesAConstraintViolation(t *testing.T) {
 	mgr, store, configPath := webCommitManager(t)
 	before := webCommittedConfig(t, store, configPath)
 
-	if err := mgr.SetValue("bob", []string{"bus", "endpoint", "p1"}, "internal", "no-such-plugin-here"); err != nil {
+	const refused = "web-refused-timeout"
+	if err := mgr.SetValue("bob", []string{"system", "archive", "offsite"}, "timeout", refused); err != nil {
 		t.Fatalf("set value: %v", err)
 	}
 	_, err := mgr.CommitNow("bob")
-	if err == nil {
-		t.Fatal("the commit wrote an edit the ze:validate rule refuses")
+	if after := webCommittedConfig(t, store, configPath); !bytes.Equal(after, before) {
+		t.Errorf("the commit of a refused value wrote the config:\nbefore %q\nafter  %q", before, after)
 	}
-	if !strings.Contains(err.Error(), "no-such-plugin-here") {
+	if err == nil {
+		t.Fatal("the commit accepted an edit the ze:validate rule refuses")
+	}
+	if !strings.Contains(err.Error(), refused) {
 		t.Errorf("refusal does not name the refused value: %v", err)
 	}
-	if after := webCommittedConfig(t, store, configPath); !bytes.Equal(after, before) {
-		t.Errorf("a refused commit wrote the config:\nbefore %q\nafter  %q", before, after)
+	if !strings.Contains(err.Error(), "is not a Go duration") {
+		t.Errorf("the refusal is not the one of the archive-timeout rule: %v", err)
 	}
 }

@@ -23,6 +23,39 @@
   },
   {
     "rid": "RFC7950-8.1-2",
+    "polarity": "negative",
+    "unit": "internal/component/config/archive/rfc7950_start_path_test.go::TestRFC7950StartLeavesOutARefusedServiceBlock",
+    "unit-sha": "e1aa2e944c011f50",
+    "claim-sha": "f7f3d428ec7a4251",
+    "route": "mutant",
+    "producer": "internal/component/config/service_blocks.go::excludeInvalidServiceBlocks",
+    "producer-sha": "28eb17dd60b0b2e2",
+    "break": "line 777: \"entry.keptEffect != \\\"\\\"\" -\u003e \"(true || entry.keptEffect != \\\"\\\")\""
+  },
+  {
+    "rid": "RFC7950-8.1-2",
+    "polarity": "negative",
+    "unit": "internal/component/config/archive/rfc7950_start_path_test.go::TestRFC7950StartRefusesAValueWithNoService",
+    "unit-sha": "2335ef6651222828",
+    "claim-sha": "2ac9f91ff2dc44e6",
+    "route": "mutant",
+    "producer": "internal/component/config/loader.go::loadConfig",
+    "producer-sha": "49f8601445e4aa33",
+    "break": "line 195: \"return nil, err\" -\u003e \"return \u0026LoadConfigResult{Tree: tree}, nil\""
+  },
+  {
+    "rid": "RFC7950-8.1-2",
+    "polarity": "positive",
+    "unit": "internal/component/config/archive/rfc7950_start_path_test.go::TestRFC7950StartRunsAValidConfigWhole",
+    "unit-sha": "4c8b32c09939f90e",
+    "claim-sha": "d82cfeec7f77cbdc",
+    "route": "mutant",
+    "producer": "internal/component/config/validators_archive.go::ParseArchiveTimeout",
+    "producer-sha": "d7e49d2b09bada51",
+    "break": "line 245: \"d \u003c= 0\" -\u003e \"d \u003e= 0\""
+  },
+  {
+    "rid": "RFC7950-8.1-2",
     "polarity": "positive",
     "unit": "internal/component/config/rfc7950_datastore_test.go::TestRFC7950RunningDatastoreAcceptsAValidConfig",
     "unit-sha": "6af704744a3076a3",

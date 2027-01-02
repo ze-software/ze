@@ -2,12 +2,16 @@
 // Related: validate_sections_test.go -- the custom-validator walk LoadConfig runs
 //
 // RFC 7950 Section 8 binds the running datastore: it MUST always be valid, and
-// the constraints MUST be enforced in each window the section names. Ze holds
-// one route into the running configuration, LoadConfig, which the daemon takes
-// at start and again on every reload (cmd/ze/hub/main_reload.go::runReload).
-// The cases here drive that route: a valid config becomes the tree the daemon
-// serves, and a constraint violation in the parse window or in the whole-tree
-// window is refused before any tree exists to serve.
+// the constraints MUST be enforced in each window the section names. The daemon
+// has two routes into the running configuration. A start from the stored one takes
+// ReadConfigForStart (cmd/ze/hub/main.go::runYANGConfig), which can leave out or
+// keep a refused block, and archive/rfc7950_start_path_test.go drives it. A reload takes
+// LoadReloadConfig (cmd/ze/hub/main_reload.go::parseReloadConfigText), which
+// refuses the whole configuration.
+// The cases here drive LoadConfig, which shares the parser and the strict walk
+// of the reload: a valid config becomes a tree, and a constraint violation in
+// the parse window or in the whole-tree window is refused before any tree exists
+// to serve.
 package config
 
 import (

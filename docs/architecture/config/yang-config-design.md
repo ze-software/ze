@@ -1686,9 +1686,22 @@ instance on a system that is not Linux is refused before its references are read
 <!-- source: internal/component/config/validate_sections.go -- validatedSections, sectionData -->
 <!-- source: internal/component/config/yang/validator.go -- ValidateTreeAllModules, walkList -->
 
-The walk has three callers, so they reach one verdict on the same bytes:
-`LoadConfig` at daemon start and reload, `ze config validate`, and the SSH
-config editor's `commit` and `commit verify` through `sectionErrors`. The editor
+A daemon start from the stored configuration runs the walk through
+`ReadConfigForStart`, and decides for each failure on its own (`excludeInvalidServiceBlocks`). It leaves out a refused
+service or definition block. It keeps a refused closed block in the running
+tree. It refuses the start when a failure belongs to no registered block. So a
+start can run a configuration that the callers below refuse, and a closed block
+that it keeps still breaks its rule.
+
+<!-- source: cmd/ze/hub/main.go -- runYANGConfig -->
+<!-- source: internal/component/config/loader.go -- ReadConfigForStart, LoadReloadConfig, LoadConfig -->
+<!-- source: internal/component/config/service_blocks.go -- excludeInvalidServiceBlocks -->
+<!-- test: internal/component/config/archive/rfc7950_start_path_test.go TestRFC7950StartKeepsARefusedClosedBlock -->
+
+Every other caller refuses the whole configuration, so they reach one verdict on
+the same bytes: a daemon reload (`LoadReloadConfig`) and `LoadConfig`, which
+share one strict loader, `ze config validate`, and the SSH config editor's
+`commit` and `commit verify` through `sectionErrors`. The editor
 runs it over a clone pruned of inactive nodes (`activeTree`), as `LoadConfig`
 prunes before it walks, and reports every failure as an error that blocks the
 commit, bgp global failures excepted because its own bgp pass reports those

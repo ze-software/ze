@@ -463,7 +463,7 @@ none
 2. **Phase: Walk** -- write the four evaluation tests and their survivors red; add the checks, the `when` answer and the pruning to the whole-tree walk; add the `ErrorType` members and the D-4 messages with the RFC quote above each check; green.
 3. **Phase: Mandatory and defaults** -- write `TestRFC7950MandatoryNotOwedUnderFalseWhen`, `TestMandatoryUnderWhenWithoutTreeIsReported`, `TestRFC7950DefaultNotInUseUnderFalseWhen` red; give the callers the lowered tree and ask the `when` question; green. `TestDeliveredDefaultsOmitFalseWhen` follows the dependency.
 4. **Phase: Doors** -- write the load, editor and reload tests red, then green; AC-14's editor tests; correct every repository text a new refusal names (AC-15, R-1).
-5. **Phase: Proof and summary** -- promote the functional tests through `/ze-test`; take the discrimination record of each tagged test; rewrite the summary rows (AC-11); have a non-author re-judge the audit rows (AC-12); mark the journal row (AC-13); update the pages of the Documentation checklist.
+5. **Phase: Proof and summary** -- promote the functional tests through `/ze-test`; take the discrimination record of each tagged test; rewrite the summary rows (AC-11); have a non-author re-judge the audit rows (AC-12); mark the journal row (AC-13); update the pages of the Documentation checklist. When this spec closes after `spec-validation-walks-every-schema-section.md`, it adds the `{partial}` annotation of RFC7950-8.3-1, moves the tag of `TestRFC7950RunningDatastoreRefusesAViolationAtParse` to RFC7950-8.1-3 if the test judge agrees, and has an independent agent judge the row `partial`.
 
 ## Work Not Done
 
