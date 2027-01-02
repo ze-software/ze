@@ -309,6 +309,37 @@ func TestMonitoredWindowConnectionClosed(t *testing.T) {
 	})
 }
 
+// With an interval of a minute, the connection closes 5 s after the change, when the
+// first heartbeat has its answer and the next one is 55 s away.
+//
+// PREVENTS: a change that stays for an interval after the client was killed.
+func TestMonitoredWindowConnectionClosedBetweenHeartbeats(t *testing.T) {
+	monitoredTest(t, reachable, func(t *testing.T, f *monitoredFixture) {
+		closed := make(chan struct{})
+		monitor := f.monitor()
+		monitor.Interval = time.Minute
+		monitor.Closed = closed
+		require.NoError(t, f.window.Monitored("alice", 10*time.Minute, false, monitor, f.daemon.commit("v2")))
+		f.open(5 * time.Second)
+		close(closed)
+		f.ended(5*time.Second+onTime, "v1", contract.MonitoredClosed)
+		assert.Len(t, f.heartbeat.sent(), 1)
+	})
+}
+
+// The client answers each heartbeat in time and always names another apply. Its count
+// starts with the first answer after the period of 10 s.
+//
+// PREVENTS: a client that holds the window, and every other commit, open for ever.
+func TestMonitoredWindowEndsWhenNoAnswerNamesItsApply(t *testing.T) {
+	script := func(at time.Duration, apply uint64) reply { return reachable(at, apply+1) }
+	monitoredTest(t, script, func(_ *testing.T, f *monitoredFixture) {
+		f.commit(10 * time.Second)
+		f.open(12900 * time.Millisecond)
+		f.ended(13100*time.Millisecond, "v1", loginLine)
+	})
+}
+
 func TestMonitoredWindowSilentClient(t *testing.T) {
 	for name, answer := range map[string]reply{
 		"silence":   {silent: true},

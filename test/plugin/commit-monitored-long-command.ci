@@ -86,6 +86,8 @@ send commit monitored 30
 wait each 3s, rolled back after 1 lost in a row
 send run resolve ping 192.0.2.2 count 2 | json compact
 # The answer comes before the end of the period, so the command ran inside the window.
+# No reply came, so it lasted longer than the one loss that rolls back.
+wait "received":0
 wait "sent":2
 wait Connectivity held for 30s
 cli show config running | json compact

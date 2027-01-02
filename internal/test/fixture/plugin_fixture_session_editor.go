@@ -116,11 +116,13 @@ var sessionEditorVerbs = map[string]sessionEditorVerb{
 
 // sessionEditorKeys maps a key name a key step accepts to the bytes the
 // terminal sends for it. Ctrl-D ends the editor's paste mode; Tab completes
-// the line and opens the completion box; Escape dismisses a question.
+// the line and opens the completion box; Escape dismisses a question. A terminal can
+// join Escape to the letter that follows it, so a script presses Enter in between.
 var sessionEditorKeys = map[string]string{
 	"ctrl-d": "\x04",
 	"tab":    "\t",
 	"escape": "\x1b",
+	"enter":  "\r",
 }
 
 // sessionEditorStep is one parsed script line.

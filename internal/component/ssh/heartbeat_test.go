@@ -302,7 +302,8 @@ func TestHeartbeatOnClosedConnection(t *testing.T) {
 	client, requests := router.dial(t)
 	require.True(t, announceForTest(t, client, sshclient.OperatorHeartbeat{}.Payload()))
 	session := router.openSession(t, client)
-	heartbeat := admitForTest(t, session).Heartbeat
+	monitor := admitForTest(t, session)
+	heartbeat := monitor.Heartbeat
 
 	result := exchangeForTest(t.Context(), heartbeat, 1)
 	nextHeartbeat(t, requests)
@@ -317,6 +318,12 @@ func TestHeartbeatOnClosedConnection(t *testing.T) {
 	case <-announced.sender.closed:
 	case <-time.After(heartbeatTestWait):
 		t.Fatal("the context of a closed connection did not end")
+	}
+	// The same end reaches the window, also when no heartbeat waits.
+	select {
+	case <-monitor.Closed:
+	case <-time.After(heartbeatTestWait):
+		t.Fatal("the window is not told that the connection closed")
 	}
 }
 

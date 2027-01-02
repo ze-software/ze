@@ -144,6 +144,7 @@ func (m *monitoredSession) admitClient(client *heartbeatClient, period time.Dura
 		Heartbeat: &monitoredHeartbeat{sender: client.sender, timing: timing},
 		Interval:  timing.Interval(),
 		LossLimit: timing.LossLimit(),
+		Closed:    client.sender.closed,
 	}, nil
 }
 

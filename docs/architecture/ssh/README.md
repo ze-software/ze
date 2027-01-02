@@ -58,6 +58,9 @@ worker, which lives as long as the connection.
   which nobody reads. A heartbeat typed after it waits for its turn.
 - **No answer.** A failure, or a reply that Ze cannot read, is an error. When the
   connection is gone, the error wraps `net.ErrClosed`.
+- **A connection that closes between two heartbeats.** `Monitor.Closed` tells the
+  window at once. Without it the change would stay until the next heartbeat, which
+  an interval of 60 puts a minute away.
 
 `SessionRequest.Monitored` (`ze ssh`) and `SessionSubsystemContext.Monitored`
 (`ze-cli`) hand the connection to the hub as a `confirm.MonitoredSession`. The hub

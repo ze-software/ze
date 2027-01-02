@@ -156,6 +156,7 @@ cmd=foreground:seq=31:exec=le test fixture daemon/await-absent 192.0.2.99 "show 
 # 7. The stored configuration is the earlier one too: a restart runs it, with no window open.
 cmd=stop:seq=40:name=daemon:signal=term
 cmd=background:seq=41:exec=ze start route-loss.conf:name=daemon-again:ready=Ze running.
+reject=stderr:contains=reverted an unconfirmed commit
 cmd=foreground:seq=42:exec=le test fixture iface/await-output 30 "via 192.0.2.2 " ip route show 203.0.113.0/24:exit=0
 cmd=foreground:seq=43:exec=le test fixture daemon/await-absent 192.0.2.99 "show config running | json compact":exit=0
 cmd=foreground:seq=44:exec=le test fixture plugin/session-editor $PORT2 route-loss.conf no-window.script:exit=0

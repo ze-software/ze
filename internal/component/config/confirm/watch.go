@@ -41,7 +41,8 @@ const (
 	heartbeatAnswered
 )
 
-// heartbeatReport is how one heartbeat ended.
+// heartbeatReport is how one heartbeat ended, or that the connection closed
+// (net.ErrClosed) while no heartbeat was out.
 type heartbeatReport struct {
 	answer HeartbeatAnswer
 	err    error
@@ -49,8 +50,9 @@ type heartbeatReport struct {
 
 // watch counts the heartbeats of one monitored commit. The window's worker owns
 // every counter and timer. The one goroutine of the watch (exchangeHeartbeats)
-// only sends a heartbeat when told to and reports how it ended, so the worker
-// never waits for an answer. NOT safe for concurrent use.
+// sends a heartbeat when told to and reports how it ended, and reports a closed
+// connection at any time, so the worker never waits for either. NOT safe for
+// concurrent use.
 //
 // One heartbeat gets one verdict. With no answer at the end of an interval it is
 // a heartbeat loss. An answer sets that count to zero, and is a login loss when it
@@ -60,7 +62,7 @@ type watch struct {
 	monitor Monitor
 	apply   uint64
 	sends   chan struct{}        // room for one: one heartbeat at a time
-	reports chan heartbeatReport // room for one, for the same reason
+	reports chan heartbeatReport // room for one, and the worker reads each
 	cancel  context.CancelFunc
 	done    chan struct{}
 
@@ -73,7 +75,7 @@ type watch struct {
 	sent          time.Time
 	heartbeat     heartbeatState
 	losses        uint8
-	loginCounting bool // an answer has named this apply
+	loginCounting bool // an answer has named this apply, or came after the period
 	loginLosses   uint8
 	loginWorked   bool
 }
@@ -110,7 +112,8 @@ func (w *watch) stop() {
 	w.endTimer.Stop()
 }
 
-// exchangeHeartbeats is the goroutine of the watch. It loops until stop.
+// exchangeHeartbeats is the goroutine of the watch. It loops until stop, or until the
+// connection closes, which it reports also when no heartbeat waits for an answer.
 func (w *watch) exchangeHeartbeats(ctx context.Context, previous <-chan struct{}) {
 	defer close(w.done)
 	if previous != nil {
@@ -120,14 +123,21 @@ func (w *watch) exchangeHeartbeats(ctx context.Context, previous <-chan struct{}
 		select {
 		case <-ctx.Done():
 			return
+		case <-w.monitor.Closed:
+			w.report(ctx, heartbeatReport{err: net.ErrClosed})
+			return
 		case <-w.sends:
 		}
 		answer, err := w.exchange(ctx)
-		select {
-		case <-ctx.Done():
-			return
-		case w.reports <- heartbeatReport{answer: answer, err: err}:
-		}
+		w.report(ctx, heartbeatReport{answer: answer, err: err})
+	}
+}
+
+// report hands r to the window's worker, unless the watch stops first.
+func (w *watch) report(ctx context.Context, r heartbeatReport) {
+	select {
+	case <-ctx.Done():
+	case w.reports <- r:
 	}
 }
 
@@ -177,14 +187,19 @@ func (w *watch) answered(report heartbeatReport, now time.Time) verdict {
 // apply, so the first answer that names it starts the count and is no loss. The
 // intervals start again there: the n-th loss then never comes before the client
 // had n intervals.
+//
+// An answer that names another apply says nothing about the login. Once the period
+// is over it counts as "not yet", so a client that never names this apply cannot
+// hold the window, and every other commit with it, open for ever.
 func (w *watch) loginFailed(answer HeartbeatAnswer, now time.Time) bool {
 	if w.loginWorked {
 		return false
 	}
-	if answer.Apply != w.apply {
+	named := answer.Apply == w.apply
+	if !named && now.Before(w.end) {
 		return false
 	}
-	if answer.LoggedIn {
+	if named && answer.LoggedIn {
 		w.loginWorked = true
 		return false
 	}

@@ -4,6 +4,7 @@ topic: Config Editor
 feature: configuration
 pages: docs/guide/config-editor.md, docs/guide/cli.md, docs/guide/configuration.md, docs/guide/config-reload.md, docs/guide/operations.md, docs/guide/firewall.md, docs/guide/policy-routing.md, docs/guide/logging.md, docs/features/cli-commands.md, website/use-cases/appliance-lifecycle/index.md, website/use-cases/fttp-cpe/index.md, website/guides/index.md
 compare: website/compare/nos/management.md
+checked: docs/features/configuration.md, website/faq/faq.md, website/compare/bgp/projects.md, website/use-cases/fleet-management/index.md, website/zeledon/index.html
 ---
 
 ## Before

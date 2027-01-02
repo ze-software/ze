@@ -29,6 +29,10 @@ type Monitor struct {
 	Interval time.Duration
 	// LossLimit is how many losses in a row revert the change, and at least 1.
 	LossLimit uint8
+	// Closed is closed when the connection ends, so that the change goes back then
+	// and not at the next heartbeat, which can be a minute away. Nil says that only
+	// a heartbeat can find it out.
+	Closed <-chan struct{}
 }
 
 // Heartbeat is the connection that a monitored commit watches: the one from the

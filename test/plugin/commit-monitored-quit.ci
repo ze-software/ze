@@ -80,11 +80,12 @@ send set system host kept-name
 send commit monitored 600
 wait rolled back after 3 lost in a row
 
-# Escape stays. The read of the daemon also keeps the Escape apart from the next letter,
-# which a terminal would otherwise join to it.
+# Escape stays. A terminal can join an Escape to the letter that follows it, and the next
+# command would lose that letter, so an Enter comes between them. Joined or not, it stays.
 send quit
 wait Press a to keep the change and quit
 key escape
+key enter
 has kept-name
 
 # Another key stays too, and the session still takes a command.
@@ -147,6 +148,9 @@ cmd=foreground:seq=4:exec=ip -n zevop$PORT address add 192.0.2.2/24 dev op0:exit
 
 cmd=foreground:seq=5:exec=ze init:stdin=init-answers:exit=0
 cmd=background:seq=6:exec=ze start quit.conf:name=daemon:ready=Ze running.
+# Both changes that go back do so because the connection closed, not by counting losses.
+expect=stderr:contains=the connection of the session closed
+reject=stderr:contains=heartbeats in a row got no answer
 reject=stderr:pattern=panic
 
 # `a` ends the window as `commit accept` does.
