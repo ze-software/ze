@@ -2,6 +2,17 @@
   {
     "rid": "RFC2205-3-40",
     "polarity": "positive",
+    "unit": "internal/plugins/rsvpte/rfc2205_router_alert_ttl_integration_linux_test.go::TestIntegrationRSVPRouterAlertExpiredTTL",
+    "unit-sha": "599d7f56768d0d7b",
+    "claim-sha": "e327dd8f62608a83",
+    "route": "mutant",
+    "producer": "internal/plugins/rsvpte/transport_linux.go::receivedIPv4Packet",
+    "producer-sha": "2a5d552313cee2b9",
+    "break": "line 589: \"data[8]\" -\u003e \"data[ihl+4]\""
+  },
+  {
+    "rid": "RFC2205-3-40",
+    "polarity": "positive",
     "unit": "internal/plugins/rsvpte/rfc2205_transport_integration_linux_test.go::TestIntegrationRSVPPathCarriage",
     "unit-sha": "73d39c8ec447f1c2",
     "claim-sha": "863cc2d3993fc093",

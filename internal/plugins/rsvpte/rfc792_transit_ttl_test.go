@@ -1,5 +1,5 @@
 // Design: docs/architecture/rsvpte/mpls-rsvp-te.md -- which received IP TTL ends a message in transit
-// Related: router_alert_ttl_integration_linux_test.go -- the same datagram through Linux's Router Alert hand-over
+// Related: rfc2205_router_alert_ttl_integration_linux_test.go -- the same datagram through Linux's Router Alert hand-over
 //
 // VALIDATES: a transit discards a PATH, PathTear or ResvConf whose IP TTL runs out on
 // this node, and still receives a message addressed to it whatever its TTL.

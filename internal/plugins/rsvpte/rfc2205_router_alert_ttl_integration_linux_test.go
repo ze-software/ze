@@ -29,6 +29,8 @@ func (r *relayCounter) SendPath(route PathRoute, msg []byte) error {
 // one, where it would discard an ordinary datagram, and the engine relays nothing for it.
 // The same PATH with IP TTL two is relayed through the raw socket.
 // PREVENTS: a check that trusts the kernel to have judged the TTL.
+//
+// RFC requirement: RFC2205-3-40 positive -- a diverted PATH that arrives with IP TTL 1, then one with IP TTL 2, reaches the receiver with that TTL, although the Send_TTL inside both messages is 64.
 func TestIntegrationRSVPRouterAlertExpiredTTL(t *testing.T) {
 	if !userns.Enter(t) {
 		return

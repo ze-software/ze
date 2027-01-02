@@ -643,7 +643,7 @@ repeats the MUST. Linux sends it for every other datagram whose TTL it finds exh
 <!-- source: internal/plugins/rsvpte/register_doctor_codes.go -- droppedMessagesCheckDecl, doctorEventCodes -->
 <!-- test: internal/plugins/rsvpte/dropped_messages_test.go TestTTLExhaustedFloodRaisesOneEventPerInterval -->
 <!-- source: internal/plugins/rsvpte/rfc792_transit_ttl_test.go -- TestRFC792TransitDiscardsExpiredRSVPDatagram -->
-<!-- source: internal/plugins/rsvpte/router_alert_ttl_integration_linux_test.go -- TestIntegrationRSVPRouterAlertExpiredTTL -->
+<!-- source: internal/plugins/rsvpte/rfc2205_router_alert_ttl_integration_linux_test.go -- TestIntegrationRSVPRouterAlertExpiredTTL -->
 
 The ERO resolver records both the native lookup destination and its adjacent next
 hop. Ordinary PATH carriage uses that next hop for the Linux route query and
