@@ -31,9 +31,35 @@ type icmpReturnDecoder struct {
 	spi  uint32
 	aead cipher.AEAD
 	salt []byte
+	// mappings holds the ICMP mapping flag of each installed UDP PROTECT policy of the
+	// return traffic, as the kernel stored it when readICMPReturn ran. It is never empty.
+	mappings []bool
 }
 
+// newICMPReturnDecoder is readICMPReturn for a test whose subject is not the flag: a
+// stored flag other than check ends the test before any packet is sent.
 func newICMPReturnDecoder(t *testing.T, child *ChildSA, check bool) *icmpReturnDecoder {
+	t.Helper()
+	decoder := readICMPReturn(t, child)
+	decoder.requireMapping(t, check)
+	return decoder
+}
+
+// requireMapping ends the test unless every return policy readICMPReturn found carried
+// the ICMP mapping flag exactly when check is set.
+func (d *icmpReturnDecoder) requireMapping(t *testing.T, check bool) {
+	t.Helper()
+	for _, mapping := range d.mappings {
+		if mapping != check {
+			t.Fatalf("stored return-policy ICMP flag=%v, want %v", mapping, check)
+		}
+	}
+}
+
+// readICMPReturn reads the return SA's key and the mapping flag of its policies back from
+// the kernel. It compares no flag, so a caller can send its packets first and call
+// requireMapping after it observed them.
+func readICMPReturn(t *testing.T, child *ChildSA) *icmpReturnDecoder {
 	t.Helper()
 	state, err := netlink.XfrmStateGet(&netlink.XfrmState{
 		Dst: net.ParseIP(espPolPeerOuter), Spi: int(child.OutboundSPI), Proto: netlink.XFRM_PROTO_ESP,
@@ -56,21 +82,20 @@ func newICMPReturnDecoder(t *testing.T, child *ChildSA, check bool) *icmpReturnD
 	if err != nil {
 		t.Fatalf("read the return policy's actual ICMP mapping flag: %v", err)
 	}
-	found := false
+	var mappings []bool
 	for i := range policies {
 		policy := &policies[i]
 		if policy.Dir == dataplane.SADirOut && policy.Action == dataplane.SPActionProtect &&
 			policy.UpperProto == sadSelProtoUDP && sameIPNet(policy.Src, child.TSLocal) && sameIPNet(policy.Dst, child.TSRemote) {
-			found = true
-			if policy.ICMPErrorReturn != check {
-				t.Fatalf("stored return-policy ICMP flag=%v, want %v", policy.ICMPErrorReturn, check)
-			}
+			mappings = append(mappings, policy.ICMPErrorReturn)
 		}
 	}
-	if !found {
+	if len(mappings) == 0 {
 		t.Fatal("the return SA has no installed UDP PROTECT policy")
 	}
-	return &icmpReturnDecoder{spi: child.OutboundSPI, aead: aead, salt: bytes.Clone(state.Aead.Key[32:])}
+	return &icmpReturnDecoder{
+		spi: child.OutboundSPI, aead: aead, salt: bytes.Clone(state.Aead.Key[32:]), mappings: mappings,
+	}
 }
 
 func (d *icmpReturnDecoder) open(t *testing.T, packet []byte) []byte {
@@ -561,7 +586,22 @@ func localICMPReturn(t *testing.T, check bool) {
 	lab := newEspPolLab(t)
 	espPolSPD(t)
 	child := icmpForwardChild(t, 0, check)
-	decoder := newICMPReturnDecoder(t, child, check)
+	decoder := readICMPReturn(t, child)
+	// RFC 4301 Section 6.2 maps the error only "if no SPD entry would allow carriage of
+	// this outbound ICMP error message". A policy on a socket is no SPD entry.
+	policies, err := dataplane.Get().ListPolicies()
+	if err != nil {
+		t.Fatalf("list the SPD the generated error meets: %v", err)
+	}
+	for i := range policies {
+		p := &policies[i]
+		if p.PerSocket || p.Dir != dataplane.SADirOut || p.Action == dataplane.SPActionDiscard {
+			continue
+		}
+		if p.UpperProto == 0 || p.UpperProto == sadSelProtoICMP {
+			t.Errorf("an OUT entry of the SPD carries ICMP, so the error needs no mapping: %+v", *p)
+		}
+	}
 	sender := newEspPolSender(t, lab, child)
 	capture := icmpReturnPeerCapture(t, lab)
 	tag := uint16(0x7a30)
@@ -574,13 +614,20 @@ func localICMPReturn(t *testing.T, check bool) {
 	controlSender := icmpReturnControlSocket(t)
 	icmpReturnSendControl(t, controlSender, tag+1)
 	icmpReturnObserve(t, capture, decoder, trigger, tag, true, check)
+	// Compared after the wire on purpose: compared before it, a lost flag would end the
+	// test with no packet sent, and nothing would show that the capture sees the loss.
+	decoder.requireMapping(t, check)
 }
 
 // TestRFC4301LocalGeneratedICMPUsesReturnSA checks that an ICMP error Ze's own
 // namespace generates, for an authenticated UDP trigger to a closed port received on a
 // Child SA that carries the mapping flag, leaves through that Child SA's return SA.
 // Method: the trigger arrives encapsulated, the namespace's UDP NoPorts counter rises by
-// one, and the outside peer's capture decrypts the error beside a UDP control.
+// one, and the outside peer's capture decrypts the error beside a UDP control. The flag the
+// kernel stored on the return policy is read before the trigger and compared only after
+// the capture, so a Child SA that lost it is first seen to send no error on the wire. Before
+// the trigger, the kernel's SPD must hold no OUT entry, other than a discard, for ICMP or
+// for any protocol.
 //
 // RFC requirement: RFC4301-6.2-3 positive -- under `unmatched discard`, the ICMP error Ze generates for an authenticated trigger received on the Child SA, which no SPD entry carries, is decrypted at the outside peer from that Child SA's return SA and is not seen there in clear.
 //
