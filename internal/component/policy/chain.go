@@ -125,10 +125,10 @@ func ParseChainFinal(tree *config.Tree, direction, path string) (Final, error) {
 	block := fc.GetContainer(direction)
 	if block == nil {
 		if len(fc.GetMultiValuesState(direction)) != 0 {
-			return 0, fmt.Errorf("%s/filter/%s: list-only policy is no longer supported; write %s { filters [ NAME ]; final accept; }", path, direction, direction)
+			return 0, fmt.Errorf("%s/filter/%s: list-only policy is no longer supported; write: %s { filters [ NAME ]; final <accept|deny>; }", path, direction, direction)
 		}
 		if _, exists := fc.Get(direction); exists {
-			return 0, fmt.Errorf("%s/filter/%s: list-only policy is no longer supported; write %s { filters [ NAME ]; final accept; }", path, direction, direction)
+			return 0, fmt.Errorf("%s/filter/%s: list-only policy is no longer supported; write: %s { filters [ NAME ]; final <accept|deny>; }", path, direction, direction)
 		}
 		return 0, nil
 	}
