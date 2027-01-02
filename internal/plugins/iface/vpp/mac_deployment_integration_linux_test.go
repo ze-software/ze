@@ -29,7 +29,7 @@ import (
 const vppMACDeploymentImage = "ze-vpp-deployment:latest"
 
 // vppMACCLISocket is VPP's command-line socket inside the container.
-const vppMACCLISocket = "/run/vpp/cli.sock"
+const vppMACCLISocket = vppcomp.DefaultCLISocket
 
 // vppMACTarget is the locally administered unicast MAC tested against VPP.
 const vppMACTarget = "02:aa:bb:cc:dd:ee"
@@ -50,7 +50,7 @@ func TestVPPMACChangeCapabilityDeployment(t *testing.T) {
 	startupPath := filepath.Join(sockDir, "startup.conf")
 	settings := &vppcomp.VPPSettings{
 		Enabled:   true,
-		APISocket: "/run/vpp/api.sock",
+		APISocket: vppcomp.DefaultAPISocket,
 		Memory: vppcomp.MemorySettings{
 			MainHeap:     "256M",
 			HugepageSize: "default",
@@ -58,7 +58,7 @@ func TestVPPMACChangeCapabilityDeployment(t *testing.T) {
 		},
 		Stats: vppcomp.StatsSettings{
 			SegmentSize:  "64M",
-			SocketPath:   "/run/vpp/stats.sock",
+			SocketPath:   vppcomp.DefaultStatsSocket,
 			PollInterval: 30,
 		},
 		Plugins: vppcomp.PluginSettings{
@@ -92,11 +92,11 @@ func TestVPPMACChangeCapabilityDeployment(t *testing.T) {
 		Image:        vppMACDeploymentImage,
 		Capabilities: []string{"NET_ADMIN", "SYS_ADMIN", "IPC_LOCK"},
 		Mounts: []interoplab.Mount{
-			{Source: sockDir, Target: "/run/vpp"},
-			{Source: sockDir, Target: "/var/log/vpp"},
+			{Source: sockDir, Target: vppcomp.DefaultRunDir},
+			{Source: sockDir, Target: "/var/log/ze-vpp"},
 		},
 		Entrypoint: "/usr/bin/vpp",
-		Command:    []string{"-c", "/run/vpp/startup.conf"},
+		Command:    []string{"-c", vppcomp.DefaultRunDir + "/startup.conf"},
 	}); err != nil {
 		t.Fatalf("start %s: %v. Fix: `./le build vpp deployment` builds the image", vppMACDeploymentImage, err)
 	}
@@ -120,7 +120,7 @@ func TestVPPMACChangeCapabilityDeployment(t *testing.T) {
 	apiSock := filepath.Join(sockDir, "api.sock")
 	cliSock := filepath.Join(sockDir, "cli.sock")
 	waitForVPPSockets(t, apiSock, cliSock, 30*time.Second)
-	execShell("chmod 0666 /run/vpp/api.sock")
+	execShell("chmod 0666 " + vppcomp.DefaultAPISocket)
 
 	versionOut := strings.TrimSpace(vppctl("show", "version"))
 	t.Logf("VPP version: %s", versionOut)

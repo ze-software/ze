@@ -42,7 +42,7 @@ const (
 	// vppVRRPDeploymentImage is the VPP image `./le build vpp deployment` builds.
 	vppVRRPDeploymentImage = "ze-vpp-deployment:latest"
 	// vppVRRPCLISocket is VPP's command-line socket inside the container.
-	vppVRRPCLISocket = "/run/vpp/cli.sock"
+	vppVRRPCLISocket = vppcomp.DefaultCLISocket
 
 	vppVRRPHostIface = "host-vpp0"
 	vppVRRPLoopIface = "loop0"
@@ -174,11 +174,11 @@ func TestVPPVRRPDeployment(t *testing.T) {
 		Image:        vppVRRPDeploymentImage,
 		Capabilities: []string{"NET_ADMIN", "SYS_ADMIN", "IPC_LOCK"},
 		Mounts: []interoplab.Mount{
-			{Source: sockDir, Target: "/run/vpp"},
-			{Source: sockDir, Target: "/var/log/vpp"},
+			{Source: sockDir, Target: vppcomp.DefaultRunDir},
+			{Source: sockDir, Target: "/var/log/ze-vpp"},
 		},
 		Entrypoint: "/usr/bin/vpp",
-		Command:    []string{"-c", "/run/vpp/startup.conf"},
+		Command:    []string{"-c", vppcomp.DefaultRunDir + "/startup.conf"},
 	}); err != nil {
 		t.Fatalf("start %s: %v. Fix: `./le build vpp deployment` builds the image", vppVRRPDeploymentImage, err)
 	}
@@ -212,7 +212,7 @@ func TestVPPVRRPDeployment(t *testing.T) {
 	apiSock := filepath.Join(sockDir, "api.sock")
 	cliSock := filepath.Join(sockDir, "cli.sock")
 	waitForVPPVRRPSockets(t, apiSock, cliSock, 30*time.Second)
-	execShell("chmod 0666 /run/vpp/api.sock")
+	execShell("chmod 0666 " + vppcomp.DefaultAPISocket)
 
 	versionOut := strings.TrimSpace(vppctl("show", "version"))
 	t.Logf("VPP version: %s", versionOut)
@@ -444,7 +444,7 @@ func generateVPPVRRPDeploymentStartupConf(t *testing.T) string {
 	if err != nil {
 		t.Fatalf("ParseConfigSections: %v", err)
 	}
-	settings.APISocket = "/run/vpp/api.sock"
+	settings.APISocket = vppcomp.DefaultAPISocket
 	settings.Memory = vppcomp.MemorySettings{
 		MainHeap:     "256M",
 		HugepageSize: "default",
@@ -452,7 +452,7 @@ func generateVPPVRRPDeploymentStartupConf(t *testing.T) string {
 	}
 	settings.Stats = vppcomp.StatsSettings{
 		SegmentSize:  "64M",
-		SocketPath:   "/run/vpp/stats.sock",
+		SocketPath:   vppcomp.DefaultStatsSocket,
 		PollInterval: 30,
 	}
 	settings.LCP = vppcomp.LCPSettings{

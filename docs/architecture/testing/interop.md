@@ -923,6 +923,24 @@ image, with `NET_ADMIN`, `SYS_ADMIN` and `IPC_LOCK` and never `--privileged`:
 ```
 
 <!-- source: internal/plugins/iface/vpp/bond_deployment_integration_linux_test.go -- TestVPPBondLACPDeployment -->
+
+Two tests prove that the VPP firewall follows `mac match`. Ze starts its own VPP in a
+container of the same image, and VPP calls two other ports `uplink` and `printer`:
+
+```bash
+./le job run label vpp-fw-mac command go test -tags integration -count=1 \
+  -timeout 30m ./internal/le/test/deployment \
+  -run '^TestVPPFirewall(FollowsMACMatch|CardArrives)Deployment$' -v
+```
+
+`TestVPPFirewallFollowsMACMatchDeployment` sends packets through a masquerade, a port forward
+and a filter on a network instance. It also asks VPP for every port that has NAT or an ACL.
+`TestVPPFirewallCardArrivesDeployment` adds the ports of `uplink` and `printer` while Ze runs,
+and sends no commit. It gives the new port its address by hand, because the interface
+component does not configure a late port that a `mac match` selects. Both need the cached VPP
+bundle of the architecture, and the refusal on a cold cache names the command that builds it.
+
+<!-- source: internal/le/test/deployment/vppfirewall_mac_match_integration_linux_test.go -- TestVPPFirewallFollowsMACMatchDeployment, TestVPPFirewallCardArrivesDeployment -->
 These Docker-host integration tests are excluded from the QEMU guest package
 population: the guest has no Docker daemon. The native admission command above
 runs their real container and packet probes rather than substituting guest mocks.
