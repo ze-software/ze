@@ -2,7 +2,7 @@
   "note": "Re-judged 2026-12-21. The origination test changed only its config leaf (enable became enabled). RFC 5392 Section 3.2.1: \"The Remote-AS-Number sub-TLV MUST be included in the Link TLV of both the Inter-AS-TE-v2 LSA and Inter-AS-TE-v3 LSA.\"; this row is the v2 clause. Positive: the decoded originated link carries Remote AS 65001, the configured value, for both scopes. Negative: a received type-6 Link TLV lacking only the Remote AS Number leaves no TED entry, while the same body with it is stored by TestInterAsTEReceiveIntoTED.",
   "requirement_sha": "957e941a8b9d883b",
   "tests": {
-    "internal/plugins/ospf/rfc5392_te_originate_test.go::TestInterAsTEOriginateScopePolicy": "bd592466d96f8b32",
+    "internal/plugins/ospf/rfc5392_te_originate_test.go::TestInterAsTEOriginateScopePolicy": "b95449e6587cbe97",
     "internal/plugins/ospf/rfc5392_te_test.go::TestTEReceiveType6MissingRemoteASSkipped": "4bb75eea7a38dce7"
   },
   "units": {

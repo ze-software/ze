@@ -2,7 +2,7 @@
   "note": "Re-judged 2026-12-21. The test changed only its config leaf (enable became enabled). RFC 5392 Section 3.3.2: \"In OSPFv2 advertisements, the IPv4 Remote ASBR ID sub-TLV MUST be included if the neighboring ASBR has an IPv4 address.\" With remote-asbr-ipv4 configured, the decoded originated link has the sub-TLV for both scopes (recorded mutant: HasRemoteASBRv4 false goes red). The single-polarity argument holds: the remote address is known only from config. Limit: this test asserts presence, not the address; the parsed value is pinned by te_config_test.go and the encoding by TestInterAsTEIPv4AsbrId, and no unit test pins the copy in buildInterASTELink between them.",
   "requirement_sha": "f17a6f5232dee1c9",
   "tests": {
-    "internal/plugins/ospf/rfc5392_te_originate_test.go::TestInterAsTEOriginateScopePolicy": "bd592466d96f8b32"
+    "internal/plugins/ospf/rfc5392_te_originate_test.go::TestInterAsTEOriginateScopePolicy": "b95449e6587cbe97"
   },
   "units": {
     "internal/plugins/ospf/rfc5392_te_originate_test.go::TestInterAsTEOriginateScopePolicy": "6c4c91d52497dc74"

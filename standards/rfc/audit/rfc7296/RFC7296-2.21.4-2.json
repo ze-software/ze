@@ -1,19 +1,19 @@
 {
-  "note": "Re-judged 2026-10-15 after 1ae1c731bd moved the three reject=stderr:pattern= lines of ipsec-error-notify-no-loop.ci under the daemon cmd line; under the new harness a stderr reject is a whole-run log check, so no assertion reads less, and expect=exit and the probe's pass line still bind the fixture. RFC 7296 Section 2.21.4: 'If a response is sent, the response MUST be sent to the IP address and port from where it came with the same IKE SPIs and the Message ID copied.' tunnelIPsecErrorNotify reads the answer on the socket that sent the request and fails unless both SPIs, exchange type 37, the Response flag and Message ID 7 are copied; the ordering marker with a different initiator SPI must draw an answer carrying that SPI and Message ID 11, so the copy is per request. TestNtfOutOfSAAnswersWithInvalidIKESPI and TestNtfOutOfSAAnswerCarriesTheSocketFraming pin the same fields and the arrival socket framing at unit level.",
+  "note": "Independent rejudgment 2027-01-02 after d630ad2d49, by reading; no test and no break run by the auditor. RFC 7296 Section 2.21.4: 'If a response is sent, the response MUST be sent to the IP address and port from where it came with the same IKE SPIs and the Message ID copied.' The commit added a tag of row 2.11-2 to TestNtfOutOfSAAnswersWithInvalidIKESPI and changed nothing in its body or in the claims of this row. The test reads the answer on the socket that sent the request and requires both SPIs, the Exchange Type, the Response flag and Message ID 7; a second request with other SPIs and Message ID 99 draws an answer with those values. The records set the Message ID to zero and fix the initiator SPI in sendInvalidIKESPI, the one sender of this answer. That function now sends with SendFrom: the destination is still the source of the request, and only the source address of the answer is chosen by Ze, which is row 2.11-2. TestNtfOutOfSAAnswerCarriesTheSocketFraming covers the framing, and ipsec-error-notify-no-loop.ci reads the same fields from a daemon over UDP.",
   "requirement_sha": "43bc91a35bea0d27",
   "tests": {
-    "internal/component/ike/engine/rfc7296_notify_out_of_sa_test.go::TestNtfOutOfSAAnswerCarriesTheSocketFraming": "46d06959b3cb4475",
-    "internal/component/ike/engine/rfc7296_notify_out_of_sa_test.go::TestNtfOutOfSAAnswerCarriesTheSocketFraming#2": "46d06959b3cb4475",
-    "internal/component/ike/engine/rfc7296_notify_out_of_sa_test.go::TestNtfOutOfSAAnswersWithInvalidIKESPI": "46d06959b3cb4475",
-    "internal/component/ike/engine/rfc7296_notify_out_of_sa_test.go::TestNtfOutOfSAAnswersWithInvalidIKESPI#2": "46d06959b3cb4475",
+    "internal/component/ike/engine/rfc7296_notify_out_of_sa_test.go::TestNtfOutOfSAAnswerCarriesTheSocketFraming": "d50da61ecf1acefd",
+    "internal/component/ike/engine/rfc7296_notify_out_of_sa_test.go::TestNtfOutOfSAAnswerCarriesTheSocketFraming#2": "d50da61ecf1acefd",
+    "internal/component/ike/engine/rfc7296_notify_out_of_sa_test.go::TestNtfOutOfSAAnswersWithInvalidIKESPI": "d50da61ecf1acefd",
+    "internal/component/ike/engine/rfc7296_notify_out_of_sa_test.go::TestNtfOutOfSAAnswersWithInvalidIKESPI#2": "d50da61ecf1acefd",
     "test/ipsec/ipsec-error-notify-no-loop.ci": "623bc86b2e72ee5e",
     "test/ipsec/ipsec-error-notify-no-loop.ci#2": "623bc86b2e72ee5e"
   },
   "units": {
     "internal/component/ike/engine/rfc7296_notify_out_of_sa_test.go::TestNtfOutOfSAAnswerCarriesTheSocketFraming": "e44152a2c3d1b0ca",
     "internal/component/ike/engine/rfc7296_notify_out_of_sa_test.go::TestNtfOutOfSAAnswerCarriesTheSocketFraming#2": "e44152a2c3d1b0ca",
-    "internal/component/ike/engine/rfc7296_notify_out_of_sa_test.go::TestNtfOutOfSAAnswersWithInvalidIKESPI": "a331953769e2ca3e",
-    "internal/component/ike/engine/rfc7296_notify_out_of_sa_test.go::TestNtfOutOfSAAnswersWithInvalidIKESPI#2": "a331953769e2ca3e",
+    "internal/component/ike/engine/rfc7296_notify_out_of_sa_test.go::TestNtfOutOfSAAnswersWithInvalidIKESPI": "b4824227e3d6f7a2",
+    "internal/component/ike/engine/rfc7296_notify_out_of_sa_test.go::TestNtfOutOfSAAnswersWithInvalidIKESPI#2": "b4824227e3d6f7a2",
     "test/ipsec/ipsec-error-notify-no-loop.ci": "623bc86b2e72ee5e",
     "test/ipsec/ipsec-error-notify-no-loop.ci#2": "623bc86b2e72ee5e"
   },

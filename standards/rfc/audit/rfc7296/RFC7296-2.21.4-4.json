@@ -1,15 +1,15 @@
 {
-  "note": "Re-judged 2026-10-15 after 1ae1c731bd moved the .ci's stderr rejects under the daemon cmd line (whole-run scope, no assertion weakened). RFC 7296 Section 2.21.4: 'The response MUST NOT be cryptographically protected and MUST contain an INVALID_IKE_SPI Notify payload.' TestNtfOutOfSAAnswersWithInvalidIKESPI parses the answer and requires exactly one payload, a Notify of type INVALID_IKE_SPI with an empty SPI and no data, so a wrong type, a missing Notify, an extra payload or an SK payload fails; the fixture behind ipsec-error-notify-no-loop.ci requires the body after the header to be one 4-octet Notify of type 4 (INVALID_IKE_SPI) with next payload 0 through the real UDP path. The negatives (an IKE_SA_INIT to an unknown SPI draws nothing) are controls on the emitter's guard rather than violating inputs. No discrimination record.",
+  "note": "Independent rejudgment 2027-01-02 after d630ad2d49, by reading; no test and no break run by the auditor. RFC 7296 Section 2.21.4: 'The response MUST NOT be cryptographically protected and MUST contain an INVALID_IKE_SPI Notify payload.' The commit added a tag of row 2.11-2 to TestNtfOutOfSAAnswersWithInvalidIKESPI and changed nothing in its body or in the claims of this row. The test parses the answer and requires exactly one payload, a Notify of type INVALID_IKE_SPI with an empty SPI and no data, so another type, a missing Notify, an extra payload or an Encrypted payload fails it. The negative is a control on the guard: an IKE_SA_INIT to an unknown SPI draws nothing. The records, which the previous note did not have, add a data octet to the Notify and remove the IKE_SA_INIT guard in sendInvalidIKESPI, the one sender of this answer. ipsec-error-notify-no-loop.ci requires the same single Notify from a daemon over UDP. That the answer is in the clear is row 2.21.4-3, with its own test.",
   "requirement_sha": "caa14f78e936e131",
   "tests": {
-    "internal/component/ike/engine/rfc7296_notify_out_of_sa_test.go::TestNtfOutOfSAAnswersWithInvalidIKESPI": "46d06959b3cb4475",
-    "internal/component/ike/engine/rfc7296_notify_out_of_sa_test.go::TestNtfOutOfSAAnswersWithInvalidIKESPI#2": "46d06959b3cb4475",
+    "internal/component/ike/engine/rfc7296_notify_out_of_sa_test.go::TestNtfOutOfSAAnswersWithInvalidIKESPI": "d50da61ecf1acefd",
+    "internal/component/ike/engine/rfc7296_notify_out_of_sa_test.go::TestNtfOutOfSAAnswersWithInvalidIKESPI#2": "d50da61ecf1acefd",
     "test/ipsec/ipsec-error-notify-no-loop.ci": "623bc86b2e72ee5e",
     "test/ipsec/ipsec-error-notify-no-loop.ci#2": "623bc86b2e72ee5e"
   },
   "units": {
-    "internal/component/ike/engine/rfc7296_notify_out_of_sa_test.go::TestNtfOutOfSAAnswersWithInvalidIKESPI": "a331953769e2ca3e",
-    "internal/component/ike/engine/rfc7296_notify_out_of_sa_test.go::TestNtfOutOfSAAnswersWithInvalidIKESPI#2": "a331953769e2ca3e",
+    "internal/component/ike/engine/rfc7296_notify_out_of_sa_test.go::TestNtfOutOfSAAnswersWithInvalidIKESPI": "b4824227e3d6f7a2",
+    "internal/component/ike/engine/rfc7296_notify_out_of_sa_test.go::TestNtfOutOfSAAnswersWithInvalidIKESPI#2": "b4824227e3d6f7a2",
     "test/ipsec/ipsec-error-notify-no-loop.ci": "623bc86b2e72ee5e",
     "test/ipsec/ipsec-error-notify-no-loop.ci#2": "623bc86b2e72ee5e"
   },

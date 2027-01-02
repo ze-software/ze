@@ -12,7 +12,7 @@
     "internal/component/bgp/plugins/gr/gr_state_test.go::TestGRStateManagerEORPurge": "9f3429deeea442b3",
     "internal/component/bgp/plugins/gr/rfc4724_dispatch_test.go::TestRFC4724EndOfRIBLeavesOtherFamiliesStale": "acb87cddcd116acc",
     "internal/component/bgp/plugins/gr/rfc4724_dispatch_test.go::TestRFC4724EndOfRIBRemovesThatFamilysStaleRoutes": "acb87cddcd116acc",
-    "internal/component/bgp/plugins/gr/rfc9494_llgr_consecutive_rib_test.go::TestRFC9494ConsecutiveRestartEORDeletesEveryConnectionsStaleRoutes": "dbf2211c45e2d485",
+    "internal/component/bgp/plugins/gr/rfc9494_llgr_consecutive_rib_test.go::TestRFC9494ConsecutiveRestartEORDeletesEveryConnectionsStaleRoutes": "7b77b93d41d913f3",
     "internal/component/bgp/reactor/rfc4724_purge_queued_update_test.go::TestEndOfRIBPurgeKeepsAQueuedResentRoute": "40b6b6a23e8853f3"
   },
   "units": {

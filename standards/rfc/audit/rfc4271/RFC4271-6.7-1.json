@@ -17,7 +17,7 @@
     "internal/component/bgp/reactor/rfc4271_update_error_cease_peer_test.go::TestRFC4271UpdateFieldSyntaxErrorDrawsNoCease": "391afcefe6580a2d",
     "internal/component/bgp/reactor/rfc7313_error_scope_test.go::TestRouteRefreshBadLengthWithoutCapability70": "83ee38acb93868ca",
     "internal/component/bgp/reactor/rfc8654_bad_length_session_test.go::TestRFC8654OverLengthUpdateFollowsRFC4271ErrorHandling": "9b23701411b9b4e3",
-    "internal/component/bgp/reactor/session_bfd_strict_test.go::TestSessionBFDStrictSecondOpenIsAnFSMErrorOnTheWire": "d32b8f241edee5cc",
+    "internal/component/bgp/reactor/session_bfd_strict_test.go::TestSessionBFDStrictSecondOpenIsAnFSMErrorOnTheWire": "85de9a9a24791e20",
     "internal/component/bgp/reactor/session_prefix_test.go::TestPrefixExceedTeardown": "845c33bfdc6d0ff8",
     "internal/component/bgp/reactor/session_test.go::TestSessionNonNegotiatedMPFamilyNotification": "7650c3c70a55a43f"
   },
