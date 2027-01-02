@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | skeleton |
+| Status | ready |
 | Scope | protocol |
 | Priority | P1 |
 | Subsystem | ipsec |
@@ -17,129 +17,439 @@ Recovery after compaction: `.claude/rules/post-compaction.md`.
 
 ## Task
 
-Found by `spec-ipsec-hold-before-delivery`, AC-5. The drop was seen on Ze's kernel 7.4.0-ze on 1 January 2027. What is marked "read" was read in the code and not run.
+**The defect.** Ze is a hub on the Linux kernel. Its side of both tunnels is `10.0.0.0/8`. Spoke A is `10.1.0.0/16` at `policy-priority` 2000, and spoke B is `10.2.0.0/16` at 1000. Both tunnels are up. What A sends to B is dropped at the hub, so not even a ping between the two gets an answer. Nothing leaks. The drop was seen on Ze's kernel 7.4.0-ze on 1 January 2027. What is marked "read" was not run.
 
-**The defect.** Ze is a hub on the Linux kernel, and two tunnels are up. A packet comes out of the first one and is for the network of the second. When the second has the lower `policy-priority`, so that it comes before the first, the kernel drops the packet. It does not leak. The defect is older than the holds.
-
-**The cause.** Linux looks a forwarded packet up in FWD before it looks it up in OUT. Two entries match it there:
+**The cause.** Linux looks a forwarded packet up in FWD before OUT. A packet from A to B matches two entries there:
 
 | Entry in FWD | Its rank | What it asks for |
 |--------------|----------|------------------|
-| The inbound entry of the tunnel that brought the packet | The `policy-priority` of that peer | The SA that the packet came through |
-| The forward entry of the tunnel that has to carry it (`childOutboundForwardPolicy`) | The `policy-priority` of that peer, plus 1 | Nothing |
+| The *forward entry* of B, which has to carry the packet (`childOutboundForwardPolicy`) | 1001 | Nothing |
+| The inbound entry of A, which brought it | 2000 | The SA that it came through |
 
-When the second is tried first, the kernel refuses the packet, because it came out of an SA and the entry asks for none. The counter is `XfrmInTmplMismatch`.
-
-**Who meets it.** An operator with two spokes at different numbers. With spoke B at 1000 and spoke A at 2000, what A sends to B is dropped, and what B sends to A is carried. So no ping between the two gets an answer (read: it follows from the two ranks). `hub-spoke-ranked-no-cleartext-leak` has these numbers and does not see it, because it sends from B alone and nothing answers there.
-
-**The way out today.** Give both peers the same `policy-priority`. Each forward entry then stands behind both inbound entries. Two peers whose own selectors overlap need different numbers, so for them this is no way out.
+The forward entry is there for a packet in the clear, from the LAN of the hub to B. Linux refuses at such an entry each packet that came out of a tunnel, and does not look at the next entry (`XfrmInTmplMismatch`).
 
 **Goal:** what one tunnel brings for the network of another tunnel that is up goes into that other tunnel, whatever the two numbers.
 
-### First step: the red test
+**The repair.** The forward entry also lets a packet pass that came out of any tunnel of this router. Its rank stays.
 
-`TestPacketReachesATunnelThatRanksBeforeItsOwn`, in a new file `tunnel_hold_rank_integration_linux_test.go` of the `engine` package, with the build tags `integration` and `linux` and the directive `ze:guest-root`. It uses what `tunnel_hold_carry_integration_linux_test.go` has.
-
-1. Build the lab with `newHoldLab`, first packet number 0x7ec0. Its tunnel is at 2000 and brings 10.1.0.5 to 10.2.0.2. Install no hold.
-2. For each row below, bring up a `hubSpoke` with the name `other`, the far end `holdOtherOuter`, the local side `10.1.0.0/16`, the remote side `10.2.0.0/16`, and the priority of the row. Use a new `innerSelectorRegistry` each time.
-3. Call `want` of the lab with that Child SA and `holdWayOtherTunnel`. It sends one packet, and requires that the host does not get it in the clear and that the outbound SA of the other tunnel counts one.
-4. Take the Child SA out with `removeChildSA`.
-
-| Row | Priority of the other tunnel | Result on 1 January 2027 |
-|-----|------------------------------|--------------------------|
-| behind the tunnel that brings the packet | 3000 | passes |
-| before it | 1000 | fails: `XfrmInTmplMismatch` rises by 1, and the other tunnel carries 0 packets |
-
-### Why one late rank for every forward entry fails
-
-It looks like the answer: put each forward entry behind every inbound entry, as the delivery entries have one late rank. It repairs the case above and breaks another one, which works today (read).
-
-| | |
-|---|---|
-| The configuration | Spoke A at 1000, from `10.0.0.0/8` to `10.1.0.0/16`. A head office behind it at 2000, with the remote side `0.0.0.0/0` and the local side `10.0.0.0/8` |
-| The packet | In the clear, from a host of the hub's LAN, 10.0.0.5, to 10.1.0.5 |
-| Today | In FWD the forward entry of spoke A, at 1001, is tried first and passes it. OUT then sends it into the tunnel of spoke A |
-| With a late rank | In FWD the inbound entry of the head office, from `0.0.0.0/0` to `10.0.0.0/8` at 2000, is tried first. It asks for the SA of the head office, which the packet does not have, so the packet is dropped |
-
-The head office does not carry the packet: its entry makes the kernel drop it. This needs a head office whose remote side contains the sender and whose local side contains the network of the spoke. With a local side that is the LAN alone it does not happen.
-
-So one rank for all forward entries cannot decide both packets. They differ in whether they came out of an SA, and the selector of a policy does not say that.
-
-**For the design to judge:**
-- The kernel. Ze's patch already lets an ICMP error out of an SA go past a template-free entry in FWD to the entry that its payload selects (K1 bit 7, `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md`, "Transit traffic").
-- Entries for the overlap of two tunnels alone. Their number grows with the pairs of peers, and no rank may depend on which peers exist (`spec-ipsec-hold-before-delivery`, Required Reading).
-- Whether VPP has the same defect. It gets no forward entry, and nobody looked.
+**Why one late rank for every forward entry fails.** Spoke A is at 1000, and a head office at 2000 with the remote side `0.0.0.0/0` and the local side `10.0.0.0/8`. The LAN host 10.0.0.5 sends to 10.1.0.5. Today the forward entry of A, at 1001, passes it. With a late rank it meets the inbound entry of the head office first. That one asks for the SA of the head office, so the packet is dropped (read).
 
 ## Required Reading
 
 - [ ] `ai/doors/system.md`, `internal/component/ike/README.md`, `docs/architecture/ike/README.md`
-- [ ] `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md` - "One selector and several entries", "The holds", "Transit traffic"
+  → Constraint: OSPFv3 shares `dataplane`, and its entries stay as they are.
+- [ ] `docs/architecture/ike/ipsec-7-ikev2-engine.md`
+  → Constraint: no rank and no entry may depend on which peers exist, because a commit restarts only the tunnel that it changes.
+- [ ] `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md` - Facts, "One selector and several entries", "The holds", "Transit traffic"
+  → Constraint: Ze's kernel checks a decrypted packet against the selectors of its own SA before it looks at any policy. Ze installs no Child SA on a kernel without that check (`checkXFRMStateScopeCapabilities`).
+  → Decision: on VPP a decrypted packet is marked, and passes the inbound lookup on that mark alone (2026-11-20). The forward entry gets the same meaning on Linux.
 - [ ] RFC 4301 Sections 4.4.1 and 5.2
+  → Constraint: a decrypted packet is matched with the selectors of its own SA (5.2), and the SPD is searched in order (4.4.1).
 
 ## Current Behavior
 
-**Source files read:** (on 1 January 2027)
-- [ ] `internal/component/ike/engine/child.go` - `childOutboundForwardPolicy` ranks the forward entry one behind its own tunnel, so that an inbound entry of that rank with the reversed selector comes first. A peer with a higher number is not covered
+**Source files read:** (at b1776cb55b)
+- [ ] `internal/component/ike/engine/child.go` - `childOutboundForwardPolicy` builds the forward entry, one rank behind its tunnel. `appendChildOutboundForwardPolicy` builds none when both sides of the pair are equal
+- [ ] `internal/component/ike/dataplane/xfrm_linux.go` - `xfrmPolicyFromParams` gives a `bypass` no template. `policyInfoFromKernel` reads each policy with a template as one that protects
+- [ ] `internal/component/ike/dataplane/policy_final.go` - `placeOf` tells the forward entry by its action, role and direction
 
-**Behavior to preserve:**
-- A packet in the clear that the inbound entry of a tunnel names, and that no entry before it passes, is refused.
-- What a host of the LAN sends to a spoke reaches the tunnel of the spoke, also beside a head office that ranks behind.
+**Behavior to preserve:** the rows of "Each packet" whose two last columns are equal.
+
+**Behavior to change:** the rows whose two last columns differ.
+
+## Existing Mechanisms
+
+| Mechanism | Where (file + symbol, or page + section) | What it does today | This spec (extends, replaces, or does not apply, with the reason) |
+|-----------|------------------------------------------|--------------------|-------------------------------------------------------------------|
+| The forward entry | `internal/component/ike/engine/child.go`, `childOutboundForwardPolicy` | Passes what the LAN sends to a spoke | Extends: it also passes what another tunnel brought |
+| The selector check of the SA | `deploy/kernel/runtime/patches/0003-xfrm-state-scope.patch`, `xfrm_state_scope_match` | Drops a decrypted packet that its own SA does not name (`XfrmInStateMismatch`) | Extends: the new pass rests on it. The kernel does not change |
+| A kernel flag that follows from the role of an entry | `internal/component/ike/dataplane/policy_role.go`, `catchAllYieldsToICMPErrorCheck` | The XFRM backend sets it | Extends: the template follows from role, direction and action in the same way, so `SPParams` gets no new field |
+| The mark on a decrypted packet in VPP | `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md`, Decisions | The inbound lookup passes it | Does not apply: VPP has no forward entry, and not this defect (read) |
+| The ICMP error that goes past a gate (K1 bit 7) | The same patch, `__xfrm_policy_check` | Acts on an entry with no template and with the flag `XFRM_POLICY_ICMP` | Does not apply: the forward entry never has that flag |
+
+## Design documents
+
+| Document | Section | Derived from | Binding statement | Verdict | How this design stands against it |
+|----------|---------|--------------|-------------------|---------|-----------------------------------|
+| `docs/architecture/ike/ipsec-7-ikev2-engine.md` | Design decisions | derived | "The traffic of a configured tunnel goes through the tunnel or is dropped" | agrees | FWD only admits. OUT then finds the tunnel, or the hold drops the packet |
+| `docs/architecture/ike/ipsec-7-ikev2-engine.md` | Design decisions | derived | "The IPsec engine (the `ike` plugin) runs inside the daemon only" | agrees | Nothing runs outside the daemon |
+| `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md` | Facts | `internal/component/ike` | "On Linux v7.4 an XFRM policy in FWD whose one template is optional, in tunnel mode, for ESP, with no reqid, no SPI and no source address accepts a packet that came in the clear, and a packet that came out of one tunnel-mode ESP SA, whichever SA that is. The kernel does not compare the destination of such a template. Ze's patches leave this comparison as it is." | agrees | This is the template of the repair |
+| `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md` | Facts | `internal/component/ike` | "Linux v7.4 refuses an optional tunnel-mode template in OUT, and takes it in IN and FWD." | agrees | The forward entry is in FWD |
+| `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md` | Facts | `internal/component/ike` | "In the FWD check of Linux v7.4, the interface index of a policy selector is compared with the interface that the packet will leave on. Nothing compares the one that it came in on. So the index cannot tell a packet out of an SA from one of the LAN that leaves on the same interface." | agrees | So the entry names no interface |
+| `standards/rfc/short/rfc4301.md` | Compliance Checklist | `internal/component/ike` | "[RFC4301-5.2-2] [MUST] Then match the packet against the inbound selectors identified by the SAD entry to verify that the received packet is appropriate for the SA via which it was received. (§5.2)" | agrees | Ze's kernel does this before any policy. A packet that its SA does not name is dropped there |
+| `standards/rfc/short/rfc4301.md` | Compliance Checklist | `internal/component/ike` | "[RFC4301-4.4.1-10] [MUST] If the SPD is not decorrelated, caching is not allowed and an ordered search of SPD MUST be performed to verify that inbound traffic arriving on an SA is consistent with the access control policy expressed in the SPD. (§4.4.1)" | departs | The forward entry of B says nothing about what A may send, and it can answer before the inbound entry that does (row 12). See "Documents departed from" |
+| `standards/rfc/short/rfc4301.md` | Compliance Checklist | `internal/component/ike` | "[RFC4301-4.4.1-4] [MUST] Thus, a user or administrator MUST be able to order the entries to express a desired access control policy. (§4.4.1)" | agrees | No rank changes |
+| `docs/architecture/core-design.md` | Design decisions | derived | "Traffic that the configuration sends through a tunnel goes through the tunnel, or Ze drops it." | agrees | As the first row |
+| `docs/architecture/core-design.md` | Design decisions | derived | "Ze always starts." | agrees | A refused entry is reported as any refused entry of a Child SA |
+| `docs/architecture/core-design.md` | Design decisions | derived | "The two rows of 2026-11-26 above hold for the additional services only." | agrees | No plugin is added |
+| `docs/architecture/core-design.md` | Design decisions | derived | "Each plugin registers its own implied entry in `plugin { mandatory { } }`" | agrees | No plugin is added |
+| `docs/architecture/core-design.md` | Design decisions | derived | "When a plugin whose `mandatory` value is `yes` fails at boot" | agrees | Not touched |
+| `docs/architecture/core-design.md` | Design decisions | derived | "Keep existing plugin failure handling." | agrees | Not touched |
+| `docs/architecture/core-design.md` | Design decisions | derived | "Every data-plane selector names the plane it programs" | agrees | Not touched |
+| `docs/architecture/core-design.md` | Design decisions | derived | "A commit fails when it configures a feature that programs only the Linux kernel" | agrees | Not touched |
+| `docs/architecture/core-design.md` | Design decisions | derived | "A configuration that holds such a mismatch is refused at daemon start" | agrees | Not touched |
+| `docs/architecture/core-design.md` | Design decisions | derived | "The VPP firewall verifier, not a YANG annotation" | agrees | Not touched |
+| `docs/architecture/core-design.md` | Design decisions | derived | "BGP egress next-hop rewriting belongs exclusively" | agrees | Not touched |
+| `docs/architecture/core-design.md` | Design decisions | derived | "Egress export chains configure next-hop rewriting" | agrees | Not touched |
+| `docs/architecture/core-design.md` | Design decisions | derived | "are BGP engine steps compiled into" | agrees | Not touched |
+| `docs/architecture/core-design.md` | Design decisions | derived | "Within an export chain, explicit next-hop sets" | agrees | Not touched |
+| `docs/architecture/core-design.md` | Design decisions | derived | "Explicit next-hop addresses in" | agrees | Not touched |
+| `docs/architecture/core-design.md` | Design decisions | derived | "applies only to forwarded routes and preserves" | agrees | Not touched |
+| `docs/architecture/core-design.md` | Design decisions | derived | "Every automatic filter-chain member Ze inserts" | agrees | Not touched |
+| `docs/architecture/core-design.md` | Design decisions | derived | "The rule of 2026-11-23 above, that a configuration which holds a feature" | agrees | Not touched |
+| `docs/architecture/core-design.md` | Design decisions | derived | "The reactor's subscriber of" | agrees | Not touched |
+| `docs/architecture/core-design.md` | Design decisions | derived | "The two reactor commands that write to a peer's session" | agrees | Not touched |
+| `docs/architecture/core-design.md` | Design decisions | derived | "An incomplete BGP peer definition" | agrees | Not touched |
+| `docs/architecture/core-design.md` | Design decisions | derived | "An accepted configuration commit retries every BGP neighbour" | agrees | Not touched |
+| `docs/architecture/core-design.md` | Design decisions | derived | "are leaf-lists, so the config editor adds" | agrees | Not touched |
+| `docs/architecture/core-design.md` | Design decisions | derived | "Table-0 MPLS ingress pushes flow through" | agrees | Not touched |
+| `docs/architecture/core-design.md` | Design decisions | derived | "Ze provides the built-in `admin` and `read-only`" | agrees | Not touched |
+| `docs/architecture/core-design.md` | Design decisions | derived | "A BGP prefix-list entry may name an address group" | agrees | Not touched |
+| `docs/architecture/core-design.md` | Design decisions | derived | "Ze accepts by default a second BGP session" | agrees | Not touched |
+| `docs/architecture/core-design.md` | Design decisions | derived | "Ze never starts with a policy route" | agrees | Not touched |
+| `docs/architecture/core-design.md` | Design decisions | derived | "rows above stand with the earlier-configuration start path" | agrees | Not touched |
+| `docs/architecture/core-design.md` | Design decisions | derived | "By default a long-lived stale route" | agrees | Not touched |
+| `docs/architecture/testing/interop.md` | Design decisions | derived | "Each Docker interop suite and scenario checks only the kernel ca" | agrees | The scenario needs what it needs today |
+| `docs/architecture/testing/interop.md` | Design decisions | derived | "End the historical 4.2 api-flow comparison" | agrees | Not touched |
+| `docs/architecture/testing/interop.md` | Design decisions | derived | "Repair the scoped VPN helper startup race" | agrees | Not touched |
+| `docs/architecture/le-tooling.md` | Design decisions | derived | "Publish development documentation under" | agrees | Not touched |
+| `docs/architecture/le-tooling.md` | Design decisions | derived | "Use the feature catalogue for discovery" | agrees | Not touched |
+| `docs/architecture/le-tooling.md` | Design decisions | derived | "Validate rendered examples using the checkout's daemon" | agrees | Not touched |
+| `docs/architecture/le-tooling.md` | Design decisions | derived | "For Codex CLI, use the in-process adapter" | agrees | Not touched |
+| `docs/architecture/le-tooling.md` | Design decisions | derived | "`le` and `ze` are separate programs" | agrees | The probe talks to a running Ze and links none of it |
+| `docs/architecture/le-tooling.md` | Design decisions | derived | "`le` hands the building of an appliance image to `ze-host`" | agrees | Not touched |
+| `docs/architecture/le-tooling.md` | Design decisions | derived | "When a child spec closes, a page corrected in a commit of its own umbrella" | agrees | Not touched |
+| `docs/architecture/plugin/plugin-system.md` | Design decisions | derived | "With no daemon running, a command that parses a config" | agrees | Not touched |
+| `docs/architecture/plugin/plugin-system.md` | Design decisions | derived | "runs as one VRF-aware process serving all network instances" | agrees | Not touched |
+| `docs/architecture/api/process-protocol.md` | Design decisions | derived | "Every engine operation names the message it carries" | agrees | No operation is added |
+| `docs/architecture/api/process-protocol.md` | Design decisions | derived | "Engine-to-plugin event delivery never drops events" | agrees | Not touched |
+| `docs/architecture/api/process-protocol.md` | Design decisions | derived | "At boot, a plugin that only an optional dependency edge loads" | agrees | Not touched |
+| `docs/architecture/api/process-protocol.md` | Design decisions | derived | "Narrow exception to the 2026-11-23 bus-filter profile rule" | agrees | Not touched |
+| `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Design decisions | derived | "Static policy groups hold values without per-entry expiry." | agrees | Not touched |
+| `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Design decisions | derived | "All firewall tables referencing a dynamic policy group" | agrees | Not touched |
+| `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Design decisions | derived | "Refresh the shared expiry of a learned address" | agrees | Not touched |
+| `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Design decisions | derived | "The 2026-12-13 cross-table row above is narrowed" | agrees | Not touched |
+| `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Design decisions | derived | "Preserve learned `dynamic` group entries" | agrees | Not touched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "A management access change that would lock out the committing session" | agrees | The repair takes no session |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "An IPsec peer that Ze connects to follows the source address rule" | agrees | Not touched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "Investigate chained set lookups and XFRM marks" | agrees | One flat policy for each pair, as today, and no mark |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "is Ze's one named list of addresses and prefixes" | agrees | Not touched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "may stand alone in any address list and means nobody" | agrees | Not touched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "we should use/store the hash of the yang" | agrees | Not touched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "A fresh download generates the built-in YANG cache" | agrees | Not touched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "follow shell key conventions" | agrees | Not touched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "The settings a client gives feature X" | agrees | No setting is added |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "BGP BFD leaves" | agrees | Not touched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "BFD client grammar across BGP" | agrees | Not touched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "offers adoption when it opens" | agrees | Not touched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "The adoption offer is by identity" | agrees | Not touched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "Adopting requires the `config set` permission" | agrees | Not touched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "Only the sessions of the same user and the same origin" | agrees | Not touched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "The config editor's session verbs are verb first" | agrees | Not touched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "The allow and deny source lists of a service" | agrees | Not touched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "WireGuard, whose socket the kernel holds" | agrees | Not touched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "Refuse the commit: a deny, drop or reject rule" | agrees | Not touched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "A deny, drop or reject rule whose own address list" | agrees | Not touched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "is superseded where it refuses a blocking rule" | agrees | Not touched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "Every named definition a config references" | agrees | Not touched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "An address group names each source of its members" | agrees | Not touched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "A list may name a defined empty group" | agrees | Not touched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "Keep `address-group` with `cidr`" | agrees | Not touched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "A nonempty group with no address" | agrees | Not touched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "The longest matching prefix wins" | agrees | Not touched: it is about the source lists of services |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "Equal-length matches on both service lists" | agrees | Not touched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "Protect the entire `policy` root" | agrees | Not touched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "An address group has at most one membership source" | agrees | Not touched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "accepts HTTP and HTTPS without a scheme warning" | agrees | Not touched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "Use the group-level `invert yes` modifier" | agrees | Not touched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "Refuse inversion on an empty placeholder" | agrees | Not touched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "The 2026-12-12 row above is narrowed under the Linux" | agrees | Not touched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "stay separate from unary `address-group`" | agrees | Not touched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "as a 6th mutually exclusive firewall-augmented membership source" | agrees | Not touched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "The two 2026-12-18 rows above are superseded" | agrees | Not touched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "When the same YANG structure or type is needed in two places" | agrees | No YANG changes |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "for the fixed MSS in firewall" | agrees | Not touched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "Every service that contacts a configured server" | agrees | Not touched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "is set on each server, not once for the service" | agrees | Not touched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "Ze has no built-in server." | agrees | Not touched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "Completion lists the well-known public DNS servers" | agrees | Not touched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "On a service that binds its own listeners" | agrees | Not touched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "root protection row above stands with" | agrees | Not touched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "The shared draft of the session editor" | agrees | Not touched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "Pending changes carry no numbers" | agrees | Not touched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "When Ze cannot tell what the operator meant" | agrees | Ze guesses nothing: the packet takes the tunnel that names it |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "An entry renamed, saved, and renamed again" | agrees | Not touched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "When you delete an entry in which a colleague" | agrees | Not touched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "clears a shared draft that Ze cannot read" | agrees | Not touched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "confirms a discard that Ze stopped" | agrees | Not touched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "Resuming a session that clashes" | agrees | Not touched |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | derived | "exchanges heartbeats over the SSH connection" | agrees | Not touched |
 
 ## Data Flow
 
 ### Entry Point
-- A decrypted packet from one tunnel whose destination is behind another one.
+- A packet that the hub forwards, out of a tunnel or in the clear.
 
 ### Transformation Path
-1. The design fills it.
+1. A Child SA comes up. The engine builds the same entries with the same ranks as today.
+2. The XFRM backend writes one of them in another way. An entry of a Child SA that is a `bypass` in FWD gets one template: optional, in tunnel mode, for ESP, with no reqid and no address. A rekey, and an entry that waited in the ledger, go through the same function.
+3. For a packet out of a tunnel, the kernel checks the selectors of its SA, then the first FWD entry that names it, then OUT.
+
+### Each packet
+The hub of the Task, and a head office H at 3000 from `10.0.0.0/8` to `0.0.0.0/0`. All are up. "Today" is read, apart from rows 1 and 2, whose two cases a test ran.
+
+| # | The packet | First FWD entry that names it | Today | After |
+|---|------------|-------------------------------|-------|-------|
+| 1 | B brings it for A | Inbound entry of B, 1000 | Into A | Into A |
+| 2 | A brings it for B | Forward entry of B, 1001 | Dropped | Into B |
+| 3 | The LAN sends it to a spoke | Forward entry of the spoke | Into the spoke | Into the spoke |
+| 4 | A spoke brings it for the LAN | Inbound entry of the spoke | Into H, or to the LAN with a `bypass` before H or with no H | The same |
+| 5 | H brings it for a spoke, from `10.9.0.5` | Forward entry of the spoke | Dropped | Into the spoke |
+| 6 | H brings it for a spoke, from outside `10.0.0.0/8` | Inbound entry of H | The selectors of the spoke do not name it, so it follows the routes | The same |
+| 7 | Forged in the clear on the WAN, from A's network to the LAN | Inbound entry of A | Dropped | Dropped |
+| 8 | Forged in the clear on the WAN, from A's network to B | Forward entry of B | Encrypted into B, as if the LAN sent it | The same. `rpf-check strict` does not drop it when the route to A's network goes out of the WAN. With equal numbers the inbound entry of A is first and drops it |
+| 9 | B brings it with a source in A's network | None: the SA of B does not name it | Dropped | Dropped |
+| 10 | Transit in the clear that a `bypass` of the operator names | The entry of the operator, or its gate | Passes | Passes |
+| 11 | B brings an ICMP error for A from a router at `10.9.9.9`, which the SA of B does not name. The packet that it quotes fits that SA, and `icmp-error-check` is on | Forward entry of A, 2001 | Dropped | Into A. When the quoted packet does not fit, or the check is off, it is dropped as today (`XfrmInStateMismatch`) |
+| 12 | A head office with the remote side `10.0.0.0/8` and the local side `0.0.0.0/0`, at 3000, brings a packet for B with a source in A's network | Forward entry of B, 1001 | Dropped | Into B. With equal numbers for A and B the inbound entry of A is first and drops it, as today |
+
+### A `discard` between two tunnels
+Peer X brings packets that peer Y carries on. A `discard` has an order behind Y and before X, and one packet can match all three. Today the defect drops that packet. After the repair nothing does: an `in` half is tried in FWD, after the forward entry of Y, and an `out` half in OUT, after the tunnel of Y. So the `direction` of the entry does not matter. An entry with no `order` has 1000, so Y at 900 and X at the default 2000 are enough.
+
+| Where | What Ze does |
+|-------|--------------|
+| A commit, a reload, `ze config validate`: the two prefixes of the entry lie inside what X brings and Y carries, or are equal to it, and both peers name their networks | Refuses it. The entry has no other purpose, and it cannot work. The message names the entry, X and Y, and the command that gives the entry an order before Y |
+| The same doors: the entry is wider, or X or Y names no network | A warning of severity `info`. The entry also does other work, which the operator can want as it is. The warning names X and Y and has two ways out |
+| A start | Starts, and logs the refusal as an error with the code `config-plugin-verify`. `ze doctor` reports it under the same code. A warning belongs to the commit alone, as today |
+| VPP | Nothing. It has no forward entry |
+
+The refusal is one more of `spdOrderRefusals`, which the commit, the start and the doctor already ask. The selectors are the configured ones, and a port or protocol counts for whether one packet can match all three. The warning is one more of `tunnelWarnings`.
+
+The two ways out of the warning:
+1. An order of the entry before Y. The warning says what else that changes: the entry then also stops what Y brings and, with `direction` `out` or `both`, what this router and its hosts send into the tunnel of Y, as far as the entry names it.
+2. An entry of its own for these packets: the same protocol and type or ports, the two networks of X and Y, and an order before Y. The wide entry stays as it is. Ze then warns no more, because an earlier `discard` covers every packet that all three name.
+
+The example is the entry `no-redirect` of the guide: `direction in`, ICMP type 5, from anywhere to anywhere, with no `order`, so 1000. With Y at 900 and X at 2000, a redirect that X brings for Y goes on into Y. A commit that refused this entry would take a useful one away, so it warns.
+
+**The message that is wrong today.** A `discard` behind a peer is refused with two ways out. The second is an order just before the peer that brings the packets (`deliveredDiscard.fix`), for example 1999 for X at 2000. With Y at 1000 that order is between the two, so it would not stop what X brings for Y. The order that Ze proposes is before X and before each peer that carries on what X brings and the entry names. When the first of them has rank 1, the message makes room as it does today (`orderBefore`).
+
+**Configurations in the repository with the shape: none.** Searched on 2027-01-01: every file with `action discard` under `test`, `docs`, `website`, `internal`, `features`, `cmd` and `deploy`, for two peers with different `policy-priority` around the order. `ipsec-hold-before-delivery.ci` and `spd-discard-entry` hold both words, and each has its `discard` beside one peer. The hub of the unit tests (`holdHub`) has both peers at 2000. So nothing is migrated.
 
 ### Boundaries Crossed
 | Boundary | How | Verified |
 |----------|-----|----------|
+| Engine to the commit, the start and the doctor | `spdOrderRefusals`, `tunnelWarnings` | No |
+| Dataplane package to the kernel | One `XFRMA_TMPL` in the message that writes the forward entry. `SPParams` does not change | No |
+| Kernel to `show vpn ipsec dataplane policy` | `policyInfoFromKernel`: a policy that lets pass and has no required template is a `bypass`, and shows no mode, endpoint or reqid of an optional one | No |
+
+### Changed-Wire Census
+No message, key or value of Ze changes: the row of the forward entry reads `bypass`, as today. The message to Linux gets an attribute that Linux defines, and the netlink library already writes and reads it.
+
+**Search evidence:** searched `Tmpls`, `isTemplateFree` and `tmpl` in `internal/component/ike`, `internal/le`, `test/ipsec` and `vendor/github.com/vishvananda/netlink` at b1776cb55b. Positive control: `policyInfoFromKernel` and `xfrmPolicyFromParams` are found. The two readers of `ip xfrm policy` text in `internal/le/interoplab/ipsec` look for a template with the outer addresses of a tunnel, which this one does not have.
 
 ### Integration Points
-- `childOutboundForwardPolicy` - gives the forward entry its rank.
+- `xfrmPolicyFromParams`, `policyInfoFromKernel` - the template, and how it is read back.
+- `findKernelRules` in `internal/component/ike/dataplane/kernel_rules_linux.go`, which `spec-ipsec-rules-outlive-a-planned-restart` builds. It sorts a policy with no template under "passes", and every other under "tunnels". What passes has to go out first, before the SAs. So the forward entry belongs under "passes": an optional template counts as none. That function and `policyInfoFromKernel` ask one shared question, whether a policy has a required template. Whichever of the two specs lands second makes the change.
+- `spdOrderRefusals`, `deliveredDiscard.fix`, `tunnelWarnings` - the `discard` between two tunnels.
+
+## Risks & Assumptions
+
+| ID | Assumption / Risk | Basis / Early signal | Validation / Mitigation | Status |
+|----|-------------------|----------------------|-------------------------|--------|
+| A-1 | Linux takes the template and decides as read | The Facts of 2027-01-01 | The probes below | unvalidated |
+| A-2 | Each Child SA has the selector check of its SA | `installChildDataplane` gives each state its scope, and the install refuses a kernel without it | Probe 4, and AC-5 | unvalidated |
+| A-3 | VPP does not have the defect | Patch `0106` marks a decrypted packet, and the inbound lookup passes it. The outbound one then finds the tunnel | Read, not run. Nothing here depends on it | unvalidated |
+| R-1 | An SA with no selectors, which another IKE program installed on this router, can bring any packet that a forward entry names | Two IKE programs on one router | The OUT lookup still sends the packet into a tunnel or drops it | accepted |
+| R-2 | A `discard` with an order between the two tunnels does not stop what the later one brings for the earlier one. Today the defect drops it | Spokes that an operator wanted apart reach each other | The commit refuses an entry with no other purpose, and a start reports it. For a wider one the commit warns ("A `discard` between two tunnels", AC-8 to AC-10, AC-14) | open |
+| R-4 | The removal of old rules takes the forward entry for a tunnel entry, so it goes out after the SAs | The removal of `spec-ipsec-rules-outlive-a-planned-restart` with a tunnel up | AC-13 | open |
+| R-3 | The listing calls the forward entry `protect` | `show vpn ipsec dataplane policy`, and the tests that count policies | AC-6 | open |
+
+### Probes before any code
+
+Run as root on Ze's kernel 7.4, in the lab of `newHoldLab`, with the other tunnel at 1000. The one change is the forward entry of the other tunnel, written again with `ip xfrm policy update` and a template `proto esp mode tunnel level use`. When one answer is different, the design goes back to research.
+
+| # | Probe | Expected |
+|---|-------|----------|
+| 1 | The tunnel at 2000 brings a packet for the other one | The other outbound SA counts 1, and `XfrmInTmplMismatch` rests. With the entry as today it is 0 and 1 |
+| 2 | A LAN host sends in the clear to the network of the other tunnel | The other outbound SA counts 1 |
+| 3 | A clear packet with a source in the network of the tunnel at 2000, to a destination that the forward entry does not name | `XfrmInTmplMismatch` rises by 1 |
+| 4 | The tunnel at 2000 brings a packet that its own selectors do not name and the forward entry does | `XfrmInStateMismatch` rises by 1 |
+| 5 | Probes 1 and 2 with IPv6 inside an IPv4 tunnel. Then list and delete the entry | As 1 and 2. The list shows `level use`, and a delete by selector succeeds |
 
 ## Wiring Test
 
 | Entry Point | → | Feature Code | Test |
 |-------------|---|--------------|------|
-| A decrypted packet for a tunnel that ranks before its own | → | The forward entries of a Child SA | `TestPacketReachesATunnelThatRanksBeforeItsOwn` |
+| Two spokes of a configured hub | → | The template of the forward entry, against strongSwan | `hub-spoke-ranked-no-cleartext-leak` |
+| `show vpn ipsec dataplane policy` | → | How the forward entry is read back | `test/ipsec/ipsec-forward-entry-readback.ci` |
 
 ## Acceptance Criteria
 
 | AC ID | Input / Condition | Expected Behavior | Permitted Survivors and Why |
 |-------|-------------------|-------------------|-----------------------------|
-| AC-1 | Spoke B at 1000, spoke A at 2000, both up. A host of each sends to the other | Each packet goes through the tunnel of the other spoke | None |
-| AC-2 | AC-5 of `spec-ipsec-hold-before-delivery`, with B at 3000 and A up | The packet goes through the tunnel of A | None |
-| AC-3 | The table of "Why one late rank for every forward entry fails" | The packet of the LAN host goes through the tunnel of spoke A | None |
-| AC-4 | A packet in the clear from outside, with a source behind spoke A and a destination in the LAN | Dropped, as today | None |
+| AC-1 | B at 1000, A at 2000, both up. A host of each sends to the other. IPv4, and IPv6 inside IPv4 | Each packet goes through the tunnel of the other spoke (rows 1 and 2) | None in the clear: a tunnel names both networks |
+| AC-2 | AC-5 of `spec-ipsec-hold-before-delivery` with B at 3000 and A up, and its AC-3 in both directions | The packet goes through the other tunnel | None, as AC-1 |
+| AC-3 | H up, behind the spokes. The LAN sends to a spoke, and H brings a packet from `10.9.0.5` for a spoke | Both go through the tunnel of the spoke (rows 3 and 5) | None, as AC-1 |
+| AC-4 | A clear packet on the WAN, from a spoke's network to the LAN (row 7) | Dropped, `XfrmInTmplMismatch` | Row 8 is as today: nothing tells it from a packet of the LAN |
+| AC-5 | B brings a packet with a source in A's network, for a network that a forward entry names (row 9) | Dropped, `XfrmInStateMismatch` | An ICMP error whose quoted packet fits the SA, with `icmp-error-check` on (AC-11). RFC 4301 Section 6.2 has the quoted packet decide then |
+| AC-6 | `show vpn ipsec dataplane policy` with a tunnel up | The forward entry reads `bypass`, role `child-sa`, with its rank and no endpoint. The tunnel entries read as today | None |
+| AC-7 | A `discard` with an order before both tunnels, from B's network to A's | The packet is dropped with both tunnels up | The same packet with no such entry passes into A |
+| AC-8 | A commit, and `ze config validate`, with B at 1000, A at 2000, and a `discard` at 1500 for what goes from A's network to B's: with `direction in`, with `out`, and with `both` written from either side. The same with B at 900 and no `order` written | Refused. The message names the entry, both peers and `order 999` (899 for B at 900). With that order it is accepted, and AC-7 holds | Accepted: the entry before both, one for a network that A does not bring or B does not carry, both peers at one number, and VPP. A wider entry, and a peer that names no network, give a warning (AC-14) |
+| AC-9 | A start with the configuration of AC-8, and `ze doctor` on it | Ze starts, logs the refusal as an error with `config-plugin-verify`, and the doctor reports it under that code | The packet passes into B until the order is changed: a start refuses nothing |
+| AC-10 | A `discard` with `direction both` at 4000 from `10.0.0.0/8` to `10.0.0.0/8`, with B at 1000 and A at 2000 | The message for each of the two peers proposes `order 999`. With both at 2000 it proposes 1999, as today | None |
+| AC-11 | Row 11, then the same error with a quoted packet that does not fit, then with `icmp-error-check false` | The first goes through the tunnel of A. The two others are dropped, `XfrmInStateMismatch` | None in the clear |
+| AC-12 | Row 12, with A at 2000 and B at 1000, and then with both at 2000 | Into B, and then dropped, `XfrmInTmplMismatch` | The first: see "Documents departed from" |
+| AC-13 | The removal of old rules with a tunnel up | The forward entry goes out with what passes, before the SAs and the tunnel entries | None |
+| AC-14 | A commit with the `no-redirect` entry of the guide, B at 900 and A at 2000. Then each of the two ways out | The commit goes in with one `info` warning for it. It names the entry, A, B, `order 899` with what else that order stops, and the entry of its own. After either way this warning is gone, and a redirect that A brings for B is dropped | Until then that redirect passes into B. What else the entry drops today stays dropped |
 
 ## 🧪 TDD Test Plan
 
 ### Unit Tests
 | Test | Validates | Status |
 |------|-----------|--------|
-| `TestPacketReachesATunnelThatRanksBeforeItsOwn` (`engine`, integration) | AC-1, AC-2 | red on 2027-01-01, to be written again from "First step: the red test" |
+| `TestForwardEntryAcceptsATunnelOrNone` (`dataplane`) | The kernel policy of the forward entry, and that a gate, a delivery entry and a hold get no template | |
+| `TestPacketReachesATunnelThatRanksBeforeItsOwn` (`engine`, integration) | AC-1, AC-2. The lab of `newHoldLab` from packet number 0x7ec0, and a `hubSpoke` from `10.1.0.0/16` to `10.2.0.0/16` at 3000 and then at 1000, judged by `want` with `holdWayOtherTunnel` | on 2027-01-01 the row at 3000 passed, and the row at 1000 was red: `XfrmInTmplMismatch` +1, 0 packets in the other tunnel |
+| `TestSpokeIsReachedBesideAHeadOffice` (`engine`, integration) | AC-3. Its LAN row passes today too: it guards against one late rank | |
+| `TestForwardEntryLetsNoForgedPacketIn` (`engine`, integration) | AC-4, AC-5 and AC-7, each beside a packet that passes | |
+| `TestForwardEntryPassesAnICMPErrorThatFits` (`engine`, integration) | AC-11. `icmpForwardPacket` makes the error from 10.9.9.9 and takes the quoted destination, and `icmpForwardChild` takes the check. The other tunnel has the local side `10.0.0.0/8` | |
+| `TestHeadOfficeSendsWithTheSourceOfASpoke` (`engine`, integration) | AC-12: what the departure lets in, and the numbers that stop it | |
+| `TestDiscardBetweenTwoTunnels` (`engine`) | AC-8 with each row that is accepted, AC-10, the log line of AC-9, and the commit of AC-14: an entry equal to the two networks is refused, and one a single bit wider on either side warns | |
+| `TestOldForwardEntryGoesWithWhatPasses` (`dataplane`) | AC-13 | |
 
-### Functional Tests
+### Functional Tests (when operator-facing)
 | Test | Location | End-User Scenario | Status |
 |------|----------|-------------------|--------|
-| The design names it | `test/interop-ipsec/scenarios/` | Two spokes with different numbers ping each other, and each gets an answer | |
+| `ipsec-forward-entry-readback` | `test/ipsec/ipsec-forward-entry-readback.ci` | AC-6: an operator lists the policies of a tunnel that is up. Two daemons, as in `ipsec-peer-reload-leaves-tunnel-alone` | |
+| `ipsec-discard-between-tunnels` | `test/parse/ipsec-discard-between-tunnels.ci` | AC-8: `ze config validate` refuses the entry, and accepts it with the order that the message names | |
+| `ipsec-discard-between-tunnels-at-start` | `test/ipsec/ipsec-discard-between-tunnels-at-start.ci` | AC-9: the start goes on, and the log and the doctor say it | |
+
+### Interop Tests (Scope: protocol)
+| Scenario | Directory | Peer Daemon | What It Proves | Status |
+|----------|-----------|-------------|----------------|--------|
+| `hub-spoke-ranked-no-cleartext-leak` | `test/interop-ipsec/scenarios/` | strongSwan | AC-1. Its checker gets one more probe while both are up: a host of spoke A sends to spoke B, and Ze's SA toward B has to advance. Red before the repair in this scenario alone: the two others with this checker pass it | |
 
 ## Subsystems changed
-- `internal/component/ike/engine` - the forward entries of a Child SA. A repair in the kernel would also change `deploy/kernel/runtime/patches`
+- `internal/component/ike/dataplane` - the template of the forward entry, and how it is read back
+- `internal/component/ike/engine` - the comments that say the forward entry has no template, the refusal of a `discard` between two tunnels, the order that the existing message proposes, and the packet tests
+- `internal/le/interoplab/ipsec` - one more probe
+
+### Integration Checklist
+- [ ] YANG, CLI, completion, environment variable, metrics: N-A. Nothing is added
+- [ ] Doctor: no new code. The `discard` between two tunnels is reported under `config-plugin-verify`. An entry that the kernel refuses is a Child SA install failure, as today
+
+### Documentation Update Checklist
+- [ ] `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md`: "Known defect" goes. The Decisions on the forward entry get its template. "Transit traffic" says that a template needs an exact tunnel destination, and Linux v7.4 compares the source address alone. The gates still get none
+- [ ] The same page, "What a commit says": a row for the `discard` between two tunnels
+- [ ] `standards/rfc/short/rfc4301.md`, RFC4301-4.4.1-10: the departure of row 12
+- [ ] `docs/architecture/testing/interop.md`: the new probe
+- [ ] `plan/release/fixes/spec-ipsec-hold-before-delivery.md`: R-4 and its Known Limitation
+
+### Public Pages
+| Surface | Page, or `none: <search run>` | What the fix makes wrong or missing |
+|---------|-------------------------------|-------------------------------------|
+| Feature declaration (`features/`) | none: searched `features/ikev2-engine.md` for hub and spoke | Nothing |
+| User documentation (`docs/guide/`, `docs/features/`) | `docs/guide/ipsec.md`, "SPD ordering" | An entry that keeps spokes apart needs an order before every tunnel, with the entry of "Before and after" and the refusal. The same in the paragraph on a `discard` after a peer. And the departure of row 12 |
+| Website-only (`website/use-cases/`, `faq/`, `labs/`, `guides/`) | none: searched the site-to-site page for hub and spoke | Nothing |
+| Comparison (`docs/comparison.md`, `website/compare/`) | none: searched `docs/comparison.md` for IPsec and XFRM | Nothing |
+| Wiki, updated by the wiki sync (`grep -il "<subject>" ../wiki/*.md`) | `../wiki/ipsec.md` | It follows the guide |
+
+## Design presentation
+
+### What changes
+- Two spokes of a Linux hub reach each other, whatever their `policy-priority` values. No setting changes.
+- A commit refuses a `discard` whose order is between two tunnels, when it names only what one brings for the other: with that order it stops none of it. When the entry is wider, the commit goes in with a warning.
+- The order that Ze proposes for a `discard` behind a tunnel is now before each tunnel that matters.
+
+```text
+packet 10.1.0.5 -> 10.2.0.5, out of the tunnel of A
+  the SA of A names it?            yes     as today
+  FWD 1001  forward entry of B     passes  was: dropped here
+  OUT 1000  tunnel of B            encrypted to B
+```
+
+### Before and after
+
+A host of spoke A pings a host of spoke B, `ping 10.2.0.5` from 10.1.0.5. The hub is that of the Task.
+- **Before:** no answer. `XfrmInTmplMismatch` rises at the hub.
+- **After:** it answers. ESP comes from A and goes to B, and back.
+
+An operator who wants the spokes apart writes it, with an order before both tunnels:
+
+```text
+policy spokes-apart {
+    action discard;
+    direction both;
+    local  { prefix 10.1.0.0/16; }
+    remote { prefix 10.2.0.0/16; }
+    order 900;
+}
+```
+
+The same entry with `order 1500`, between B at 1000 and A at 2000:
+- **Before:** the commit goes in. What A sends to B is dropped, by the defect and not by the entry.
+- **After:** the commit is refused:
+
+```text
+vpn ipsec policy spokes-apart (discard, order 1500) does not stop what the tunnel of site-to-site peer spoke-a brings for site-to-site peer spoke-b
+The policy-priority of spoke-b is 1000, so its tunnel takes these packets before the discard is tried
+set vpn ipsec policy spokes-apart order 999
+```
+
+### Alternatives set aside
+- **One late rank.** It drops what the LAN sends to a spoke beside a head office.
+- **A rank for the overlap of two tunnels alone.** It needs entries for each pair of peers, and a commit that adds a peer would write into running tunnels.
+- **The interface index of the selector.** In FWD Linux compares it with the interface that the packet leaves on. That is the WAN for a packet of the LAN and for one out of a tunnel.
+- **A mark that the inbound SA puts on its packets.** Linux can do it without a patch. But a `policy route` writes the whole mark before the lookup, and the drop is back.
+- **A kernel patch that makes a decrypted packet skip the forward entry.** It would keep a `discard` between two tunnels in force, and it would drop row 12. But it misses the goal: with a head office between B and A, what A brings for B meets the inbound entry of the head office, and is dropped as today. It also adds a change that Ze has to carry in each Linux version, for a choice that Linux has already.
+- **No tunnel entry asks for its own SA.** It would also help a spoke that ranks behind a head office. But a head office could then send with the source of any spoke, to the LAN and to the hub itself too, and no number would stop it. Row 12 is the same effect for one destination, and there the numbers stop it.
+
+### Documents departed from
+`standards/rfc/short/rfc4301.md`, RFC4301-4.4.1-10: the ordered search has to verify that what arrives on an SA fits the policy. Row 12: a head office with the remote side `10.0.0.0/8` sends to B with a source in A's network. In the order of the operator, A's entry names that source before the entry of the head office does. The same holds in the other direction, and there it is the goal: with a head office between B and A, what A brings for B goes into B, although the inbound entry of the head office names it before the one of A.
+- **Before:** the packet is dropped, and so is what A itself sends to B.
+- **After:** the packet goes into B, when B ranks before A. When A and B have one number, the default, it is dropped as before.
+
+Why this is acceptable:
+- The head office has proved who it is, and the operator gave it a remote side that holds A's network. So its SA names the packet, which is what RFC 4301 Section 5.2 step 4 asks for. Ze still drops a source that no SA of the sender names (row 9).
+- Row 8 has the same effect today, for a sender on the WAN with no key at all. It differs in reach: that sender has to get a packet with an inner address to the hub, and a head office can be anywhere.
+- On VPP each decrypted packet that its SA names passes the inbound lookup, by a decision of Thomas of 2026-11-20. He was asked how VPP should judge clear packets that arrive, and was shown options. He answered "B". That option, in the words of the agent who wrote it, was a patch to VPP: decryption marks the packet, and only an unmarked one is judged by the SPD. The sentence that calls this "RFC 4301's own model" is from that text, and not from him. He was not asked about Linux or about row 12.
+- Linux cannot tell the two apart here without the kernel patch above, and that one misses the goal.
+
+An operator who does not trust the head office that far gives the spokes one number, or gives the head office a remote side without their networks.
+
+### Choices for Thomas
+none
 
 ## Implementation Steps
 
-1. **Phase: Red.** Write the test of "First step: the red test" again, and one for AC-3.
-   - Verify: the first fails in its second row, and the one for AC-3 passes
-2. **Phase: Design.** The design fills the rest.
+1. **Phase: Probe.** The five probes, with the red test as the lab.
+   - Verify: each answer is the expected one
+2. **Phase: Repair.** The packet tests first, then the template, the reading back, the refusal and the corrected message, the comments and the pages. They reach `main` together: the template alone would take a `discard` between two tunnels out of force with nobody told.
+   - Verify: the row at 1000 of `TestPacketReachesATunnelThatRanksBeforeItsOwn`, the packet of H in `TestSpokeIsReachedBesideAHeadOffice` and the lab scenario are red before and green after. `TestChildOutboundForwardPolicyAdmitsProtectedHostTransit` stays green, unchanged
+
+## Known Limitations
+- A tunnel that ranks behind a head office whose two sides contain its packets: the inbound entry of the head office drops what it brings, as today. The commit warns and names the `policy-priority` (`coveredLocalWarnings`).
+- A tunnel with one prefix on both sides has no forward entry, as today.
+- Row 12: a head office can send to one spoke with the source of another, when its remote side holds both and the first ranks before the second.
+- Row 8: a clear packet on the WAN with the source of one spoke goes into the tunnel of another that ranks before it, as today. `spec-ipsec-forged-clear-packet-enters-a-tunnel` owns it.
+
+## RFC Documentation (Scope: protocol)
+
+| RFC / section | Default configuration and required behavior | Explicit options / extensions to preserve | Tests of default behavior | Tests preserving options / extensions |
+|---------------|---------------------------------------------|-------------------------------------------|---------------------------|---------------------------------------|
+| RFC 4301 Section 5.2 | `unmatched discard`: a decrypted packet is matched with the selectors of its own SA | none | `TestPacketReachesATunnelThatRanksBeforeItsOwn`, `TestForwardEntryLetsNoForgedPacketIn` | none |
+| RFC 4301 Section 4.4.1 | The operator orders the entries. With different numbers Ze departs for row 12 | A `discard` before the tunnels | `TestHeadOfficeSendsWithTheSourceOfASpoke` with equal numbers, `TestDiscardBetweenTwoTunnels` | `TestForwardEntryLetsNoForgedPacketIn` |
+| RFC 4301 Section 6.2 | `icmp-error-check` on: the quoted packet decides about an error that the SA does not name | `icmp-error-check false` drops it | `TestForwardEntryPassesAnICMPErrorThatFits` | the same |
 
 ## Checklist
 
 - [ ] Tests written
 - [ ] Tests FAIL (paste output)
 - [ ] Tests PASS (paste output)
-- [ ] AC-1 to AC-4 demonstrated
-- [ ] The targeted tests pass: `./le test unit pkg path internal/component/ike/engine/`, the packet tests as root on Ze's kernel, and `./le test integration interop-ipsec` for the hub scenarios
+- [ ] Scoped verification run by main thread: `./le test unit pkg path internal/component/ike/dataplane/`, `./le test unit pkg path internal/component/ike/engine/`, the packet tests as root on Ze's kernel, and `./le go lint run scope "./internal/component/ike/..."`
+- [ ] Closure: append `plan/templates/TEMPLATE-CLOSURE.md`, complete `/ze-review` gate, land Commit A + Commit B (`remove plan/release/fixes/spec-ipsec-forward-entry-hides-another-tunnel.md`)
+
+## Review Gate
+
+### Run 1
+| # | Severity | Finding | Location | Status |
+|---|----------|---------|----------|--------|
