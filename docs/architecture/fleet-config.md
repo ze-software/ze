@@ -1391,10 +1391,10 @@ judged by the key's value kind before the command runs, and
 `show fleet sample latest edge-01` runs as its `| limit device edge-01` form.
 `show fleet sample storage` gives totals of the whole hub only to a caller with
 hub scope (`AllowsHubScope`): one authorized for that exact command path that may
-also read every device. For any other caller `used-bytes` and `oldest-sample`
-cover the devices it may read, and the hub budget, the pressure, the checkpoint
-state, the corrupt shards and the refused reports are withheld and read as zero,
-false or absent. `whole-hub` says which of the two an answer is, so a reader never
+also read every device. For any other caller `used-bytes`, `oldest-sample` and
+`effective-retention-seconds` cover only the devices it may read, and the hub
+budget, the pressure, the checkpoint state, the corrupt shards and the refused
+reports are withheld and read as zero, false or absent. `whole-hub` says which of the two an answer is, so a reader never
 takes a withheld 0 for a measured one. `device-count` is the number of devices
 with history on the hub for every caller, and the per-device rows are always
 filtered through the same local scope.

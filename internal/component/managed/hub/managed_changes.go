@@ -305,10 +305,9 @@ func (c *ManagedChangeCollector) Stop() {
 	c.stopped = true
 	wasStarted := c.started
 	stopCh := c.stopCh
-	subs := make([]*ManagedChangeSub, 0, len(c.subs))
 	for sub := range c.subs {
-		subs = append(subs, sub)
 		delete(c.subs, sub)
+		close(sub.ch)
 	}
 	c.mu.Unlock()
 
@@ -316,9 +315,6 @@ func (c *ManagedChangeCollector) Stop() {
 		close(stopCh)
 	}
 	c.wg.Wait()
-	for _, sub := range subs {
-		close(sub.ch)
-	}
 }
 
 // Subscribe opens a buffered change stream, starting the collector if needed.
@@ -342,14 +338,11 @@ func (c *ManagedChangeCollector) Subscribe() (*ManagedChangeSub, error) {
 
 func (c *ManagedChangeCollector) removeSub(sub *ManagedChangeSub) {
 	c.mu.Lock()
-	_, present := c.subs[sub]
-	if present {
+	if _, present := c.subs[sub]; present {
 		delete(c.subs, sub)
-	}
-	c.mu.Unlock()
-	if present {
 		close(sub.ch)
 	}
+	c.mu.Unlock()
 }
 
 // MarkDevice records a single device change for kind. It never blocks and drops
@@ -502,25 +495,22 @@ func (c *ManagedChangeCollector) FlushNow() {
 		events = append(events, ev)
 	}
 	clear(c.dirty)
-	subs := make([]*ManagedChangeSub, 0, len(c.subs))
 	for sub := range c.subs {
-		subs = append(subs, sub)
-	}
-	c.mu.Unlock()
-
-	var dropped []*ManagedChangeSub
-	for _, sub := range subs {
 		for _, ev := range events {
+			overflow := false
 			select {
 			case sub.ch <- ev:
 			default:
-				dropped = append(dropped, sub)
+				overflow = true
+			}
+			if overflow {
+				delete(c.subs, sub)
+				close(sub.ch)
+				break
 			}
 		}
 	}
-	for _, sub := range dropped {
-		sub.Close()
-	}
+	c.mu.Unlock()
 }
 
 // RecordAlarmChange applies a ManagedAlarmChange: emits open/clear marks and

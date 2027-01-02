@@ -521,6 +521,10 @@ type FleetTaskRetryRequest struct {
 	TaskID  string
 	Actor   string
 	Summary string
+	// ReadableDevice reports whether the caller may see device; when non-nil,
+	// unreadable targets are skipped before checking blocking retries so
+	// CoveredBy never leaks another device's blocking task ID.
+	ReadableDevice func(device string) bool
 	// RightCheck says whether the retry may take one device, and why not.
 	RightCheck func(device string) (bool, string)
 	// Refuse is asked after each device. An error refuses the whole retry:
@@ -1375,6 +1379,9 @@ func (s *ManagedTaskStore) planRetryLocked(req *FleetTaskRetryRequest) (taskRetr
 	}
 	for _, target := range orig.Targets {
 		if !target.State.IsRetryable() {
+			continue
+		}
+		if req.ReadableDevice != nil && !req.ReadableDevice(target.Device) {
 			continue
 		}
 		if blockerID, blocked := s.newestBlockingRetryLocked(orig.ID, target.Device); blocked {

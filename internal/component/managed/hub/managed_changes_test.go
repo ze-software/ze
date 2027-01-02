@@ -6,6 +6,7 @@ package hub
 import (
 	"net/netip"
 	"strconv"
+	"sync"
 	"testing"
 	"time"
 
@@ -446,4 +447,52 @@ func TestCursorTellsTheBrowserNothing(t *testing.T) {
 	})
 	require.NoError(t, err)
 	assert.True(t, readVisibleDrop.Missed)
+}
+
+// VALIDATES: concurrent FlushNow, slow-subscriber eviction, Close, and Stop
+// serialize subscriber channel sends and closes so no goroutine panics sending
+// on a closed subscriber channel.
+// PREVENTS: send-on-closed-channel panic when SSE clients disconnect or overflow
+// during a flush or server shutdown.
+func TestManagedChangeCollectorConcurrentFlushAndUnsubscribeDoesNotPanic(t *testing.T) {
+	t.Parallel()
+
+	for range 32 {
+		collector := NewManagedChangeCollector(ManagedChangeCollectorConfig{CoalesceEvery: time.Hour})
+		require.NoError(t, collector.EnsureStarted())
+
+		const workers = 6
+		var wg sync.WaitGroup
+		start := make(chan struct{})
+
+		for range workers {
+			wg.Go(func() {
+				<-start
+				for j := range 100 {
+					collector.MarkDevice(ChangeDeviceChanged, "edge-01")
+					collector.FlushNow()
+					if j%5 == 0 {
+						sub, err := collector.Subscribe()
+						if err == nil {
+							go sub.Close()
+						}
+					}
+				}
+			})
+		}
+
+		slow, err := collector.Subscribe()
+		require.NoError(t, err)
+		close(start)
+
+		// Fill slow without draining so FlushNow overflows and drops it while workers flush/close.
+		for range ChangeSubscriberBuffer + 8 {
+			collector.MarkDevice(ChangeDeviceChanged, "edge-01")
+			collector.FlushNow()
+		}
+
+		collector.Stop()
+		slow.Close()
+		wg.Wait()
+	}
 }

@@ -180,81 +180,12 @@ func (s *ManagedServer) finishAdoptMark(
 	adoptedVersion string,
 	fnErr error,
 ) string {
-	var pushEmit *pushTaskEvent
-	var createTask bool
-	var writeAt time.Time
-	var connected bool
-
 	s.pushDrainMu.Lock()
 	defer s.pushDrainMu.Unlock()
 	s.drainPushTaskQueueLocked()
 
 	s.mu.Lock()
-	marks := s.writerMarks[device]
-	for i, m := range marks {
-		if m.id == markID {
-			marks = slices.Delete(marks, i, i+1)
-			break
-		}
-	}
-	if len(marks) == 0 {
-		delete(s.writerMarks, device)
-	} else {
-		s.writerMarks[device] = marks
-	}
-
-	if d := s.devices[device]; d != nil {
-		connected = d.conn != nil
-	}
-
-	notice := s.pendingNotices[device]
-	if fnErr == nil && adoptedVersion != "" {
-		createTask = true
-		writeAt = s.currentTime().UTC()
-		if notice != nil {
-			versionMatches := !notice.versionKnown
-			if notice.versionKnown && notice.version == adoptedVersion {
-				versionMatches = true
-			}
-			if versionMatches {
-				delete(s.pendingNotices, device)
-				writeAt = notice.writeAt
-				connected = notice.connected
-			} else if len(marks) == 0 {
-				delete(s.pendingNotices, device)
-				pushEmit = &pushTaskEvent{
-					kind: pushEventWrite,
-					write: PushWriteEvent{
-						Device:       device,
-						Version:      notice.version,
-						VersionKnown: notice.versionKnown,
-						Writer:       "",
-						Connected:    notice.connected,
-						WriteAt:      notice.writeAt,
-					},
-				}
-			}
-		}
-	} else if notice != nil {
-		if len(marks) == 0 {
-			delete(s.pendingNotices, device)
-			pushEmit = &pushTaskEvent{
-				kind: pushEventWrite,
-				write: PushWriteEvent{
-					Device:       device,
-					Version:      notice.version,
-					VersionKnown: notice.versionKnown,
-					Writer:       "",
-					Connected:    notice.connected,
-					WriteAt:      notice.writeAt,
-				},
-			}
-		}
-	}
-
-	if pushEmit != nil {
-		s.enqueuePushTaskEventLocked(pushEmit)
-	}
+	writeAt, connected, createTask := s.finishWriterMarkLocked(device, markID, adoptedVersion, fnErr)
 	if !createTask {
 		s.mu.Unlock()
 		return ""
@@ -285,6 +216,78 @@ func (s *ManagedServer) finishAdoptMark(
 		return ""
 	}
 	return task.ID
+}
+
+// finishWriterMarkLocked removes markID for device and consumes or flushes any
+// buffered push notice. Caller MUST hold s.pushDrainMu (after draining
+// pushTaskQueue) and s.mu.
+func (s *ManagedServer) finishWriterMarkLocked(
+	device string,
+	markID uint64,
+	committedVersion string,
+	fnErr error,
+) (writeAt time.Time, connected, committed bool) {
+	marks := s.writerMarks[device]
+	for i, m := range marks {
+		if m.id == markID {
+			marks = slices.Delete(marks, i, i+1)
+			break
+		}
+	}
+	if len(marks) == 0 {
+		delete(s.writerMarks, device)
+	} else {
+		s.writerMarks[device] = marks
+	}
+
+	if d := s.devices[device]; d != nil {
+		connected = d.conn != nil
+	}
+
+	var pushEmit *pushTaskEvent
+	notice := s.pendingNotices[device]
+	if fnErr == nil && committedVersion != "" {
+		committed = true
+		writeAt = s.currentTime().UTC()
+		if notice != nil {
+			versionMatches := !notice.versionKnown || notice.version == committedVersion
+			if versionMatches {
+				delete(s.pendingNotices, device)
+				writeAt = notice.writeAt
+				connected = notice.connected
+			} else if len(marks) == 0 {
+				delete(s.pendingNotices, device)
+				pushEmit = &pushTaskEvent{
+					kind: pushEventWrite,
+					write: PushWriteEvent{
+						Device:       device,
+						Version:      notice.version,
+						VersionKnown: notice.versionKnown,
+						Writer:       "",
+						Connected:    notice.connected,
+						WriteAt:      notice.writeAt,
+					},
+				}
+			}
+		}
+	} else if notice != nil && len(marks) == 0 {
+		delete(s.pendingNotices, device)
+		pushEmit = &pushTaskEvent{
+			kind: pushEventWrite,
+			write: PushWriteEvent{
+				Device:       device,
+				Version:      notice.version,
+				VersionKnown: notice.versionKnown,
+				Writer:       "",
+				Connected:    notice.connected,
+				WriteAt:      notice.writeAt,
+			},
+		}
+	}
+	if pushEmit != nil {
+		s.enqueuePushTaskEventLocked(pushEmit)
+	}
+	return writeAt, connected, committed
 }
 
 // RecordDivergenceRevertTask records one divergence-resolution task for a
@@ -365,6 +368,20 @@ func ManagedRecordDivergenceRevertTask(device, account, deviceVersion, hubVersio
 	return s.RecordDivergenceRevertTask(device, account, deviceVersion, hubVersion)
 }
 
+// ManagedDrainPushTaskQueue drains any queued push-task events on the active
+// ManagedServer so pending writes reach the task store before retry planning.
+func ManagedDrainPushTaskQueue() {
+	managedRegistryReaders.RLock()
+	s := managedDoctorSource.Load()
+	managedRegistryReaders.RUnlock()
+	if s == nil {
+		return
+	}
+	s.pushDrainMu.Lock()
+	defer s.pushDrainMu.Unlock()
+	s.drainPushTaskQueueLocked()
+}
+
 // ManagedSuppressAdoptPush runs fn while suppressing duplicate config-push
 // task creation for device on the running hub (used when retrying an existing
 // divergence-adopt task that already owns the push).
@@ -398,24 +415,13 @@ func ManagedSuppressAdoptPush(device, account string, fn func() (string, error))
 	s.mu.Unlock()
 
 	ver, fnErr := fn()
+
+	s.pushDrainMu.Lock()
+	defer s.pushDrainMu.Unlock()
+	s.drainPushTaskQueueLocked()
+
 	s.mu.Lock()
-	marks := s.writerMarks[device]
-	for i, m := range marks {
-		if m.id == markID {
-			marks = slices.Delete(marks, i, i+1)
-			break
-		}
-	}
-	if len(marks) == 0 {
-		delete(s.writerMarks, device)
-	} else {
-		s.writerMarks[device] = marks
-	}
-	if fnErr == nil && ver != "" {
-		if notice := s.pendingNotices[device]; notice != nil {
-			delete(s.pendingNotices, device)
-		}
-	}
+	s.finishWriterMarkLocked(device, markID, ver, fnErr)
 	s.mu.Unlock()
 	return fnErr
 }

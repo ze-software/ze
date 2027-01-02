@@ -777,3 +777,92 @@ func TestTaskShowCanRetryChecksUnknownAndPerDeviceLocalRights(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, readTaskDetail("diag-01", diagOnEdge01.ID).CanRetry, "caller with relay read and run right on edge-01 must see can-retry=true")
 }
+
+// VALIDATES: handleFleetTaskRetry never returns a blocking retry task ID
+// covering an unauthorized device (CoveredBy filtered to caller's readable
+// device scope in both partial retry answers and retry refusals).
+// PREVENTS: leaking task IDs covering hidden devices across RBAC boundaries.
+func TestRetryHidesUnauthorizedCoveredBy(t *testing.T) {
+	t0 := time.Date(2026, 12, 31, 12, 0, 0, 0, time.UTC)
+	clk := sim.NewFakeClock(t0)
+	srv, _ := startAuditCommandsServer(t, clk, "edge-01", "core-01")
+	store := srv.Tasks()
+
+	authStore := authz.NewStore()
+	authStore.AddProfile(authz.Profile{
+		Name: "edge-retry",
+		Run: authz.Section{
+			Default: authz.Deny,
+			Entries: []authz.Entry{
+				{Number: 10, Action: authz.Allow, Match: "^show fleet task($| \\|.*)$", Regex: true},
+				{Number: 20, Action: authz.Allow, Match: "^show fleet device \\| limit name edge-.*$", Regex: true},
+			},
+		},
+		Edit: authz.Section{
+			Default: authz.Deny,
+			Entries: []authz.Entry{
+				{Number: 10, Action: authz.Allow, Match: "^request fleet task id .* retry$", Regex: true},
+				{Number: 20, Action: authz.Allow, Match: "config set client-edge-01.conf", Regex: false},
+			},
+		},
+	})
+	authStore.AssignProfiles("edge-op", []string{"edge-retry"})
+
+	server := registryDispatcher(t)
+	server.Dispatcher().SetAuthorizer(authz.StoreAuthorizer{Store: authStore})
+
+	// Case 1: partial retry (edge-01 retryable, core-01 already covered by active coreBlocker).
+	tMixed, err := store.StartOperatorTask(managedhub.FleetTaskStartSpec{
+		Kind:    managedhub.TaskKindConfigPush,
+		Actor:   "alice",
+		RetryOf: "task-0",
+		Targets: []managedhub.FleetTaskTargetInput{
+			{Device: "edge-01", Writer: "alice", State: managedhub.TaskTargetFailed, WantedVersion: "v1"},
+			{Device: "core-01", Writer: "alice", State: managedhub.TaskTargetFailed, WantedVersion: "v1"},
+		},
+	})
+	require.NoError(t, err)
+	coreBlocker, err := store.StartOperatorTask(managedhub.FleetTaskStartSpec{
+		Kind:    managedhub.TaskKindConfigPush,
+		Actor:   "bob",
+		RetryOf: tMixed.ID,
+		Targets: []managedhub.FleetTaskTargetInput{
+			{Device: "core-01", Writer: "bob", State: managedhub.TaskTargetRunning, WantedVersion: "v1"},
+		},
+	})
+	require.NoError(t, err)
+
+	resp := dispatchTaskCommand(t, server, "edge-op", "request fleet task id "+tMixed.ID+" retry")
+	require.Equal(t, plugin.StatusDone, resp.Status, resp.Error)
+	rawRetry, err := json.Marshal(resp.Data)
+	require.NoError(t, err)
+	var retryDoc fleetTaskRetryDoc
+	require.NoError(t, json.Unmarshal(rawRetry, &retryDoc))
+	assert.Equal(t, []string{"edge-01"}, retryDoc.Devices)
+	assert.Empty(t, retryDoc.CoveredBy, "CoveredBy must not leak blocking retry ID %s for unauthorized core-01", coreBlocker.ID)
+
+	// Case 2: edge-01 already succeeded, core-01 failed and blocked by coreBlocker2 -> refusal must not name coreBlocker2.ID.
+	tMixed2, err := store.StartOperatorTask(managedhub.FleetTaskStartSpec{
+		Kind:    managedhub.TaskKindConfigPush,
+		Actor:   "alice",
+		RetryOf: "task-0",
+		Targets: []managedhub.FleetTaskTargetInput{
+			{Device: "edge-01", Writer: "alice", State: managedhub.TaskTargetSucceeded, WantedVersion: "v2"},
+			{Device: "core-01", Writer: "alice", State: managedhub.TaskTargetFailed, WantedVersion: "v2"},
+		},
+	})
+	require.NoError(t, err)
+	coreBlocker2, err := store.StartOperatorTask(managedhub.FleetTaskStartSpec{
+		Kind:    managedhub.TaskKindConfigPush,
+		Actor:   "bob",
+		RetryOf: tMixed2.ID,
+		Targets: []managedhub.FleetTaskTargetInput{
+			{Device: "core-01", Writer: "bob", State: managedhub.TaskTargetRunning, WantedVersion: "v2"},
+		},
+	})
+	require.NoError(t, err)
+
+	refused := dispatchTaskCommand(t, server, "edge-op", "request fleet task id "+tMixed2.ID+" retry")
+	require.Equal(t, plugin.StatusError, refused.Status)
+	assert.NotContains(t, refused.Error, coreBlocker2.ID, "retry refusal must not expose hidden device blocker task ID")
+}

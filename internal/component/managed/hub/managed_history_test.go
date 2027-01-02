@@ -3106,3 +3106,71 @@ func TestSampleSeriesSelectsMissingLabelAndVersion(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, conflict)
 }
+
+// VALIDATES: QueryStorage computes EffectiveRetentionSeconds only over devices
+// the caller may read (plus hub eviction only when hubAllowed), while keeping
+// DeviceCount equal to the hub's total configured history device count.
+// PREVENTS: unauthorized devices' retention pressure or hub eviction cutoffs
+// leaking to device-scoped callers through effective-retention-seconds.
+func TestQueryStorageScopedHidesUnauthorizedRetentionPressure(t *testing.T) {
+	t0 := time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC)
+	cfg := plugin.DefaultHubHistoryConfig()
+	h := NewManagedHistoryStore(ManagedHistoryStoreConfig{
+		Config: cfg,
+		Now:    func() time.Time { return t0 },
+	})
+
+	require.NoError(t, h.Ingest("edge-01", &fleet.SampleReport{
+		SchemaVersion: fleet.SampleSchemaVersion,
+		Samples: []fleet.SampleReading{
+			{Figure: fleet.FigureCPUUsed, Value: 10},
+		},
+	}, t0))
+	require.NoError(t, h.Ingest("core-01", &fleet.SampleReport{
+		SchemaVersion: fleet.SampleSchemaVersion,
+		Samples: []fleet.SampleReading{
+			{Figure: fleet.FigureCPUUsed, Value: 90},
+		},
+	}, t0))
+
+	h.mu.Lock()
+	coreDev := h.devices["core-01"]
+	require.NotNil(t, coreDev)
+	coreDev.evictedByCap = true
+	coreDev.evictedCutoff = t0.Add(-1 * time.Hour)
+	h.mu.Unlock()
+
+	configuredSec := int64((time.Duration(cfg.RetentionDays) * 24 * time.Hour).Seconds())
+
+	restrictedScope := FleetDeviceScope{
+		mode:      fleetScopeEvaluate,
+		username:  "edge-op",
+		scopeAuth: &storageScopeAuth{allowHubCmd: true, allowed: map[string]bool{"edge-01": true}},
+	}
+	restricted, err := h.QueryStorage(restrictedScope, nil, t0)
+	require.NoError(t, err)
+	require.Equal(t, 2, restricted.DeviceCount)
+	require.Equal(t, configuredSec, restricted.EffectiveRetentionSeconds, "hidden core-01 retention pressure must not leak")
+
+	adminScope := FleetDeviceScope{
+		mode:      fleetScopeEvaluate,
+		username:  "hub-admin",
+		scopeAuth: &storageScopeAuth{allowHubCmd: true, allowAllDev: true},
+	}
+	admin, err := h.QueryStorage(adminScope, nil, t0)
+	require.NoError(t, err)
+	require.Equal(t, int64(3600), admin.EffectiveRetentionSeconds)
+
+	h.mu.Lock()
+	h.hubEvictedByCap = true
+	h.hubEvictedCutoff = t0.Add(-30 * time.Minute)
+	h.mu.Unlock()
+
+	restrictedHubEvicted, err := h.QueryStorage(restrictedScope, nil, t0)
+	require.NoError(t, err)
+	require.Equal(t, configuredSec, restrictedHubEvicted.EffectiveRetentionSeconds, "hub-wide eviction cutoff must not leak to device-scoped caller")
+
+	adminHubEvicted, err := h.QueryStorage(adminScope, nil, t0)
+	require.NoError(t, err)
+	require.Equal(t, int64(1800), adminHubEvicted.EffectiveRetentionSeconds)
+}

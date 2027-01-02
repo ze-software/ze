@@ -6,6 +6,7 @@
 package hub
 
 import (
+	"errors"
 	"testing"
 	"time"
 
@@ -97,4 +98,70 @@ func TestWriteAfterAdoptReplacesTheDecision(t *testing.T) {
 	_, push := findOnlyPushTarget(t, srv.tasks, decisionOrderDevice)
 	require.Equal(t, newer, push.WantedVersion)
 	require.Equal(t, TaskTargetWaiting, push.State)
+}
+
+// VALIDATES: ManagedSuppressAdoptPush checks notice.version == ver and flushes
+// buffered pendingNotices to pushTaskQueue both when a newer write arrived
+// during fn and when fn fails.
+// PREVENTS: losing a concurrent config-push notice on version mismatch or retry
+// failure during divergence-adopt retry suppression.
+func TestManagedSuppressAdoptPushVersionMismatchAndError(t *testing.T) {
+	clk := sim.NewFakeClock(time.Date(2027, 1, 1, 12, 0, 0, 0, time.UTC))
+	srv, reader := newPushTestServer(t, clk, []string{decisionOrderDevice}, map[string][]byte{
+		decisionOrderDevice: []byte("v0"),
+	})
+	prev := managedDoctorSource.Swap(srv)
+	t.Cleanup(func() { managedDoctorSource.CompareAndSwap(srv, prev) })
+
+	// Case 1: fn commits v1-retry, but another writer commits v2-newer before fn returns.
+	var newerVer string
+	err := ManagedSuppressAdoptPush(decisionOrderDevice, "alice", func() (string, error) {
+		retried := reader.Set(decisionOrderDevice, "v1-retry")
+		srv.observeClientConfigWrite(ClientConfigKey(decisionOrderDevice))
+		newerVer = reader.Set(decisionOrderDevice, "v2-newer")
+		srv.observeClientConfigWrite(ClientConfigKey(decisionOrderDevice))
+		return retried, nil
+	})
+	require.NoError(t, err)
+	srv.drainPushTaskQueue()
+
+	pushTask, pushTarget := findOnlyPushTarget(t, srv.tasks, decisionOrderDevice)
+	require.Equal(t, newerVer, pushTarget.WantedVersion, "version mismatch during ManagedSuppressAdoptPush must flush the newer push notice")
+	require.Equal(t, TaskTargetWaiting, pushTarget.State)
+
+	// Clear waiting task before testing Case 2.
+	require.NoError(t, srv.tasks.UpdateTarget(pushTask.ID, decisionOrderDevice, FleetTaskTargetUpdate{
+		State: TaskTargetSucceeded,
+	}))
+	require.NoError(t, srv.tasks.Flush(t.Context()))
+
+	// Case 2: fn returns an error after another writer queued v3-during-fail; must flush v3-during-fail.
+	var failVer string
+	err = ManagedSuppressAdoptPush(decisionOrderDevice, "alice", func() (string, error) {
+		failVer = reader.Set(decisionOrderDevice, "v3-during-fail")
+		srv.observeClientConfigWrite(ClientConfigKey(decisionOrderDevice))
+		return "", errors.New("adopt write aborted")
+	})
+	require.Error(t, err)
+	srv.drainPushTaskQueue()
+
+	tasks := srv.tasks.ListTasks()
+	var latestPushWanted string
+	for _, task := range tasks.Tasks {
+		if task.Kind == TaskKindConfigPush && task.State == TaskStateWaiting && len(task.Targets) > 0 && task.Targets[0].Device == decisionOrderDevice {
+			latestPushWanted = task.Targets[0].WantedVersion
+			break
+		}
+	}
+	require.Equal(t, failVer, latestPushWanted, "fn error in ManagedSuppressAdoptPush must flush buffered push notice")
+
+	// Case 3: ManagedDrainPushTaskQueue drains any queued push event immediately.
+	require.NoError(t, srv.tasks.UpdateTarget(pushTask.ID, decisionOrderDevice, FleetTaskTargetUpdate{
+		State: TaskTargetSucceeded,
+	}))
+	queuedVer := reader.Set(decisionOrderDevice, "v4-queued")
+	srv.observeClientConfigWrite(ClientConfigKey(decisionOrderDevice))
+	ManagedDrainPushTaskQueue()
+	_, drainedPush := findOnlyPushTarget(t, srv.tasks, decisionOrderDevice)
+	require.Equal(t, queuedVer, drainedPush.WantedVersion)
 }

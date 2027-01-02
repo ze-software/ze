@@ -1807,12 +1807,12 @@ func (h *ManagedHistoryStore) hasCapacityPressureLocked(now time.Time) bool {
 	return false
 }
 
-func (h *ManagedHistoryStore) deviceEffectiveRetentionLocked(dev *historyDevice, now time.Time) (time.Duration, bool) {
+func (h *ManagedHistoryStore) deviceEffectiveRetentionLocked(dev *historyDevice, now time.Time, includeHub bool) (time.Duration, bool) {
 	configured := h.configuredRetentionLocked()
 	horizonStart := now.Add(-configured)
 	var cutoff time.Time
 	pressured := false
-	if h.hubEvictedByCap && h.hubEvictedCutoff.After(horizonStart) {
+	if includeHub && h.hubEvictedByCap && h.hubEvictedCutoff.After(horizonStart) {
 		cutoff = h.hubEvictedCutoff
 		pressured = true
 	}
@@ -1841,7 +1841,7 @@ func (h *ManagedHistoryStore) effectiveRetentionLocked(now time.Time) time.Durat
 		}
 	}
 	for _, dev := range h.evictedDevices {
-		eff, pressured := h.deviceEffectiveRetentionLocked(dev, now)
+		eff, pressured := h.deviceEffectiveRetentionLocked(dev, now, true)
 		if pressured && eff < minEff {
 			minEff = eff
 		}
@@ -2333,7 +2333,7 @@ func (h *ManagedHistoryStore) QueryStorage(scope FleetDeviceScope, meta map[stri
 	horizonStart := nowUTC.Add(-configured)
 	minEff := configured
 	anyPressured := false
-	if hubEvicted && hubCutoff.After(horizonStart) {
+	if hubAllowed && hubEvicted && hubCutoff.After(horizonStart) {
 		eff := max(time.Duration(0), nowUTC.Sub(hubCutoff))
 		if eff < minEff {
 			minEff = eff
@@ -2346,7 +2346,7 @@ func (h *ManagedHistoryStore) QueryStorage(scope FleetDeviceScope, meta map[stri
 	var oldestSample time.Time
 	for start := 0; start < len(allNames); start += historyQuerySliceDevices {
 		end := min(start+historyQuerySliceDevices, len(allNames))
-		h.queryStorageSlice(allNames[start:end], allowed, nowUTC, &minEff, &anyPressured, &scopedUsedBytes, &oldestSample, &devices)
+		h.queryStorageSlice(allNames[start:end], hubAllowed, allowed, nowUTC, &minEff, &anyPressured, &scopedUsedBytes, &oldestSample, &devices)
 		if h.afterQuerySlice != nil && end < len(allNames) {
 			h.afterQuerySlice("storage", start/historyQuerySliceDevices)
 		}
@@ -2394,6 +2394,7 @@ func (h *ManagedHistoryStore) QueryStorage(scope FleetDeviceScope, meta map[stri
 
 func (h *ManagedHistoryStore) queryStorageSlice(
 	chunk []string,
+	hubAllowed bool,
 	allowed map[string]bool,
 	nowUTC time.Time,
 	minEff *time.Duration,
@@ -2405,11 +2406,14 @@ func (h *ManagedHistoryStore) queryStorageSlice(
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	for _, name := range chunk {
+		if !hubAllowed && !allowed[name] {
+			continue
+		}
 		dev := h.devices[name]
 		if dev == nil {
 			continue
 		}
-		eff, pressured := h.deviceEffectiveRetentionLocked(dev, nowUTC)
+		eff, pressured := h.deviceEffectiveRetentionLocked(dev, nowUTC, hubAllowed)
 		if pressured {
 			*anyPressured = true
 			if eff < *minEff {

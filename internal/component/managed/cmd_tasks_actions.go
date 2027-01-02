@@ -272,10 +272,12 @@ func handleFleetTaskRetry(cmdCtx *plugindispatch.CommandContext, validated comma
 		return ok, reason
 	}
 
+	managedhub.ManagedDrainPushTaskQueue()
 	res, retryErr := store.RetryTask(managedhub.FleetTaskRetryRequest{
-		TaskID:     taskID,
-		Actor:      actor,
-		RightCheck: rightCheck,
+		TaskID:         taskID,
+		Actor:          actor,
+		ReadableDevice: func(device string) bool { return allowed[device] },
+		RightCheck:     rightCheck,
 		// A device the request authorizer refuses ends the whole retry before a task exists.
 		Refuse: func() error {
 			if authRefusedDevice != "" {
