@@ -924,6 +924,18 @@ image, with `NET_ADMIN`, `SYS_ADMIN` and `IPC_LOCK` and never `--privileged`:
 
 <!-- source: internal/plugins/iface/vpp/bond_deployment_integration_linux_test.go -- TestVPPBondLACPDeployment -->
 
+`TestVPPLinkFollowsTheCableDeployment` proves against real VPP v26.06 (`ze-vpp-deployment:latest`)
+that an `active-backup` bond and its VLAN sub-interface keep `admin up` and drop operational state to
+`down` (with `interface/down` events for both bond and VLAN) when all bond members go down, and
+regain `up` (with `interface/up` for both) when a member returns:
+
+```bash
+./le job run label vpp-link-carrier command go test -tags 'integration ze_core ze_vpp' \
+  -count=1 ./internal/plugins/iface/vpp -run '^TestVPPLinkFollowsTheCableDeployment$' -v
+```
+
+<!-- source: internal/plugins/iface/vpp/link_carrier_deployment_integration_linux_test.go -- TestVPPLinkFollowsTheCableDeployment -->
+
 Two tests prove that the VPP firewall follows `mac match`. Ze starts its own VPP in a
 container of the same image, and VPP calls two other ports `uplink` and `printer`:
 

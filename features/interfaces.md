@@ -111,7 +111,10 @@ kernel path: `bond_integration_linux_test.go` plus
 (`backend vpp`, `ze_vpp`) is implemented with `vpp.plugins.lacp`,
 `doctor-vpp-lacp`, LCP pairing on bonds, member role guards, and `OnDrain`
 withdrawal on managed VPP stops. `TestVPPBondLACPDeployment` proves an `802.3ad`
-bond against real VPP v26.06.
+bond against real VPP v26.06, and `TestVPPLinkFollowsTheCableDeployment` proves
+against real VPP v26.06 that an `active-backup` bond and its VLAN keep
+`admin up` while losing operational `up` (`interface/down`) when all bond members
+go down, and recover (`interface/up`) when a member returns.
 <!-- source: internal/component/iface/bond.go -- BondSpec, BondInfo, BondMemberInfo, parseBondEntry -->
 <!-- source: internal/component/iface/config_bond_verify.go -- verifyBonds -->
 <!-- source: internal/component/iface/config_bond_apply.go -- releaseRemovedAggregatorMembers, applyBondReload, enslaveBondMembers -->
@@ -120,6 +123,7 @@ bond against real VPP v26.06.
 <!-- source: internal/plugins/iface/netlink/bond_linux.go -- CreateBond, UpdateBond, BondAddMember, BondDelMember -->
 <!-- source: internal/plugins/iface/netlink/bond_rtnetlink_linux.go -- bondUpdateRequest, bondInfoFromAttrs, bondSlaveInfoFromAttrs -->
 <!-- source: internal/plugins/iface/netlink/kernelcap_linux.go -- bondInterfaceProbe -->
+<!-- source: internal/plugins/iface/vpp/link_carrier_deployment_integration_linux_test.go -- TestVPPLinkFollowsTheCableDeployment -->
 
 The VPP backend (`interface backend vpp`, `ze_vpp`) also implements named `network { instance }` tables (`ip_table_add_del` for IPv4 and IPv6, `sw_interface_set_table`, address-preserving live rebind, teardown ordering, and boot/reconnect reconciliation via `ip_table_dump` + `sw_interface_get_table`), table-scoped FIB readbacks (`default`/`254` mapped to `fib vpp table-id`, named instances to `1000..1999`), tunnel and WireGuard underlay table separation onto `fib vpp table-id` with `wireguard fwmark` refused as kernel-only (`ze:backend "kernel"`), conditional LCP Linux VRF mirroring and TAP enslavement when `vpp.lcp.enabled`, empty `vpp.lcp.netns`, and `fib kernel` hold, `BridgeSetSTP` skip on `BridgeSTPUnreported` (`stp true` refused), bridge domains with a BVI loopback, and untagged and per-VLAN `pipe` `cross-connect` pairs (`pipe_create`/`pipe_delete`/`pipe_dump`), which can join a `bridge` or, unbridged and with `vpp.lcp.enabled`, carry BGP and host listeners. Ze refuses QoS maps on their `vlan-id` units and a `bridge` that holds both ends of one pair.
 <!-- source: internal/plugins/iface/vpp/vrf.go -- SetMainTableID, EnsureInstanceTable, DeleteInstanceTable, SetInterfaceTable -->
