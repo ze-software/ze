@@ -15,6 +15,8 @@ import (
 	"testing"
 	"time"
 
+	"go.fd.io/govpp/api"
+
 	"github.com/ze-software/ze/internal/component/iface"
 	vppcomp "github.com/ze-software/ze/internal/component/vpp"
 	"github.com/ze-software/ze/internal/le/interoplab"
@@ -24,7 +26,7 @@ import (
 const vppBondDeploymentImage = "ze-vpp-deployment:latest"
 
 // vppBondCLISocket is VPP's command-line socket inside the container.
-const vppBondCLISocket = "/run/vpp/cli.sock"
+const vppBondCLISocket = vppcomp.DefaultCLISocket
 
 func TestVPPBondLACPDeployment(t *testing.T) {
 	docker := interoplab.NewDocker()
@@ -35,7 +37,7 @@ func TestVPPBondLACPDeployment(t *testing.T) {
 	startupPath := filepath.Join(sockDir, "startup.conf")
 	settings := &vppcomp.VPPSettings{
 		Enabled:   true,
-		APISocket: "/run/vpp/api.sock",
+		APISocket: vppcomp.DefaultAPISocket,
 		Memory: vppcomp.MemorySettings{
 			MainHeap:     "256M",
 			HugepageSize: "default",
@@ -43,7 +45,7 @@ func TestVPPBondLACPDeployment(t *testing.T) {
 		},
 		Stats: vppcomp.StatsSettings{
 			SegmentSize:  "64M",
-			SocketPath:   "/run/vpp/stats.sock",
+			SocketPath:   vppcomp.DefaultStatsSocket,
 			PollInterval: 30,
 		},
 		LCP: vppcomp.LCPSettings{
@@ -89,11 +91,11 @@ func TestVPPBondLACPDeployment(t *testing.T) {
 		Capabilities: []string{"NET_ADMIN", "SYS_ADMIN", "IPC_LOCK"},
 		Devices:      []string{"/dev/net/tun", "/dev/vhost-net"},
 		Mounts: []interoplab.Mount{
-			{Source: sockDir, Target: "/run/vpp"},
-			{Source: sockDir, Target: "/var/log/vpp"},
+			{Source: sockDir, Target: vppcomp.DefaultRunDir},
+			{Source: sockDir, Target: "/var/log/ze-vpp"},
 		},
 		Entrypoint: "/usr/bin/vpp",
-		Command:    []string{"-c", "/run/vpp/startup.conf"},
+		Command:    []string{"-c", vppcomp.DefaultRunDir + "/startup.conf"},
 	}); err != nil {
 		t.Fatalf("start %s: %v. Fix: `./le build vpp deployment` builds the image", vppBondDeploymentImage, err)
 	}
@@ -128,7 +130,7 @@ func TestVPPBondLACPDeployment(t *testing.T) {
 	if _, err := os.Stat(apiSock); err != nil {
 		t.Fatalf("VPP api.sock did not appear at %s: %v", apiSock, err)
 	}
-	execShell("chmod 0666 /run/vpp/api.sock")
+	execShell("chmod 0666 " + vppcomp.DefaultAPISocket)
 
 	pluginsOut := vppctl("show", "plugins")
 	for _, want := range []string{"lacp_plugin.so", "tap_plugin.so", "linux_cp_plugin.so"} {
@@ -157,12 +159,16 @@ func TestVPPBondLACPDeployment(t *testing.T) {
 
 	origLCP := getActiveLCPSettings
 	origMethod := getActiveVPPStartMethod
+	origStream := newLCPQueryStream
 	t.Cleanup(func() {
+		newLCPQueryStream = origStream
 		getActiveLCPSettings = origLCP
 		getActiveVPPStartMethod = origMethod
 	})
 	getActiveLCPSettings = func() (vppcomp.LCPSettings, bool) { return vppcomp.LCPSettings{Enabled: true, Netns: ""}, true }
 	getActiveVPPStartMethod = func() (vppcomp.StartMethod, bool) { return vppcomp.StartMethodExec, true }
+	// No Ze runs here, so the query of the pairs gets the connection of the test.
+	newLCPQueryStream = func(ctx context.Context) (api.Stream, error) { return conn.NewStream(ctx) }
 
 	b := &vppBackendImpl{ch: ch, backendState: &backendState{chReady: true, names: newNameMap()}}
 	if err := b.populateNameMap(); err != nil {
