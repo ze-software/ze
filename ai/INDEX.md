@@ -499,8 +499,7 @@ Aggregates: `plan/learned/DESIGN-HISTORY.md`, `plan/learned/HOOK-FRICTION.md`, `
 | UPDATE density | `docs/architecture/update-density-analysis.md` |
 | Performance round 3 | `docs/architecture/perf-round-3.md` |
 | Which pool to use | `docs/architecture/buffer-architecture.md` ("Choosing a pool") |
-| Attribute deduplication pools | `docs/architecture/pool-architecture.md` |
-| Pool review | `docs/architecture/pool-architecture-review.md` |
+| Attribute storage: tables, delayed free, measured memory | `docs/architecture/pool-architecture.md` |
 | Memory lifetimes | `docs/architecture/memory/lifetime-contracts.md` |
 | Zero-copy | `docs/architecture/encoding-context.md` |
 | RIB transition | `docs/architecture/rib-transition.md` |

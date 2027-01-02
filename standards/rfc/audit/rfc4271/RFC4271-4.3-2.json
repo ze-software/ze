@@ -2,7 +2,7 @@
   "note": "Independent re-judgement 2027-01-01 of the working tree, by reading; no test was run. RFC 4271 Section 4.3: \"For well-known attributes and for optional non-transitive attributes, the Partial bit MUST be set to 0.\" TestRFC4271PartialClearedOnTheRelayedWire now hands the published attribute section to RelayStoredRoute as bytes where it was hex text; its input flags (ORIGIN 0x60, MED 0xA0, COMMUNITIES 0xE0) and its exact output flags (0x40, 0x80, 0xE0) did not change, so a relay that kept the received octet still fails it. TestRFC4271PartialBitClearOnSend pins the encoder for the well-known attributes and MED, and TestRFC4271PartialNotSetOnRecognizedOrNonTransitive pins clean flags through the receive path. Negative: TestRFC4271PartialClearedWhenTheRailReadvertises and TestRFC4271PartialBitClearedOnReadvertisedWellKnown receive the bit on ORIGIN, LOCAL_PREF and MED and require exact 0x40, 0x40, 0x80 out; TestRFC4271PartialNotStampedOnExcludedClasses requires the stamping walk to leave the excluded classes byte-identical.",
   "requirement_sha": "156aea092a643db1",
   "tests": {
-    "internal/component/bgp/plugins/rib/storage/rfc4271_test.go::TestRFC4271PartialBitClearedOnReadvertisedWellKnown": "d8b54efb525e6be8",
+    "internal/component/bgp/plugins/rib/storage/rfc4271_test.go::TestRFC4271PartialBitClearedOnReadvertisedWellKnown": "bbe01f538ff4a857",
     "internal/component/bgp/reactor/rfc4271_relay_partial_test.go::TestRFC4271PartialClearedOnTheRelayedWire": "2c167aa1cd33a545",
     "internal/component/bgp/reactor/rfc4271_test.go::TestRFC4271PartialNotSetOnRecognizedOrNonTransitive": "9d4701bba220c41f",
     "internal/component/bgp/rib/rfc4271_partial_test.go::TestRFC4271PartialClearedWhenTheRailReadvertises": "f16e4cbdf16366d6",

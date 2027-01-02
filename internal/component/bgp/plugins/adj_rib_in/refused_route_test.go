@@ -1,5 +1,4 @@
 // Design: docs/plugin-development/metrics.md -- the received routes of a BGP peer that Adj-RIB-In refused
-// RFC naming: untagged -- tests what Ze does with a route it has no room for, and its metric
 // Related: store_refusals.go -- recordStoreRefusalLocked, under test
 // Related: refused_route_metric.go -- which peers the metric has, under test
 

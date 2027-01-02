@@ -1,5 +1,4 @@
 // Design: docs/architecture/pool-architecture.md -- Design decisions: a released value is not freed at once
-// RFC naming: untagged -- tests the worker that frees what the stores release
 // Related: host.go -- startSharedWorkerLocked and releaseStores, under test
 
 package adj_rib_in

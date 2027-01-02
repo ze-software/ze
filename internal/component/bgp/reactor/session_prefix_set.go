@@ -40,8 +40,7 @@ type identityArena struct {
 }
 
 // store copies key into the arena and returns a string view of the copy, built
-// without a second copy as attrpool keys its dedup index (bytesToString,
-// attrpool/pool.go). key MUST NOT be empty. The view MUST NOT outlive the
+// without a second copy. key MUST NOT be empty. The view MUST NOT outlive the
 // arena: the set holding it is rebuilt with the arena or dropped with it.
 func (a *identityArena) store(key []byte) string {
 	last := len(a.chunks) - 1

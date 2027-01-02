@@ -1,5 +1,4 @@
 // Design: docs/architecture/memory/lifetime-contracts.md -- how long borrowed octets are good
-// RFC naming: untagged -- tests what the readers of the store see while routes change, not a requirement of one RFC
 // Related: rib_commands.go -- admitsAttributes and endWalkLocked, the verdicts of one walk
 // Related: compact_wiring_test.go -- wiredSource, which delivers the UPDATEs
 

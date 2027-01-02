@@ -1,5 +1,4 @@
 // Design: docs/architecture/plugin/rib-storage-design.md -- what ingest stores, and what replay and show give back
-// RFC naming: untagged -- tests the store behind the plugin's entry points, not a requirement of one RFC
 // Related: rib.go -- handleReceivedStructured and handleReceived, the two ways in
 // Related: compact_store.go -- the store between them
 

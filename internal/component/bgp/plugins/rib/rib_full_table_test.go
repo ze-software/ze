@@ -1,5 +1,4 @@
 // Design: docs/architecture/plugin/rib-storage-design.md -- what bgp-rib does with a route that the attribute tables have no room for
-// RFC naming: untagged -- tests what Ze does when its own tables are full
 // Related: rib_refused_routes.go -- received, injected and derived routes, under test
 // Related: rib_sent_refused.go -- sent routes, under test
 // Related: refused_route_metric.go -- the counter, under test

@@ -1,5 +1,4 @@
 // Design: docs/architecture/plugin/rib-storage-design.md -- what a replay gives back of a received UPDATE
-// RFC naming: untagged -- compares the two ways a received route leaves Ze, not a requirement of one RFC
 // Related: relay_payload.go -- writeRelayPayload, which puts NEXT_HOP back
 // Related: relay_nexthop_place_test.go -- the place of NEXT_HOP alone
 

@@ -1,5 +1,4 @@
 // Design: docs/architecture/plugin/rib-storage-design.md -- what attr-hex shows of a stored route
-// RFC naming: untagged -- tests what the answers of the plugin show, not a requirement of one RFC
 // Related: attr_hex.go -- attrHexWriter
 // Related: compact_wiring_test.go -- wiredSource, which delivers the UPDATEs
 

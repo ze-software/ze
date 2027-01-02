@@ -57,7 +57,7 @@ var HotPathPrefixes = []string{
 	"internal/component/bgp/reactor/",
 	"internal/component/bgp/wireu/",
 	"internal/component/bgp/message/",
-	"internal/component/bgp/attrpool/",
+	"internal/component/bgp/attrtable/",
 	// The route-server fast path, which the perf config enables.
 	"internal/component/bgp/plugins/rs/",
 	"internal/component/bgp/plugins/rib/",

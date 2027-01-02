@@ -2,8 +2,8 @@
   "note": "Independent re-judgment 2026-12-20 against RFC 4271 Section 5 (\"If a path with an unrecognized transitive optional attribute is accepted and passed to other BGP peers, then the unrecognized transitive optional attribute of that path MUST be passed, along with the path, to other BGP peers with the Partial bit in the Attribute Flags octet set to 1.\"). The only change to test/plugin/rfc4271-partial-unknown-transitive.ci since 38a23a997a (e75ac5a2d2) adds option=linger:value=true so the test peers hold their sessions until the observer stops the daemon. The source action (attribute 250, flags C0, value DEADBEEF, eBGP LOCAL_PREF forcing the rebuild branch) and the exact receiver expectation E0FA04DEADBEEF (Partial=1) are unchanged, as are the Go units. Enforcement is unchanged.",
   "requirement_sha": "2dab45ab8a6541f7",
   "tests": {
-    "internal/component/bgp/plugins/rib/storage/rfc4271_test.go::TestRFC4271PartialBitPreservedOnUnknownTransitive": "d8b54efb525e6be8",
-    "internal/component/bgp/plugins/rib/storage/rfc4271_test.go::TestRFC4271PartialBitSurvivesLengthReframing": "d8b54efb525e6be8",
+    "internal/component/bgp/plugins/rib/storage/rfc4271_test.go::TestRFC4271PartialBitPreservedOnUnknownTransitive": "bbe01f538ff4a857",
+    "internal/component/bgp/plugins/rib/storage/rfc4271_test.go::TestRFC4271PartialBitSurvivesLengthReframing": "bbe01f538ff4a857",
     "internal/component/bgp/reactor/rfc4271_partial_unknown_session_wire_test.go::TestUnknownTransitivePartialSurvivesOrdinarySessionWire": "0fbaf498cd6f9b49",
     "internal/component/bgp/reactor/rfc4271_test.go::TestRFC4271PartialNotSetOnRecognizedOrNonTransitive": "9d4701bba220c41f",
     "internal/component/bgp/reactor/rfc4271_test.go::TestRFC4271PartialSetOnUnrecognizedTransitiveOptional": "9d4701bba220c41f",

@@ -64,9 +64,6 @@ docs/architecture/plugin/rib-storage-design.md	internal/component/bgp/attrpool/g
 docs/architecture/plugin/rib-storage-design.md	internal/component/bgp/rib/rib.go
 docs/architecture/plugin/rib-storage-design.md	plan/spec-plugin-rib-pool-storage.md
 docs/architecture/plugin/rib-storage-design.md	plan/spec-plugin-rs.md
-docs/architecture/pool-architecture-review.md	internal/component/bgp/attrpool/compaction.go
-docs/architecture/pool-architecture-review.md	plan/wip-pool-completion.md
-docs/architecture/pool-architecture.md	internal/component/bgp/plugins/rib/storage/familyrib_perattr.go
 docs/architecture/rfc-may-decisions.md	internal/component/config/bgp.go
 docs/architecture/system-architecture.md	api/process-protocol.md
 docs/architecture/system-architecture.md	internal/bgp/

@@ -14,7 +14,7 @@
 //   - Bytes that goroutines share for a short time: internal/core/bufpool.
 //   - BGP read and forward buffers under a byte budget: BufMux, in
 //     internal/component/bgp/reactor/bufmux.go.
-//   - Equal attribute values stored once: internal/component/bgp/attrpool.
+//   - Equal attribute values stored once: internal/component/bgp/attrtable.
 //
 // A caller takes a run with Get and gives the same run back with Put:
 //

@@ -6,7 +6,7 @@
     "internal/component/bgp/message/rfc7606_clause_test.go::TestRFC7606UnrecognizedDuplicateAttributeLaterOccurrenceDiscarded#2": "a8996fb398de9acf",
     "internal/component/bgp/message/rfc7606_structural_test.go::TestRFC7606DuplicateAttributeFirstOccurrenceIsValidated": "d0485d474a9690af",
     "internal/component/bgp/message/rfc7606_structural_test.go::TestRFC7606DuplicateAttributeFirstOccurrenceWins": "d0485d474a9690af",
-    "internal/component/bgp/plugins/rib/rfc7606_rib_inject_test.go::TestInjectDuplicateAttributeKeepsFirst": "943b05c65fac91c2"
+    "internal/component/bgp/plugins/rib/rfc7606_rib_inject_test.go::TestInjectDuplicateAttributeKeepsFirst": "3bf45e9cf5cbb597"
   },
   "units": {
     "internal/component/bgp/message/rfc7606_clause_test.go::TestRFC7606UnrecognizedDuplicateAttributeLaterOccurrenceDiscarded": "eb2bb0246d8e884e",

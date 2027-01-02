@@ -1,6 +1,5 @@
 // Design: docs/architecture/plugin/rib-storage-design.md -- source-policy lifecycle owners
 // RFC: standards/rfc/short/rfc8212.md -- Section 3 default import rejection
-// RFC naming: untagged -- tests the undo of a policy change, not the Section 3 verdict itself
 // Related: source_policy.go -- restampPinnedLocked, under test
 
 package adj_rib_in

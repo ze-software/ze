@@ -7,7 +7,7 @@
 // Detail: rib_commands.go — command handling and JSON responses
 // Detail: rib_attr_format.go — attribute formatting for show enrichment
 // Detail: bestpath.go — best-path selection algorithm (RFC 4271 §9.1.2)
-// Detail: table_worker.go — the worker of the attribute tables, and the report of a long read
+// Detail: compaction.go — the worker of the attribute tables, and the report of a long read
 // Detail: rib_pipeline.go — iterator pipeline for show commands (scope, filters, terminals)
 // Detail: rib_pipeline_best.go — best-path pipeline for rib show best commands
 // Detail: rib_bestchange.go — best-path change tracking and Bus publishing

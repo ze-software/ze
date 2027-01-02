@@ -2,8 +2,8 @@
   "note": "Independent re-judgment 2026-12-20 (auditor authored none of the change). RFC 8669 Section 6: duplicate occurrences of a single-occurrence recognized TLV other than the first SHALL be discarded and the Prefix-SID attribute continues to be processed. e75ac5a2d2 only added option=linger:value=true to test/plugin/prefixsid-duplicate-tlv-relay.ci (sessions held until the observer stops the daemon); the three wire inputs and exact relay expectations are unchanged: repeated unknown TLV and off-labeled-unicast repeated Label-Index TLV relay byte-identically, while the repeated SRv6 L3 Service TLV loses its second occurrence and keeps the first, the trailing unknown TLV and COMMUNITIES. Go unit tests unchanged. Verdict remains enforced.",
   "requirement_sha": "f72d6db1a19968f4",
   "tests": {
-    "internal/component/bgp/plugins/rib/pool/rfc8669_test.go::TestRFC8669DuplicateRecognizedTLVCannotOverrideFirst": "e6242727c44278cf",
-    "internal/component/bgp/plugins/rib/pool/rfc8669_test.go::TestRFC8669DuplicateRecognizedTLVFirstWins": "e6242727c44278cf",
+    "internal/component/bgp/plugins/rib/pool/rfc8669_test.go::TestRFC8669DuplicateRecognizedTLVCannotOverrideFirst": "710fd8fb7ff4cb68",
+    "internal/component/bgp/plugins/rib/pool/rfc8669_test.go::TestRFC8669DuplicateRecognizedTLVFirstWins": "710fd8fb7ff4cb68",
     "internal/component/bgp/reactor/rfc8669_duplicate_tlv_test.go::TestRFC8669DuplicateServiceTLVDiscardedOnReceive": "0d07d0f8e423f328",
     "internal/component/bgp/reactor/rfc8669_duplicate_tlv_test.go::TestRFC8669SingleOccurrencePrefixSIDKeptWhole": "0d07d0f8e423f328",
     "test/plugin/prefixsid-duplicate-tlv-relay.ci": "2ae10fffcb94d63b"

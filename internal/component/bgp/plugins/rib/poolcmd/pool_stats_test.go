@@ -6,6 +6,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/ze-software/ze/internal/component/bgp/attrtable"
 	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/pool"
 	"github.com/ze-software/ze/internal/component/command/commandtest"
 	"github.com/ze-software/ze/internal/component/plugin"
@@ -77,4 +78,23 @@ func TestPoolStatsNamesEveryPool(t *testing.T) {
 		assert.NotEqual(t, "unknown", row["name"])
 	}
 	assert.Equal(t, "rib-out", rows[len(rows)-1]["name"])
+}
+
+// TestDedupRateIsTheShareOfRepeats gives the rate figures with a known answer.
+//
+// VALIDATES: dedup-rate is the percentage of stored values that were there already,
+// with one decimal, and 0.0% before anything was stored.
+// PREVENTS: an operator who reads the share of new values, or a fraction, as the rate.
+func TestDedupRateIsTheShareOfRepeats(t *testing.T) {
+	for _, row := range []struct {
+		stored, hits uint64
+		want         string
+	}{
+		{stored: 3, hits: 2, want: "66.7%"},
+		{stored: 2, hits: 1, want: "50.0%"},
+		{stored: 3, hits: 0, want: "0.0%"},
+		{stored: 0, hits: 0, want: "0.0%"},
+	} {
+		assert.Equal(t, row.want, formatDedup(attrtable.Figures{Stored: row.stored, Hits: row.hits}), "%d stored, %d there already", row.stored, row.hits)
+	}
 }

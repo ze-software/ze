@@ -3,7 +3,7 @@
   "requirement_sha": "4117e88ffffd020d",
   "tests": {
     "internal/component/bgp/message/rfc8669_tlv_length_test.go::TestRFC8669SRGBAnyLengthIgnoredOffLabeledUnicast": "1103eb5d26ca65ea",
-    "internal/component/bgp/plugins/rib/pool/rfc8669_test.go::TestRFC8669SRGBIgnoredOnNonLabeledUnicastFamily": "e6242727c44278cf",
+    "internal/component/bgp/plugins/rib/pool/rfc8669_test.go::TestRFC8669SRGBIgnoredOnNonLabeledUnicastFamily": "710fd8fb7ff4cb68",
     "internal/core/bgp/attribute/rfc8669_prefixsid_family_test.go::TestParsePrefixSIDAcceptsOffFamilyLabelIndexLength": "c1ece5c8f901efd5"
   },
   "units": {
