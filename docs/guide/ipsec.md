@@ -1529,7 +1529,7 @@ networks are behind it. Ze cannot drop its traffic while it is down. Beside anot
 under `unmatched bypass`, that traffic then leaves in the clear. The commit warns, and
 `ze doctor` reports `doctor-ipsec-tunnel-unnamed`:
 
-```ze
+```ze-security-peer-set
 set vpn ipsec site-to-site peer spoke-a traffic-selector 1 local prefix 10.0.0.0/8
 set vpn ipsec site-to-site peer spoke-a traffic-selector 1 remote prefix 10.1.0.0/16
 ```
@@ -1540,7 +1540,7 @@ goes to the head office, or is dropped. The commit warns. If the LAN is behind t
 so with an entry before the head office. It needs `direction out`, because that is the
 direction in which the packet leaves this router:
 
-```ze
+```ze-security-peer-set
 set vpn ipsec policy spoke-b-to-lan action bypass
 set vpn ipsec policy spoke-b-to-lan direction out
 set vpn ipsec policy spoke-b-to-lan local prefix 10.2.0.0/16
@@ -1579,7 +1579,7 @@ hosts of a LAN send, to the other office and to the Internet. IPv6 of the LAN is
 tunnel, and follows `vpn ipsec unmatched`: under `bypass` it leaves in the clear. Name the LAN as
 the local side. With the LAN `10.0.0.0/24`:
 
-```ze
+```ze-security-peer-set
 set vpn ipsec site-to-site peer head-office traffic-selector 1 local prefix 10.0.0.0/24
 set vpn ipsec site-to-site peer head-office traffic-selector 1 remote prefix 0.0.0.0/0
 set vpn ipsec site-to-site peer head-office icmp-error-check false

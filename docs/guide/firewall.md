@@ -841,7 +841,7 @@ flag/mask summaries (such as `tcp flags 0x2/0x6` and `tcp flags 0x0/0x6`).
 A rule names an interface of the configuration, and it acts on the card of that
 interface, whatever Linux or VPP calls the card:
 
-```
+```ze
 interface {
     ethernet uplink {
         mac { match a0:36:9f:12:34:56; }
@@ -863,9 +863,10 @@ firewall {
 
 This holds for `input-interface`, `output-interface` and NAT, for the members of an
 interface group and of a network instance, for the devices of a `flowtable`, for a VLAN
-such as `uplink.100`, and for `firewall irr interface`. `show firewall ruleset`,
-`show firewall group` and `show firewall trace` print `uplink`. `ze firewall show` reads
-the kernel, so it prints the name that Linux gives the card.
+such as `uplink.100`, and for `firewall irr interface`. `show firewall group` prints
+`uplink`, and so does `show firewall ruleset` for the members of an interface group. It
+prints no interface for a rule. `show firewall trace` takes the name `uplink`.
+`ze firewall show` reads the kernel, so it prints the name that Linux gives the card.
 
 Ze finds the card each time that it loads the rules, at a start and at a commit. While it
 runs, Ze also looks again when an interface comes or goes, at the end of each commit, and
@@ -926,7 +927,7 @@ name of an interface with a `mac match` or an `os-name`, or the name of its VLAN
 such as `"up*"` beside `ethernet uplink { mac { match a0:36:9f:12:34:56; } }`. Put the
 interface in a group and name the group:
 
-```
+```ze-security-term-set
 set policy interface-group up-interfaces interface [ uplink ]
 set firewall table filter chain input term no-telnet when input-interface @up-interfaces
 ```

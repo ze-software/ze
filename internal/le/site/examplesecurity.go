@@ -73,6 +73,21 @@ profile monitoring { run { default-action deny; } } }`, "system {")
 firewall { backend kernel; table wan { family inet; chain input {
     type filter; hook input; priority 0; policy drop;
 ` + body + "\n} } }", nil
+	case "ze-security-term-set":
+		if !strings.Contains(body, "set firewall table filter chain input term no-telnet ") {
+			return "", errors.New("expected set commands for the term no-telnet of the chain input")
+		}
+		return `set interface ethernet uplink mac match a0:36:9f:12:34:56
+set firewall backend kernel
+set firewall table filter family inet
+set firewall table filter chain input type filter
+set firewall table filter chain input hook input
+set firewall table filter chain input priority 0
+set firewall table filter chain input policy accept
+set firewall table filter chain input term no-telnet when protocol tcp
+set firewall table filter chain input term no-telnet when destination-port 23
+set firewall table filter chain input term no-telnet then drop
+` + body, nil
 	case "ze-security-snat":
 		return `firewall { backend kernel; table nat-rules { family ip; chain postrouting {
     type nat; hook postrouting; priority 100; policy accept;
@@ -229,22 +244,32 @@ func sitePeerExcerpt(body, name, settings string) (string, error) {
 	return siteIPsecProposals + before + peer, nil
 }
 
-// Ze reads either a sequence of set commands or a hierarchical configuration.
+// siteIPsecSetPeers are the peers of the guides whose set commands siteIPsecSet completes.
+var siteIPsecSetPeers = []string{"branch", "spoke-a", "head-office"}
+
+// siteIPsecSet gives the peer that the set commands of body add to the settings that the
+// reader gave it before. Ze reads either a sequence of set commands or a hierarchical
+// configuration, so the settings are set commands too.
 func siteIPsecSet(body string) (string, error) {
-	if !strings.HasPrefix(siteExampleStart(body), "set vpn ipsec site-to-site peer branch ") {
-		return "", errors.New("expected set commands for IPsec peer branch")
-	}
-	return `set vpn ipsec ike-group site-b-ike key-exchange ikev2
+	const peerPath = "set vpn ipsec site-to-site peer "
+	for _, name := range siteIPsecSetPeers {
+		if !strings.Contains("\n"+body, "\n"+peerPath+name+" ") {
+			continue
+		}
+		peer := peerPath + name + " "
+		return `set vpn ipsec ike-group site-b-ike key-exchange ikev2
 set vpn ipsec ike-group site-b-ike proposal 1 encryption aes256gcm
 set vpn ipsec ike-group site-b-ike proposal 1 hash sha256
 set vpn ipsec ike-group site-b-ike proposal 1 dh-group 14
 set vpn ipsec esp-group site-b-esp proposal 1 encryption aes256gcm
-set vpn ipsec site-to-site peer branch ike-group site-b-ike
-set vpn ipsec site-to-site peer branch esp-group site-b-esp
-set vpn ipsec site-to-site peer branch local-address 198.51.100.2
-set vpn ipsec site-to-site peer branch remote-address 198.51.100.1
-set vpn ipsec site-to-site peer branch authentication mode pre-shared-secret
-set vpn ipsec site-to-site peer branch authentication pre-shared-secret ` + rand.Text() + "\n" + body, nil
+` + peer + "ike-group site-b-ike\n" +
+			peer + "esp-group site-b-esp\n" +
+			peer + "local-address 198.51.100.2\n" +
+			peer + "remote-address 198.51.100.1\n" +
+			peer + "authentication mode pre-shared-secret\n" +
+			peer + "authentication pre-shared-secret " + rand.Text() + "\n" + body, nil
+	}
+	return "", errors.New("expected set commands for an IPsec peer of the guides: " + strings.Join(siteIPsecSetPeers, ", "))
 }
 
 const (
