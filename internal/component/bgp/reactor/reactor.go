@@ -502,6 +502,17 @@ type Reactor struct {
 	// reload, establishment) receives a monotonic sequence number in read order.
 	readLinkTablesMu sync.Mutex
 	linkTableSeq     uint64
+	// localAddressMu orders the announcements of the interface addresses
+	// (announceLocalAddresses): it is held from the read of the table until the
+	// event is sent, so an older table never follows a newer one. It is taken
+	// before mu: a goroutine that holds mu MUST NOT take it.
+	localAddressMu sync.Mutex
+	// localAddresses is what the last announcement said of each network instance.
+	// All access holds localAddressMu.
+	localAddresses map[string][]netip.Addr
+	// localAddressesOwed says that the last announcement was not delivered, so the
+	// next one is sent even when it says the same. All access holds localAddressMu.
+	localAddressesOwed bool
 	// gtsmPublishMu orders the GTSM publications (publishGTSMKernelState). It is
 	// held from the read of the peer set until the gtsm component has reconciled
 	// the kernel to it, so an older set never replaces a newer one. It is taken
@@ -1087,6 +1098,10 @@ func (r *Reactor) preparePeerStartupByKey(configured map[peerKey]*Peer) {
 	// a later config reload adds is not part of this startup's convergence
 	// either (updateDelayHold.atStart).
 	r.deferAtStart(configured)
+
+	// RFC 4271 Section 5.1.3: bgp-rib knows every address of this router before
+	// a peer can send it a route (local_addresses.go).
+	r.announceLocalAddresses()
 
 	// Before the first peer dials, and after Ze's static routes: this call
 	// writes the host routes. StartWithContext published the filter before the

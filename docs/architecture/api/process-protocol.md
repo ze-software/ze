@@ -271,6 +271,24 @@ instance, so no pinned endpoint receives it.
 <!-- source: internal/core/bgp/events/events.go -- DeferralBound, InstanceDeferralBound -->
 <!-- source: internal/component/bgp/reactor/deferral_bound.go -- deferAtStart, publishDeferralBound -->
 
+After it, and still before the first peer starts, the daemon sends one tagless
+`bgp:local-addresses` with the interface addresses of each network instance that runs
+BGP. `bgp-rib` elects no route whose next hop is one of them:
+
+```json
+{"instances": [{"addresses": ["192.0.2.254", "2001:db8::1"]}, {"network-instance": "blue", "addresses": ["192.0.10.1"]}]}
+```
+
+The daemon sends it again when an address arrives or leaves, at the end of each accepted
+reload, and when it replaced the process of a plugin. A row holds every address of its
+instance, each one once, and replaces the row before it. An event without a row for an
+instance says nothing of it, so a receiver keeps the last row: the daemon could not read
+the addresses, or a reload has the instance removed at that moment. `network-instance` is
+left out for the default instance. Link-local addresses are left out. No pinned endpoint
+receives the event.
+<!-- source: internal/core/bgp/events/events.go -- LocalAddresses, InstanceLocalAddresses -->
+<!-- source: internal/component/bgp/reactor/local_addresses.go -- announceLocalAddresses -->
+
 When an instance deferred its route selection, `bgp-rib` sends one
 `family-selection-complete` for each address family it released, and then one
 `selection-complete` for the network instance. The payload of the first is

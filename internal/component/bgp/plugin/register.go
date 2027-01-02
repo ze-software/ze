@@ -105,6 +105,9 @@ func bgpBusSends() []rpc.MessageSendDecl {
 		// How long each network instance defers its route selection at this
 		// start. bgp-rib arms its own deferral on it (reactor/deferral_bound.go).
 		{Message: bgpevents.Namespace + ":" + bgpevents.EventDeferralBound},
+		// The interface addresses of each network instance. bgp-rib elects no
+		// route whose next hop is one of them (reactor/local_addresses.go).
+		{Message: bgpevents.Namespace + ":" + bgpevents.EventLocalAddresses},
 		{Message: locatororigin.Namespace + ":" + locatororigin.EventSnapshotRequest},
 	}
 }
@@ -162,6 +165,7 @@ func init() {
 		bgpevents.EventUpdateNotification, bgpevents.EventConnected, bgpevents.EventFSM,
 		bgpevents.EventSignal, bgpevents.SendRaw, bgpevents.EventFilterDefinitionChanged,
 		bgpevents.EventPeerReadinessChanged, bgpevents.EventDeferralBound,
+		bgpevents.EventLocalAddresses,
 	)
 
 	dirTag := events.DirectionTagDef()
@@ -196,6 +200,7 @@ func init() {
 		bgpevents.EventPeerReadinessChanged,
 		// Tagless: one event names every network instance.
 		bgpevents.EventDeferralBound,
+		bgpevents.EventLocalAddresses,
 	} {
 		if err := events.RegisterMessage(bgpevents.Namespace, msg); err != nil {
 			panic("BUG: bgp: register message " + msg + ": " + err.Error())

@@ -1,0 +1,192 @@
+# Test: an own VPN route, known by its originator, stays out of the other VRF
+# The one question: with no `accept-own` in the configuration, an internal peer
+#   sends VPN routes that carry ACCEPT_OWN and
+#   ORIGINATOR_ID 10.0.0.1, the BGP Identifier of Ze, and the next hop of another router.
+#   Does the other VRF get them?
+# A unit test cannot decide it: the setting, the Route Distinguisher, the Route Targets
+#   and two real VRFs meet only in a running daemon, behind a real BGP session.
+#
+# RFC 7611 Section 2.3: "When ACCEPT_OWN is disabled by configuration (either
+#   explicitly or by default), the router MUST NOT apply the special route acceptance
+#   rules detailed in Section 2.1."
+#
+# RFC requirement: RFC7611-2.3-2 negative -- with no `accept-own` in the configuration,
+#   a VPN-IPv4 and a VPN-IPv6 route from an internal peer carry ACCEPT_OWN, the Route
+#   Distinguisher of a local VRF, the Route Targets of both local VRFs, and
+#   ORIGINATOR_ID 10.0.0.1, the BGP Identifier of Ze, and the next hop of another router.
+#   Each is not in the table of the other VRF, whose Route Target it carries.
+#   That is read for a VRF with a bgp block and for one without. Later routes that
+#   differ in the ORIGINATOR_ID, the Route Distinguisher, the label and the prefix
+#   are in both tables.
+#
+# WHAT KEEPS THEM OUT: the ORIGINATOR_ID check on receipt (LoopIngress)
+#   alone. The Route Targets match, and the next hop resolves over 192.0.2.0/24.
+# PREVENTS: an own route that ACCEPT_OWN takes past that check.
+#
+# THE FENCE: one session sends the own routes first and the fence routes last. Ze handles
+#   the UPDATEs of one session in order, and imports a route into the VRFs before it takes
+#   the next UPDATE. So a table with both fence routes has each own route that got in.
+#   The fence and the absence are read from one answer. No step waits for time.
+# The peer sends nothing until the connected routes are there, so every next hop resolves
+#   at once and no route is elected late.
+# An own route is what RFC 7611 reads: the Route Distinguisher of a local VRF, and the
+#   ORIGINATOR_ID or NEXT_HOP of Ze. Ze does not announce these prefixes itself: the
+#   table of their VRF would then hold them for that reason.
+#
+# RUN: ./le test qemu ci test test/plugin/accept-own-default-originator.ci
+
+option=needs-linux:caps=net-admin
+option=timeout:value=120s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+EOF_INIT
+
+# Every route: ORIGIN IGP, empty AS_PATH, LOCAL_PREF 100, ACCEPT_OWN (FFFF0001), and the
+# Route Targets 65000:10 and 65000:20.
+# CLUSTER_LIST 10.0.0.2 is the identifier of this peer.
+stdin=reflector:terminator=EOF_REFLECTOR
+option=tcp_connections:value=1
+option=timeout:value=110s
+option=linger:value=true
+option=asn:value=65000
+option=open:value=router-id:id=10.0.0.2
+option=await-file:path=send-routes:timeout=100s
+# Own route of cust-a: 10.60.1.0/24, Route Distinguisher 65000:10, next hop 192.0.2.1, ORIGINATOR_ID 10.0.0.1.
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF007002000000594001010040020040050400000064C00804FFFF00018009040A000001800A040A000002800E200001800C0000000000000000C00002010070003E910000FDE80000000A0A3C01C010100002FDE80000000A0002FDE800000014
+# Own route of cust-a: 2001:db8:61::/48, Route Distinguisher 65000:10, next hop 192.0.2.1, ORIGINATOR_ID 10.0.0.1.
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF007F02000000684001010040020040050400000064C00804FFFF00018009040A000001800A040A000002800E2F00028018000000000000000000000000000000000000FFFFC00002010088003EA10000FDE80000000A20010DB80061C010100002FDE80000000A0002FDE800000014
+# Own route of cust-b: 10.60.2.0/24, Route Distinguisher 65000:20, next hop 192.0.2.1, ORIGINATOR_ID 10.0.0.1.
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF007002000000594001010040020040050400000064C00804FFFF00018009040A000001800A040A000002800E200001800C0000000000000000C00002010070003EB10000FDE8000000140A3C02C010100002FDE80000000A0002FDE800000014
+# Own route of cust-b: 2001:db8:62::/48, Route Distinguisher 65000:20, next hop 192.0.2.1, ORIGINATOR_ID 10.0.0.1.
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF007F02000000684001010040020040050400000064C00804FFFF00018009040A000001800A040A000002800E2F00028018000000000000000000000000000000000000FFFFC00002010088003EC10000FDE80000001420010DB80062C010100002FDE80000000A0002FDE800000014
+# The fence: 10.60.9.0/24, Route Distinguisher 65001:10, next hop 192.0.2.1, ORIGINATOR_ID 10.0.0.77.
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF007002000000594001010040020040050400000064C00804FFFF00018009040A00004D800A040A000002800E200001800C0000000000000000C00002010070003ED10000FDE90000000A0A3C09C010100002FDE80000000A0002FDE800000014
+# The fence: 2001:db8:69::/48, Route Distinguisher 65001:10, next hop 192.0.2.1, ORIGINATOR_ID 10.0.0.77.
+action=send:conn=1:seq=1:hex=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF007F02000000684001010040020040050400000064C00804FFFF00018009040A00004D800A040A000002800E2F00028018000000000000000000000000000000000000FFFFC00002010088003EE10000FDE90000000A20010DB80069C010100002FDE80000000A0002FDE800000014
+EOF_REFLECTOR
+
+tmpfs=ze-bgp.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+connected {}
+interface {
+	backend kernel;
+	dummy zecore {
+		unit 0 { ipv4 { address [ 192.0.2.254/24 ]; } }
+	}
+	dummy zecusta {
+		unit 0 { ipv4 { address [ 192.0.10.1/24 ]; } }
+	}
+	dummy zecustb {
+		unit 0 { ipv4 { address [ 192.0.20.1/24 ]; } }
+	}
+}
+bus {
+	endpoint bgp-rib {
+		internal bgp-rib;
+	}
+	endpoint rib {
+		internal rib;
+	}
+	endpoint fib-kernel {
+		internal fib-kernel;
+	}
+}
+network {
+	instance cust-a {
+		table 1001;
+		route-distinguisher 65000:10;
+		route-target {
+			both [ 65000:10 ];
+		}
+		interface [ zecusta ];
+		# No peer: the route is judged in the default instance, where it arrives.
+		bgp {
+			router-id 10.1.0.1;
+			session { asn { local 65000; } }
+		}
+	}
+	instance cust-b {
+		table 1002;
+		route-distinguisher 65000:20;
+		route-target {
+			both [ 65000:20 ];
+		}
+		interface [ zecustb ];
+	}
+}
+bgp {
+	router-id 10.0.0.1;
+	session { asn { local 65000; } }
+	peer reflector {
+		connection {
+			local { ip 192.0.2.254; accept false; }
+			remote { ip 127.0.0.1; port $PORT; }
+		}
+		session {
+			asn { remote 65000; }
+			family {
+				ipv4/mpls-vpn { prefix { maximum 1000; } }
+				ipv6/mpls-vpn { prefix { maximum 1000; } }
+			}
+			capability { graceful-restart disable; }
+		}
+		filter {
+			import { final accept; }
+			export { final accept; }
+		}
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=2:name=reflector:exec=le test peer --port $PORT:stdin=reflector
+cmd=background:seq=3:name=daemon:exec=ze start ze-bgp.conf:ready=Ze running.
+reject=stderr:pattern=panic
+reject=stderr:pattern=fatal error
+
+# The next hops resolve, and both VRFs have their table.
+cmd=foreground:seq=4:exec=le test fixture daemon/await-answer-all "show rib | json compact" 192.0.2.0/24:exit=0
+cmd=foreground:seq=5:exec=le test fixture daemon/await-answer-all "show network instance cust-a rib | json compact" 192.0.10.0/24:exit=0
+cmd=foreground:seq=6:exec=le test fixture daemon/await-answer-all "show network instance cust-b rib | json compact" 192.0.20.0/24:exit=0
+cmd=foreground:seq=7:exec=le test fixture plugin/bus-touch-file send-routes:exit=0
+
+# The fence reached both VRFs.
+cmd=foreground:seq=8:exec=le test fixture daemon/await-answer-all "show network instance cust-a rib | json compact" 10.60.9.0/24 2001:db8:69::/48:exit=0
+cmd=foreground:seq=9:exec=le test fixture daemon/await-answer-all "show network instance cust-b rib | json compact" 10.60.9.0/24 2001:db8:69::/48:exit=0
+
+# SUBJECT: each table holds the fence, and not the own routes of the other VRF.
+cmd=foreground:seq=10:exec=le test fixture runner/run-to-file stdout cust-a.json run ze cli -c "show network instance cust-a rib | json compact":exit=0
+expect=file:path=cust-a.json:contains=10.60.9.0/24
+expect=file:path=cust-a.json:contains=2001:db8:69::/48
+expect=file:path=cust-a.json:not-contains=10.60.2.0/24
+expect=file:path=cust-a.json:not-contains=2001:db8:62::/48
+cmd=foreground:seq=11:exec=le test fixture runner/run-to-file stdout cust-b.json run ze cli -c "show network instance cust-b rib | json compact":exit=0
+expect=file:path=cust-b.json:contains=10.60.9.0/24
+expect=file:path=cust-b.json:contains=2001:db8:69::/48
+expect=file:path=cust-b.json:not-contains=10.60.1.0/24
+expect=file:path=cust-b.json:not-contains=2001:db8:61::/48
+
+cmd=stop:seq=12:name=daemon:signal=term

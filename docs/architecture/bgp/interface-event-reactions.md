@@ -69,6 +69,54 @@ one minute, as it does when a running watch ends.
 <!-- source: internal/plugins/iface/netlink/address_watch_linux.go -- watchKernelAddresses -->
 <!-- source: internal/component/bgp/reactor/reactor_table_watch.go -- superviseTableWatch -->
 
+**`bgp-rib` is told every address, because the check at the session does not read
+MP_REACH_NLRI.** The reactor sends `bgp:local-addresses` (`announceLocalAddresses`)
+with all interface addresses of each network instance that runs BGP. `bgp-rib` has no
+watch of its own, and hears the event inside the daemon and in a process of its own
+alike. It elects no route whose next hop is one of these addresses (RFC 4271
+Section 5.1.3), in any address family.
+
+| The event is sent | So that |
+|-------------------|---------|
+| At each start of BGP, before the first peer starts | No route is judged before the addresses are known |
+| When an address arrives or leaves, but not for a second interface with an address that Ze already has, as each subscriber session brings | An address that arrives excludes the stored routes that name it, and one that leaves gives them back |
+| At the end of each accepted reload | A network instance that the reload added has its addresses |
+| When a plugin process was replaced, before it is told of the sessions | A new `bgp-rib` knows what the old one knew |
+
+Each row holds every address of its instance. A table that cannot be read repeats what
+was last said, and the operator is told. An instance with no row keeps its last
+addresses in `bgp-rib`: the address watch can fire while a reload has a VRF removed,
+and a refused reload puts that VRF back and sends no event.
+
+When an address arrives, the reactor opens its listeners first and sends the event last,
+so a slow `bgp-rib` delays no listener. `bgp-rib` then elects the stored routes again on
+the worker that a routing change wakes. A forked `bgp-rib` does so at its next poll of
+the engine, within about a second. A route that comes after the event is judged with the
+new addresses at once. Until the first event, `bgp-rib` knows the local addresses of its
+sessions alone.
+
+Some addresses are not in the event, or count where an operator may not expect it:
+
+| Address | What `bgp-rib` does |
+|---------|---------------------|
+| Link-local | Counts only as the local address of a session, because another router can hold the same one on another link |
+| On an interface that is down | Counts as long as the kernel lists it |
+| Shared with another router: an anycast loopback, or a VRRP address on the router that is active | Counts, so these routers do not use routes of each other that name it |
+
+The event does not hold the address of a VPP interface that has no Linux side, so a
+route that names such an address is refused only when a session uses it.
+
+A route that came from another network instance, by a route target or an import rule,
+was elected there with the addresses of that instance. The instance that receives it
+does not compare the next hop with its own addresses, those of its sessions included: a
+customer can use the address of a remote PE inside a VRF.
+<!-- source: internal/component/bgp/reactor/local_addresses.go -- announceLocalAddresses, announceChangedAddresses, routerAddresses -->
+<!-- source: internal/component/bgp/plugins/rib/rib_self_nexthop.go -- handleLocalAddresses, setRouterAddresses, isSelfNextHop -->
+<!-- source: internal/component/bgp/plugins/rib/rib_leak.go -- gatherLeakedCandidatesLocked -->
+<!-- source: internal/component/bgp/plugins/rib/rib_l3vpn_import.go -- gatherVPNImportedCandidatesLocked -->
+<!-- test: internal/component/bgp/plugins/rib/router_address_nexthop_test.go TestRFC4271RouterAddressNextHopIsNotElected, TestRFC4271RouterAddressChangeElectsAgain, TestRouterAddressesOutliveAnEventWithoutTheirInstance, TestRouteOfAnotherInstanceMayNameASessionAddress -->
+<!-- test: internal/component/bgp/reactor/local_addresses_test.go TestReactorAnnouncesLocalAddresses, TestReactorSendsTheSameAddressesOnce, TestAddressListenerOpensBeforeTheAnnouncement -->
+
 **A signal names no address, so each one re-reads the table and compares it
 with the one last applied.** An address in the new read and not the old is an
 addition, one in the old and not the new a removal. A change of prefix length

@@ -20,5 +20,29 @@
     "producer": "internal/component/bgp/reactor/loopdetect/loop.go::LoopIngress",
     "producer-sha": "36281c512e4ac0ba",
     "break": "line 142: \"if originatorID == routerID {\" -\u003e \"if _, _, cs, _ := attribute.AttrFind(pathAttrs, attribute.AttrCommunity); originatorID == routerID || (len(cs) \u003e= 4 \u0026\u0026 binary.BigEndian.Uint32(cs) == uint32(attribute.CommunityAcceptOwn)) {\""
+  },
+  {
+    "rid": "RFC7611-2.3-2",
+    "polarity": "negative",
+    "unit": "test/plugin/accept-own-default-next-hop.ci",
+    "unit-sha": "faec8262333c35d3",
+    "claim-sha": "58e1f6a9c3013e36",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/rib/rib_commands.go::candidateAdmissionExclusion",
+    "producer-sha": "4bc33d1018a1ebe3",
+    "break": "line 2216: \"selfNextHops != nil\" -\u003e \"!entryHasAcceptOwn(entry.Attributes()) \u0026\u0026 selfNextHops != nil\"",
+    "citation": "expect=file:path=cust-a.json:not-contains=10.60.2.0/24"
+  },
+  {
+    "rid": "RFC7611-2.3-2",
+    "polarity": "negative",
+    "unit": "test/plugin/accept-own-default-originator.ci",
+    "unit-sha": "c40692ab687c1a05",
+    "claim-sha": "2fcdcb6a853b3297",
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/loopdetect/loop.go::LoopIngress",
+    "producer-sha": "36281c512e4ac0ba",
+    "break": "line 142: \"if originatorID == routerID {\" -\u003e \"if _, _, cs, _ := attribute.AttrFind(pathAttrs, attribute.AttrCommunity); originatorID == routerID \u0026\u0026 (len(cs) \u003c 4 || binary.BigEndian.Uint32(cs) != uint32(attribute.CommunityAcceptOwn)) {\"",
+    "citation": "expect=file:path=cust-a.json:not-contains=10.60.2.0/24"
   }
 ]

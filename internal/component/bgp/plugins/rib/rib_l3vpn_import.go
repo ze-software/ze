@@ -676,20 +676,25 @@ func (r *RIBManager) vpnImportedPrefixesLocked(fam family.Family) []netip.Prefix
 	return prefixes
 }
 
+// gatherVPNImportedCandidatesLocked appends the routes that import route targets
+// brought into this instance for (fam, pfx) to candidates. Caller MUST hold
+// r.peerMu.RLock.
+//
+// It does not ask whether the next hop is an address of this instance
+// (isSelfNextHop). The next hop of a VPN route is in the default instance, which
+// elected the route with its own set (captureL3VPNSnapshotLocked): a customer
+// session can use the address that a remote PE has there.
 func (r *RIBManager) gatherVPNImportedCandidatesLocked(
 	fam family.Family,
 	pfx netip.Prefix,
 	requiresResolution bool,
 	recordSideEffects bool,
-	selfNextHops *[]netip.Addr,
 	candidates []*Candidate,
 	unresolved []unresolvedCandidate,
-	unresolvedSRv6 []unresolvedCandidate,
-	selfExcluded []unresolvedCandidate,
-) ([]*Candidate, []unresolvedCandidate, []unresolvedCandidate, []unresolvedCandidate) {
+) ([]*Candidate, []unresolvedCandidate) {
 	st, ok := loadL3VPNManagerState(r)
 	if !ok {
-		return candidates, unresolved, unresolvedSRv6, selfExcluded
+		return candidates, unresolved
 	}
 	pk := vpnPrefixKey{fam: fam, pfx: pfx}
 
@@ -697,7 +702,7 @@ func (r *RIBManager) gatherVPNImportedCandidatesLocked(
 	keys := slices.Clone(st.imported.byPrefix[pk])
 	if len(keys) == 0 {
 		st.mu.Unlock()
-		return candidates, unresolved, unresolvedSRv6, selfExcluded
+		return candidates, unresolved
 	}
 	ctrl := st.ctrl
 	items := make([]vpnImportEntry, 0, len(keys))
@@ -727,21 +732,6 @@ func (r *RIBManager) gatherVPNImportedCandidatesLocked(
 		item := &items[i]
 		owner := vpnImportedStoreOwner(item.nextHopTableID)
 		nh := item.nextHop
-		if nh.IsValid() {
-			if !item.samePE && isSelfNextHop(selfNextHops, nh) {
-				if recordSideEffects {
-					selfExcluded = append(selfExcluded, unresolvedCandidate{
-						owner:    owner,
-						peerAddr: item.peerAddr,
-						pathID:   item.pathID,
-						addPath:  item.addPath,
-						nextHop:  nh,
-					})
-				}
-				item.entry.Release()
-				continue
-			}
-		}
 
 		r.extractCandidateInto(&scratch, fam, owner, item.peerIP, item.peerAddr, item.entry)
 		scratch.PeerASN = item.peerASN
@@ -791,7 +781,7 @@ func (r *RIBManager) gatherVPNImportedCandidatesLocked(
 		accepted := scratch
 		candidates = append(candidates, &accepted)
 	}
-	return candidates, unresolved, unresolvedSRv6, selfExcluded
+	return candidates, unresolved
 }
 
 func (r *RIBManager) lookupVPNImportedRetainedLocked(owner uint64, fam family.Family, pfx netip.Prefix) (storage.RouteEntry, bool) {

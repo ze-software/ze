@@ -3,6 +3,7 @@
 // Overview: reactor.go — Reactor struct and lifecycle
 // Related: reactor_iface.go — handleAddressAdded, handleAddressRemoved and refreshPeerLinkScopes, what a change runs
 // Related: reactor_table_watch.go — superviseTableWatch, which keeps the watch open
+// Related: local_addresses.go -- announceChangedAddresses, which tells bgp-rib of a change
 
 package reactor
 
@@ -173,8 +174,9 @@ func (s *addressSync) stateFor(inst string) *instanceAddressSync {
 // apply reads the per-instance address tables for every active network
 // instance and acts on what changed since the last read: each address that
 // went away, one re-settling of every live peer's link scope when any
-// instance's table differs, each address that appeared, and waking dormant
-// peers across all instances. MUST be called without r.mu held.
+// instance's table differs, each address that appeared, waking dormant peers
+// across all instances, and one announcement of the addresses to bgp-rib. MUST be
+// called without r.mu held.
 func (s *addressSync) apply() {
 	awaitedByInst := s.r.awaitedAddressesByInstance()
 	instances := s.r.activeInstances()
@@ -197,9 +199,10 @@ func (s *addressSync) apply() {
 	reads := make([]instRead, 0, len(instances))
 	anyChanged := false
 	anyRead := false
+	announce := false // A table differs, or an instance is read for the first time.
 
 	for _, inst := range instances {
-		prefixes, read := s.readInstance(inst)
+		prefixes, read := s.r.readInstanceAddresses(inst)
 		if !read {
 			continue
 		}
@@ -207,6 +210,7 @@ func (s *addressSync) apply() {
 		st := s.stateFor(inst)
 		current := addressSet(prefixes)
 		if st.applied == nil {
+			announce = true
 			st.prefixes = prefixes
 			st.applied = maps.Clone(current)
 			if inst == "" {
@@ -223,6 +227,7 @@ func (s *addressSync) apply() {
 		if !slices.Equal(st.prefixes, prefixes) {
 			st.prefixes = prefixes
 			anyChanged = true
+			announce = true
 		}
 		reads = append(reads, instRead{inst: inst, st: st, current: current})
 	}
@@ -259,6 +264,11 @@ func (s *addressSync) apply() {
 		}
 	}
 	s.r.wakeAddressWaits()
+	// Last, because a full queue of bgp-rib holds the send up, and no listener of a
+	// new address may wait for that.
+	if announce {
+		s.r.announceChangedAddresses()
+	}
 }
 
 // wakeAddressWaits makes every peer without an Established session across all
@@ -280,7 +290,7 @@ func (r *Reactor) wakeAddressWaits() {
 // lock and acts on nothing.
 func (s *addressSync) record() {
 	for _, inst := range s.r.activeInstancesLocked() {
-		prefixes, read := s.readInstance(inst)
+		prefixes, read := s.r.readInstanceAddresses(inst)
 		if !read {
 			continue
 		}
@@ -293,16 +303,16 @@ func (s *addressSync) record() {
 	}
 }
 
-// readInstance reads the address table for inst. It reports false, and tells
-// the operator, when the table cannot be read.
-func (s *addressSync) readInstance(inst string) (prefixes []netip.Prefix, read bool) {
+// readInstanceAddresses reads the address table for inst. It reports false, and
+// tells the operator, when the table cannot be read.
+func (r *Reactor) readInstanceAddresses(inst string) (prefixes []netip.Prefix, read bool) {
 	prefixes, err := readAddressTableInInstance(inst)
 	if err != nil {
-		s.r.addressTableFailure.Store(&watchRefreshFailure{err})
+		r.addressTableFailure.Store(&watchRefreshFailure{err})
 		reactorLogger().Error("read the interface address table", "network-instance", metricInstanceLabel(inst), "error", err, "code", codeDoctorBGPAddressReadFailed, "fix", "ze show interface | summary")
 		return nil, false
 	}
-	s.r.addressTableFailure.Store(nil)
+	r.addressTableFailure.Store(nil)
 	return prefixes, true
 }
 

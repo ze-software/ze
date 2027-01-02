@@ -51,8 +51,8 @@ type unresolvedEntryKey struct {
 }
 
 // unresolvedEntryValue stores the operator-facing prefix and next hop for one
-// tracked unresolved path. looped records that the next hop resolves through
-// itself, so a route that stays excluded for that reason is reported once.
+// tracked unresolved path. looped records that the next hop leads back to this
+// router, so a route that stays excluded for that reason is reported once.
 type unresolvedEntryValue struct {
 	displayPrefix string
 	nextHop       netip.Addr
@@ -63,7 +63,8 @@ type unresolvedEntryValue struct {
 // candidateNextHopResolved into unresolvedNextHopTracker.reconcileRoute.
 // When displayPrefix is empty on a CIDR route, reconcileRoute formats
 // route.prefix lazily only if the entry is stored within the tracker cap.
-// looped means the next hop resolves through itself.
+// looped means the next hop leads back to this router: it resolves through itself,
+// or it is an address of this router (every candidate of selfExcludedNextHops).
 type unresolvedCandidate struct {
 	owner         uint64
 	peerAddr      string
@@ -113,7 +114,7 @@ func (t *unresolvedNextHopTracker) hasOverflow() bool {
 }
 
 // reconcilePrefixRoute replaces the tracked unresolved set for a CIDR route. It
-// returns the exclusions that reconcileRoute found to be new recursion loops.
+// returns the exclusions that reconcileRoute found to be newly looped.
 func (t *unresolvedNextHopTracker) reconcilePrefixRoute(fam family.Family, prefix netip.Prefix, excluded []unresolvedCandidate) []unresolvedCandidate {
 	if len(excluded) == 0 {
 		if t.total.Load() == 0 {
@@ -124,7 +125,7 @@ func (t *unresolvedNextHopTracker) reconcilePrefixRoute(fam family.Family, prefi
 }
 
 // reconcileOpaqueRoute replaces the tracked unresolved set for a non-CIDR route.
-// It returns the exclusions that reconcileRoute found to be new recursion loops.
+// It returns the exclusions that reconcileRoute found to be newly looped.
 func (t *unresolvedNextHopTracker) reconcileOpaqueRoute(fam family.Family, routeKey []byte, excluded []unresolvedCandidate) []unresolvedCandidate {
 	if len(excluded) == 0 {
 		if t.total.Load() == 0 {
@@ -135,11 +136,10 @@ func (t *unresolvedNextHopTracker) reconcileOpaqueRoute(fam family.Family, route
 }
 
 // reconcileRoute replaces the tracked unresolved set of one route. It returns the
-// exclusions whose next hop now resolves through itself and did not at the last
-// call, each with its displayPrefix set, so the caller logs each one once. It
-// allocates for them alone. An exclusion beyond maxTrackedUnresolvedNextHops is
-// not remembered, so it is never returned: it would come back on every
-// best-path run.
+// exclusions that are looped now and were not at the last call, each with its
+// displayPrefix set, so the caller logs each one once. It allocates for them alone.
+// An exclusion beyond maxTrackedUnresolvedNextHops is not remembered, so it is
+// never returned: it would come back on every best-path run.
 func (t *unresolvedNextHopTracker) reconcileRoute(route unresolvedRouteKey, excluded []unresolvedCandidate) []unresolvedCandidate {
 	t.mu.Lock()
 	defer t.mu.Unlock()

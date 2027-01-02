@@ -4,6 +4,8 @@
 // This is a leaf package with no dependencies, safe to import from anywhere.
 package events
 
+import "net/netip"
+
 // Namespace is the event namespace for the BGP component.
 const Namespace = "bgp"
 
@@ -48,6 +50,12 @@ const (
 	// before the first peer starts. It is tagless: the payload names the network
 	// instances.
 	EventDeferralBound = "deferral-bound"
+	// EventLocalAddresses is emitted by the BGP reactor, with a LocalAddresses
+	// payload, before the first peer starts, each time an address of this router
+	// arrives or leaves, at the end of each accepted reload, and when a plugin process
+	// was replaced. A row holds every address of its instance, and an instance with no
+	// row keeps its last one. It is tagless: the payload names the network instances.
+	EventLocalAddresses = "local-addresses"
 )
 
 // FilterDefinitionPhase values identify which config-transaction phase emitted
@@ -110,6 +118,26 @@ type InstanceDeferralBound struct {
 	NetworkInstance string `json:"network-instance,omitempty"` // empty = default network instance
 	Seconds         uint16 `json:"seconds"`
 	Default         bool   `json:"default,omitempty"`
+}
+
+// LocalAddresses is the JSON payload of EventLocalAddresses: the addresses this
+// router holds on its interfaces, one row for every network instance that runs
+// BGP. An event with no row for an instance says nothing of it, so what was last said
+// of that instance stays true.
+type LocalAddresses struct {
+	Instances []InstanceLocalAddresses `json:"instances"`
+}
+
+// EventNetworkInstance implements events.InstancePayload. The event is about
+// every network instance, so an endpoint pinned to one does not receive it.
+func (LocalAddresses) EventNetworkInstance() (instance string, confined bool) { return "", false }
+
+// InstanceLocalAddresses is the interface addresses of one network instance, each
+// one once. A link-local address is left out: another router can hold the same one
+// on another link, so the bare address does not say whose it is.
+type InstanceLocalAddresses struct {
+	NetworkInstance string       `json:"network-instance,omitempty"` // empty = default network instance
+	Addresses       []netip.Addr `json:"addresses"`
 }
 
 // Built-in BGP send message kinds. Under the unified bus message registry

@@ -1944,6 +1944,7 @@ func (r *RIBManager) gatherPrefixCandidatesForLocked(fam family.Family, pfx neti
 						pathID:   path.PathID,
 						addPath:  peerAddPath,
 						nextHop:  selfNH,
+						looped:   true,
 					})
 				}
 				path.Release()
@@ -2009,20 +2010,18 @@ func (r *RIBManager) gatherPrefixCandidatesForLocked(fam family.Family, pfx neti
 		}
 	}
 	if r.vrfLeaks != nil && len(r.vrfLeaks.entries) > 0 {
-		candidates, unresolved, unresolvedSRv6, selfExcluded = r.gatherLeakedCandidatesLocked(
-			fam, pfx, requiresResolution, recordSideEffects, selfNextHops,
-			candidates, unresolved, unresolvedSRv6, selfExcluded,
+		candidates, unresolved, unresolvedSRv6 = r.gatherLeakedCandidatesLocked(
+			fam, pfx, requiresResolution, recordSideEffects,
+			candidates, unresolved, unresolvedSRv6,
 		)
 	}
-	candidates, unresolved, unresolvedSRv6, selfExcluded = r.gatherVPNImportedCandidatesLocked(
-		fam, pfx, requiresResolution, recordSideEffects, selfNextHops,
-		candidates, unresolved, unresolvedSRv6, selfExcluded,
-	)
+	candidates, unresolved = r.gatherVPNImportedCandidatesLocked(
+		fam, pfx, requiresResolution, recordSideEffects, candidates, unresolved)
 	if recordSideEffects {
 		// RFC 4271 Section 9.1.2.1: log each path that mutual recursion newly excludes.
 		logNextHopLoops(fam, r.unresolvedNextHops.reconcilePrefixRoute(fam, pfx, unresolved))
 		logSRv6SIDLoops(fam, r.unresolvedSRv6SIDs.reconcilePrefixRoute(fam, pfx, unresolvedSRv6))
-		r.selfExcludedNextHops.reconcilePrefixRoute(fam, pfx, selfExcluded)
+		logSelfNextHops(fam, r.selfExcludedNextHops.reconcilePrefixRoute(fam, pfx, selfExcluded))
 	}
 	return candidates
 }
@@ -2095,6 +2094,7 @@ func (r *RIBManager) gatherKeyCandidatesForLocked(fam family.Family, routeKey []
 						addPath:       peerAddPath,
 						displayPrefix: path.Route,
 						nextHop:       selfNH,
+						looped:        true,
 					})
 				}
 				path.Release()
@@ -2149,7 +2149,7 @@ func (r *RIBManager) gatherKeyCandidatesForLocked(fam family.Family, routeKey []
 		// RFC 4271 Section 9.1.2.1: log each path that mutual recursion newly excludes.
 		logNextHopLoops(fam, r.unresolvedNextHops.reconcileOpaqueRoute(fam, routeKey, unresolved))
 		logSRv6SIDLoops(fam, r.unresolvedSRv6SIDs.reconcileOpaqueRoute(fam, routeKey, unresolvedSRv6))
-		r.selfExcludedNextHops.reconcileOpaqueRoute(fam, routeKey, selfExcluded)
+		logSelfNextHops(fam, r.selfExcludedNextHops.reconcileOpaqueRoute(fam, routeKey, selfExcluded))
 	}
 	return candidates
 }
@@ -2223,24 +2223,11 @@ func (r *RIBManager) candidateAdmissionExclusion(fam family.Family, peerRIB *sto
 
 // candidateAdmittedWithSelf evaluates candidateAdmissionExclusion and returns
 // the excluded self NEXT_HOP address when RFC 4271 Section 5.1.3 rejects the
-// path, logging the Section 6.3 warning on the election path.
+// path. An election records that path in selfExcludedNextHops, and logs it when
+// it is new there (logSelfNextHops).
 func (r *RIBManager) candidateAdmittedWithSelf(fam family.Family, peerRIB *storage.PeerRIB, entry storage.RouteEntry, selfNextHops *[]netip.Addr) (bool, netip.Addr) {
 	reason, selfNH := r.candidateAdmissionExclusion(fam, peerRIB, entry, selfNextHops)
-	if reason == hiddenReasonNone {
-		return true, netip.Addr{}
-	}
-	if reason == hiddenReasonNextHopSelf {
-		// RFC 4271 Section 6.3: "the error SHOULD be logged, and the route
-		// SHOULD be ignored". A guard that drops a route in silence is how
-		// "routes vanish sometimes" gets reported instead of the cause.
-		logger().Warn("route excluded from best-path: its next hop is this speaker's own address",
-			"code", codeDoctorBGPNextHopSelfExcluded,
-			"peer", peerRIB.PeerAddr(), "next-hop", selfNH, "family", fam,
-			"rfc", "RFC 4271 Section 5.1.3",
-			"action", "route not installed; another path to this prefix is used if one exists",
-			"fix", fixShowBGPRIB)
-	}
-	return false, selfNH
+	return reason == hiddenReasonNone, selfNH
 }
 
 // extractCandidate builds a Candidate from the stored attributes of a RouteEntry.

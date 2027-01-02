@@ -42,6 +42,7 @@ These are top-level plugins that own config roots and manage OS or routing resou
 | `bgp/congestion` | Forward path congestion state change |
 | `bgp/listener/ready` | Listener bound to address |
 | `bgp/deferral-bound` | Once for each start of BGP, before its first peer starts. Says how long each network instance defers its route selection, and arms the deferral of `bgp-rib` |
+| `bgp/local-addresses` | At each start of BGP before its first peer starts, when an interface address arrives or leaves, at the end of an accepted reload, and when a plugin process was replaced. Names every interface address of each network instance. `bgp-rib` elects no route whose next hop is one of them |
 | `locator-origin/snapshot-request` | Requests active IGP locator-originator sources to replay their current SRv6 locator snapshot on startup |
 
 **Bus subscribes:**

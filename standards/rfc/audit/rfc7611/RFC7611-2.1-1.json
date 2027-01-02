@@ -1,0 +1,19 @@
+{
+  "note": "Independent judgment 2027-01-02 by reading the tree with the local-addresses fix in it, no test and no break run by the auditor. RFC 7611 Section 2.1: 'A route MUST NOT ever be accepted back into its source VRF, even if it carries one or more RTs that match that VRF.' Read with the paragraph before it, the route is one whose ORIGINATOR_ID or NEXT_HOP is this router and whose Route Distinguisher is that of a local VRF; another PE can use the same Route Distinguisher, so that value alone proves nothing. Ze refuses every own route, ACCEPT_OWN or not, in two places. (1) LoopIngress refuses its own ORIGINATOR_ID. (2) candidateAdmissionExclusion in bgp-rib keeps a route whose next hop is an address of this router out of the election in the default instance, and the import by Route Target reads only elected routes. Three .ci files run a daemon with accept-own true and send VPN-IPv4 and VPN-IPv6 routes with the Route Targets of both VRFs: own ORIGINATOR_ID, next hop of the session, and next hop of an interface that no session uses. Each own route is absent from its source VRF, one with a bgp block and one without, while later routes of another PE in the same session are in both. Their records exempt ACCEPT_OWN from check 1, exempt it from check 2, and take the interface addresses out of the set that check 2 reads. The unit test of LoopIngress has the positive. The third file was a real defect until refreshSelfNextHopsLocked took the addresses that the reactor announces before the first peer starts. KNOWN REST, same checks: bgp-rib in its own process (accept-own-source-vrf-other-address-forked.ci, no tag); an IPv6 session address as next hop; an address that arrives after the route, which elects again (TestRFC4271RouterAddressChangeElectsAgain, no tag). LIMITS: a VPP interface address with no Linux side and no session is not in the set, so an own route that an export policy gave that next hop, without an ORIGINATOR_ID of Ze, is not recognised; and an operator who turns loop detection off, or sets allow-own-as on external BGP, removes a check himself.",
+  "requirement_sha": "e1c3358924212cda",
+  "tests": {
+    "internal/component/bgp/reactor/rfc4271_rfc7611_ingress_test.go::TestRFC7611OwnRouteNeverReacceptedIntoSource": "d6d1c3088cee916e",
+    "internal/component/bgp/reactor/rfc4271_rfc7611_ingress_test.go::TestRFC7611OwnRouteNeverReacceptedIntoSource#2": "d6d1c3088cee916e",
+    "test/plugin/accept-own-source-vrf-next-hop.ci": "b6a7ab74341574da",
+    "test/plugin/accept-own-source-vrf-originator.ci": "93893b529b6ec921",
+    "test/plugin/accept-own-source-vrf-other-address.ci": "a2817eac1836cb0c"
+  },
+  "units": {
+    "internal/component/bgp/reactor/rfc4271_rfc7611_ingress_test.go::TestRFC7611OwnRouteNeverReacceptedIntoSource": "0dc892fe977557e9",
+    "internal/component/bgp/reactor/rfc4271_rfc7611_ingress_test.go::TestRFC7611OwnRouteNeverReacceptedIntoSource#2": "0dc892fe977557e9",
+    "test/plugin/accept-own-source-vrf-next-hop.ci": "b6a7ab74341574da",
+    "test/plugin/accept-own-source-vrf-originator.ci": "93893b529b6ec921",
+    "test/plugin/accept-own-source-vrf-other-address.ci": "a2817eac1836cb0c"
+  },
+  "verdict": "enforced"
+}

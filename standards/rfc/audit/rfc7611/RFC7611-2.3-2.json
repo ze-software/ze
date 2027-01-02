@@ -1,13 +1,17 @@
 {
-  "note": "Forbidden: accepting, because it carries ACCEPT_OWN, a route whose ORIGINATOR_ID or NEXT_HOP is this router, while ACCEPT_OWN is disabled (ze has no ACCEPT_OWN config, so always). TestACCEPTOwnDoesNotEnableAcceptanceImplicitly asserts LoopIngress returns accepted == false for ORIGINATOR_ID == RouterID with ACCEPT_OWN attached (red on any ACCEPT_OWN exemption) and accepted == true for another originator. NEXT_HOP half: LoopIngress holds no own-NEXT_HOP refusal, so ACCEPT_OWN has no refusal to bypass there; the only acceptance the community could change is the ORIGINATOR_ID one the test asserts.",
+  "note": "Independent rejudgment 2027-01-02 by reading the tree with the local-addresses fix in it, no test and no break run by the auditor. RFC 7611 Section 2.3: 'When ACCEPT_OWN is disabled by configuration (either explicitly or by default), the router MUST NOT apply the special route acceptance rules detailed in Section 2.1.' Those rules let an own route into another VRF. The previous note is out of date: Ze has the setting now, bgp accept-own, false by default, and next to LoopIngress a second check refuses an own NEXT_HOP (candidateAdmissionExclusion in bgp-rib). No acceptance check reads the setting; only the comparison of Section 3 does. Two .ci files run a daemon with no accept-own and send VPN-IPv4 and VPN-IPv6 routes that carry ACCEPT_OWN and the Route Targets of both VRFs, one file with the ORIGINATOR_ID of Ze and one with the session address as next hop. Neither route is in the other VRF, while later routes of another PE are in both. Each record exempts ACCEPT_OWN from the check that the file tests, which is exactly the forbidden rule. The unit test of LoopIngress stays. KNOWN REST, same checks: an explicit accept-own false gives the same value as no setting, and the next hop of an interface that no session uses is tested under row 2.1-1.",
   "requirement_sha": "9e75cf1d838a0ecc",
   "tests": {
     "internal/component/bgp/reactor/rfc7611_receive_test.go::TestACCEPTOwnDoesNotEnableAcceptanceImplicitly": "0bb4aed95917f1ed",
-    "internal/component/bgp/reactor/rfc7611_receive_test.go::TestACCEPTOwnDoesNotEnableAcceptanceImplicitly#2": "0bb4aed95917f1ed"
+    "internal/component/bgp/reactor/rfc7611_receive_test.go::TestACCEPTOwnDoesNotEnableAcceptanceImplicitly#2": "0bb4aed95917f1ed",
+    "test/plugin/accept-own-default-next-hop.ci": "5ad77f900e942245",
+    "test/plugin/accept-own-default-originator.ci": "e2b89fe1e5bb712f"
   },
   "units": {
     "internal/component/bgp/reactor/rfc7611_receive_test.go::TestACCEPTOwnDoesNotEnableAcceptanceImplicitly": "9892c615b0743783",
-    "internal/component/bgp/reactor/rfc7611_receive_test.go::TestACCEPTOwnDoesNotEnableAcceptanceImplicitly#2": "9892c615b0743783"
+    "internal/component/bgp/reactor/rfc7611_receive_test.go::TestACCEPTOwnDoesNotEnableAcceptanceImplicitly#2": "9892c615b0743783",
+    "test/plugin/accept-own-default-next-hop.ci": "5ad77f900e942245",
+    "test/plugin/accept-own-default-originator.ci": "e2b89fe1e5bb712f"
   },
   "verdict": "enforced"
 }

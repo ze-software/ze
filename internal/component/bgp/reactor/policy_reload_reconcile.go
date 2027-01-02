@@ -229,9 +229,10 @@ func (r *Reactor) oweExportReconcile(p *Peer) {
 // with a transaction ID leaves a source undecided (swapImportInvalidating).
 //
 // It is the one end that every reload reaches, so an accepted one also tells the
-// startup holds which neighbors are left (settleStartupHolds). A refused one MUST
-// NOT: its undo has not put the removed peers back yet. The caller MUST NOT hold
-// r.mu.
+// startup holds which neighbors are left (settleStartupHolds), and bgp-rib the
+// addresses of a network instance that it added (announceLocalAddresses). A refused
+// one MUST NOT: its undo has not put the removed peers back yet. The caller MUST
+// NOT hold r.mu.
 func (r *Reactor) CompleteExportReconcileTx(txID string, accepted bool) {
 	if r == nil {
 		return
@@ -239,6 +240,7 @@ func (r *Reactor) CompleteExportReconcileTx(txID string, accepted bool) {
 	r.exportReconcile.completeTx(txID, accepted)
 	if accepted {
 		r.settleStartupHolds()
+		r.announceLocalAddresses()
 	}
 }
 

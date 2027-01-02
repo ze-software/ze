@@ -1195,6 +1195,8 @@ polarity. So no two records rest on one observation.
 - RFC7950-8.1-2 ends at `partial` and RFC7950-8.3-1 stays `weak`, for the reasons the phase section gives.
 - RFC4659-3.2.1.1-3 has a `weak` verdict for a defect of the code, not of a test: on the default configuration Ze leaves the link-local address out of a VPN-IPv6 next hop on a common subnet. The three relay tests that the AC-7 table names carry that requirement. The defect is not work of this spec. `plan/release/fixes/spec-bgp-link-local-only-next-hop.md` owns the fix: when `session link-local` is absent, it takes the link-local address from the configured source interface. Its AC-9 states this for VPN-IPv6 over an IPv4 session, and its AC-16 for a session over global IPv6, where it does not name VPN-IPv6. That spec does not name the requirement. A session whose interface is not configured under `interface`, or whose address read fails, keeps the answer of today (its AC-18).
 - RFC4301-6.2-3 and RFC5882-4.4-1 stay `partial`. Their annotations name gaps that this spec does not close.
+- RFC4456-x-2 ends at `weak`. The fast path and the cached form are proven. `stale_readvertise_chain.go` and the decisions of `internal/component/bgp/plugins/rr` decide the same duty, and no tagged test reaches them.
+- RFC1332-2.1-3 and RFC1332-2.1-4 end at `weak` for VPP alone: the lab that proves them on VPP is no evidence carrier.
 - RFC7611: Ze does not implement the special acceptance of Section 2.1, which is a MAY. The tests prove that its own routes stay out.
 
 ## RFC Documentation (Scope: protocol)

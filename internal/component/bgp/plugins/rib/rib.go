@@ -275,7 +275,7 @@ type peerMetadata struct {
 	// above do (PeerInfoJSON.Local.Address, bgp/event.go; StructuredEvent.
 	// LocalAddress), and it is the address ze itself advertises as NEXT_HOP
 	// under `next-hop self` (precomputeNextHop, reactor/peer_forward_facts.go).
-	// Read by selfNextHops, which is how the RIB knows "itself".
+	// Read by selfNextHops, which also holds the interface addresses.
 	LocalAddress    netip.Addr
 	refreshOwner    uint64
 	refreshSession  uint64
@@ -469,19 +469,24 @@ type RIBManager struct {
 	// peerMeta tracks per-peer metadata for best-path comparison.
 	peerMeta map[uint64]*peerMetadata // original Peer owner -> observed facts
 
-	// selfNextHops names every address this speaker answers to as a next hop:
-	// the local end of each session in peerMeta, deduplicated. RFC 4271
-	// Section 6.3 calls it "the IP address of the receiving speaker", and
-	// Section 5.1.3 forbids installing a route that names one.
+	// selfNextHops names every address this speaker answers to as a next hop in
+	// this network instance: routerAddresses and the local end of each session in
+	// peerMeta, sorted and with no address twice. RFC 4271 Section 6.3 calls it
+	// "the IP address of the receiving speaker", and Section 5.1.3 forbids
+	// installing a route that names one.
 	//
-	// DERIVED, never authored. peerMeta is where the local address arrives, so
-	// rebuilding this from it keeps one source of truth: a second list would go
-	// stale exactly when a session moves, which is when the answer changes.
-	// Rebuilt under peerMu by refreshSelfNextHopsLocked and published atomically,
-	// so gatherCandidatesLocked reads it once per call with no lock of its own.
-	// Typically one or two entries; a linear scan beats a map for that size and
-	// allocates nothing to search.
+	// DERIVED, never authored. Rebuilt under peerMu by refreshSelfNextHopsLocked
+	// when one of its two inputs changes, and published atomically, so
+	// gatherCandidatesLocked reads it once per call with no lock of its own. A
+	// router can hold thousands of addresses, so it is searched by halves, which
+	// allocates nothing.
 	selfNextHops atomic.Pointer[[]netip.Addr]
+	// routerAddresses is the interface addresses of this instance, as the reactor
+	// last stated them. Nil before the first report. Guarded by peerMu.
+	routerAddresses []netip.Addr
+	// selfNextHopsMoved holds one pending wake of runAIGPSelection, for stored
+	// routes that were elected with the addresses before the last report.
+	selfNextHopsMoved chan struct{}
 
 	// retainedPeers tracks peers whose Adj-RIB-In is retained during GR.
 	// RFC 4724: When a GR-capable peer goes down, routes are retained until
@@ -972,6 +977,8 @@ func newRIBManager(plugin *sdk.Plugin) *RIBManager {
 		vrfLeaks:         newVRFLeakStore(),
 		forkBatches:      &forkedBatches{},
 		feedFailure:      new(atomic.Pointer[error]),
+
+		selfNextHopsMoved: make(chan struct{}, 1),
 	}
 	r.maximumPaths.Store(1)
 	r.selectionDefer.onSettled = r.selectionFamilyReleased
@@ -2323,7 +2330,8 @@ func (r *RIBManager) updatePeerMetadata(event *Event, peerAddr netip.Addr, peerA
 	remoteRouterID := event.GetPeerRouterID()
 	var session uint64
 	connectionID := event.ConnectionID
-	if previous := r.peerMeta[event.PeerOwner]; previous != nil {
+	previous := r.peerMeta[event.PeerOwner]
+	if previous != nil {
 		session = previous.Session
 		if previous.ConnectionID != 0 {
 			connectionID = previous.ConnectionID
@@ -2344,17 +2352,18 @@ func (r *RIBManager) updatePeerMetadata(event *Event, peerAddr netip.Addr, peerA
 	}
 	r.copyRefreshSessionLocked(event.PeerOwner, metadata)
 	r.peerMeta[event.PeerOwner] = metadata
-	r.refreshSelfNextHopsLocked()
+	// This runs for every UPDATE, and the set holds every address of the router.
+	if previous == nil || previous.LocalAddress != localAddr {
+		r.refreshSelfNextHopsLocked()
+	}
 }
 
 // getLocalAddress extracts this speaker's end of the session from an event's
 // peer format (YANG: local.address). Zero Addr when the event states none or
 // states one that does not parse.
 //
-// This is the ONLY place the RIB learns what "itself" means (RFC 4271
-// Section 5.1.3, isSelfNextHop). The field is already on every event carrying
-// the nested peer format, so reading it adds no plumbing and creates no second
-// source of truth.
+// It is one of the two inputs to what "itself" means (RFC 4271 Section 5.1.3,
+// isSelfNextHop). The other is the interface addresses (setRouterAddresses).
 func getLocalAddress(event *Event) netip.Addr {
 	if len(event.Peer) == 0 {
 		return netip.Addr{}

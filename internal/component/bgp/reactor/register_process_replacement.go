@@ -77,6 +77,8 @@ func (r *Reactor) forgetEndedProcess(name string) {
 
 // attachReplacedProcess tells process name about every session that is up, that
 // feeds it and that it was not told of, then asks their peers for their routes.
+// Before that it sends the addresses of this router again, because a new bgp-rib
+// heard none of the earlier events (announceLocalAddresses).
 //
 // Every session is told before the first peer is asked. A peer answers at once,
 // and bgp-rs forwards an UPDATE only to the sessions it was told of: an answer
@@ -89,6 +91,7 @@ func (r *Reactor) forgetEndedProcess(name string) {
 // that was not sent is reported.
 // The caller MUST hold neither r.mu nor a peer's mu.
 func (r *Reactor) attachReplacedProcess(ctx context.Context, name string) error {
+	r.announceLocalAddresses()
 	r.mu.RLock()
 	peers := slices.Collect(maps.Values(r.peers))
 	r.mu.RUnlock()

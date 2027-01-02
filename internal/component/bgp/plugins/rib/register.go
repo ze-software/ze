@@ -82,6 +82,9 @@ func ribBusReceives() []rpc.MessageReceiveDecl {
 		{Message: bgpevents.Namespace + ":" + bgpevents.EventEOR},
 		// The one thing that arms the deferral of route selection.
 		{Message: bgpevents.Namespace + ":" + bgpevents.EventDeferralBound},
+		// Every address of this router, which no elected route may have as its
+		// next hop (rib_self_nexthop.go).
+		{Message: bgpevents.Namespace + ":" + bgpevents.EventLocalAddresses},
 		{Message: ribevents.Namespace + ":" + ribevents.EventValidationChange},
 		{Message: ribevents.Namespace + ":" + ribevents.EventValidationGate},
 		{Message: ribevents.Namespace + ":" + ribevents.EventGateQuery},

@@ -19,6 +19,8 @@ import (
 // runAIGPSelection never enters BGP or Loc-RIB locks from an OnChange callback.
 // Bursts coalesce, while a change during a scan leaves a second scan pending.
 // The initial scan covers changes made before the subscription was installed.
+// It also runs when this router got or lost an address (setRouterAddresses). A
+// forked RIB elects for both at its next poll of the engine (runRemoteMetrics).
 func (r *RIBManager) runAIGPSelection(ctx context.Context) {
 	if r.forkRIB != nil {
 		r.runRemoteMetrics(ctx)
@@ -42,16 +44,28 @@ func (r *RIBManager) runAIGPSelection(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-changed:
-			r.reselectAIGPRoutes()
+		case <-r.selfNextHopsMoved:
 		}
+		// A new address also brings its connected route. One election answers both
+		// wakes, because it reads the routes and the addresses as they are now.
+		select {
+		case <-changed:
+		default:
+		}
+		select {
+		case <-r.selfNextHopsMoved:
+		default:
+		}
+		r.reselectAIGPRoutes()
 	}
 }
 
 // reselectAIGPRoutes runs best-path selection again over every stored
-// prefix and publishes what changed. Two inputs change a winner without an
-// UPDATE: a next-hop distance (RFC 7311 AIGP, the loop above) and a selection
-// rule a config reload installed (installConfig, config_tx.go). The name
-// predates the second input, and an RFC-tagged test calls it.
+// prefix and publishes what changed. Three inputs change a winner without an
+// UPDATE: a next-hop distance (RFC 7311 AIGP, the loop above), an address of this
+// router (RFC 4271 Section 5.1.3, the same loop) and a selection rule a config
+// reload installed (installConfig, config_tx.go). The name predates the last two,
+// and an RFC-tagged test calls it.
 //
 // One election runs per route, not per stored path: every peer that holds a
 // prefix stores it, and one election already gathers every peer's path, so a

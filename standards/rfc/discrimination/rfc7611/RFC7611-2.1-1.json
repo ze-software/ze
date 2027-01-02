@@ -20,5 +20,41 @@
     "producer": "internal/component/bgp/reactor/loopdetect/loop.go::LoopIngress",
     "producer-sha": "36281c512e4ac0ba",
     "break": "line 142: \"if originatorID == routerID {\" -\u003e \"if _, _, cs, _ := attribute.AttrFind(pathAttrs, attribute.AttrCommunity); originatorID == routerID || (len(cs) \u003e= 4 \u0026\u0026 binary.BigEndian.Uint32(cs) == uint32(attribute.CommunityAcceptOwn)) {\""
+  },
+  {
+    "rid": "RFC7611-2.1-1",
+    "polarity": "negative",
+    "unit": "test/plugin/accept-own-source-vrf-next-hop.ci",
+    "unit-sha": "5ca1fbf92732c8bd",
+    "claim-sha": "5a88b1a818010feb",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/rib/rib_commands.go::candidateAdmissionExclusion",
+    "producer-sha": "4bc33d1018a1ebe3",
+    "break": "line 2216: \"selfNextHops != nil\" -\u003e \"!entryHasAcceptOwn(entry.Attributes()) \u0026\u0026 selfNextHops != nil\"",
+    "citation": "expect=file:path=cust-a.json:not-contains=10.60.1.0/24"
+  },
+  {
+    "rid": "RFC7611-2.1-1",
+    "polarity": "negative",
+    "unit": "test/plugin/accept-own-source-vrf-originator.ci",
+    "unit-sha": "16e286c923a3e6a2",
+    "claim-sha": "d04ae965db370609",
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/loopdetect/loop.go::LoopIngress",
+    "producer-sha": "36281c512e4ac0ba",
+    "break": "line 142: \"if originatorID == routerID {\" -\u003e \"if _, _, cs, _ := attribute.AttrFind(pathAttrs, attribute.AttrCommunity); originatorID == routerID \u0026\u0026 (len(cs) \u003c 4 || binary.BigEndian.Uint32(cs) != uint32(attribute.CommunityAcceptOwn)) {\"",
+    "citation": "expect=file:path=cust-a.json:not-contains=10.60.1.0/24"
+  },
+  {
+    "rid": "RFC7611-2.1-1",
+    "polarity": "negative",
+    "unit": "test/plugin/accept-own-source-vrf-other-address.ci",
+    "unit-sha": "aaaaeece2e11e605",
+    "claim-sha": "0f7c9f254b5f0aad",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/rib/rib_self_nexthop.go::refreshSelfNextHopsLocked",
+    "producer-sha": "baf22ab0526bc821",
+    "break": "line 54: \"slices.Clone(r.routerAddresses)\" -\u003e \"[]netip.Addr(nil)\"",
+    "citation": "expect=file:path=cust-a.json:not-contains=10.60.1.0/24"
   }
 ]

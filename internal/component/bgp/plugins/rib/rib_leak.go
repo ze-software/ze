@@ -590,26 +590,30 @@ func (r *RIBManager) dispatchLeakSnapshot(snap leakSnapshot, hasLeak bool) {
 
 // gatherLeakedCandidatesLocked appends retained cross-VRF leaked candidates
 // for (fam, pfx) to candidates. Caller MUST hold r.peerMu.RLock.
+//
+// It does not ask whether the next hop is an address of this instance
+// (isSelfNextHop). The next hop is in the address space of the source instance,
+// where another router can hold an address that a session uses here. The source
+// elected the route with its own set (captureLeakSnapshot), and when that set
+// changes its next election withdraws the leak.
 func (r *RIBManager) gatherLeakedCandidatesLocked(
 	fam family.Family,
 	pfx netip.Prefix,
 	requiresResolution bool,
 	recordSideEffects bool,
-	selfNextHops *[]netip.Addr,
 	candidates []*Candidate,
 	unresolved []unresolvedCandidate,
 	unresolvedSRv6 []unresolvedCandidate,
-	selfExcluded []unresolvedCandidate,
-) ([]*Candidate, []unresolvedCandidate, []unresolvedCandidate, []unresolvedCandidate) {
+) ([]*Candidate, []unresolvedCandidate, []unresolvedCandidate) {
 	if r.vrfLeaks == nil {
-		return candidates, unresolved, unresolvedSRv6, selfExcluded
+		return candidates, unresolved, unresolvedSRv6
 	}
 	if len(r.vrfLeaks.entries) == 0 {
-		return candidates, unresolved, unresolvedSRv6, selfExcluded
+		return candidates, unresolved, unresolvedSRv6
 	}
 	tables := r.vrfLeaks.byPrefix[vrfLeakPrefixKey{fam: fam, pfx: pfx}]
 	if len(tables) == 0 {
-		return candidates, unresolved, unresolvedSRv6, selfExcluded
+		return candidates, unresolved, unresolvedSRv6
 	}
 
 	tableIDs := make([]uint32, 0, len(tables))
@@ -630,20 +634,6 @@ func (r *RIBManager) gatherLeakedCandidatesLocked(
 		}
 		retained := *cloned
 		owner := leakedStoreOwner(sourceTable)
-		if nh := entryNextHopAddr(fam, retained); nh.IsValid() && isSelfNextHop(selfNextHops, nh) {
-			if recordSideEffects {
-				selfExcluded = append(selfExcluded, unresolvedCandidate{
-					owner:    owner,
-					peerAddr: leak.peerAddr,
-					pathID:   leak.pathID,
-					addPath:  leak.addPath,
-					nextHop:  nh,
-				})
-			}
-			retained.Release()
-			continue
-		}
-
 		r.extractCandidateInto(&scratch, fam, owner, leak.peerIP, leak.peerAddr, retained)
 		scratch.PeerASN = leak.peerASN
 		scratch.LocalASN = leak.localASN
@@ -719,7 +709,7 @@ func (r *RIBManager) gatherLeakedCandidatesLocked(
 		accepted := scratch
 		candidates = append(candidates, &accepted)
 	}
-	return candidates, unresolved, unresolvedSRv6, selfExcluded
+	return candidates, unresolved, unresolvedSRv6
 }
 
 func (r *RIBManager) lookupLeakedRetained(sourceTable uint32, fam family.Family, pfx netip.Prefix) (storage.RouteEntry, bool) {

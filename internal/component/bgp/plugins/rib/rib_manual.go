@@ -48,6 +48,7 @@ func (r *RIBManager) appendManualCandidatesLocked(
 						addPath:       addPath,
 						displayPrefix: prefix.String(),
 						nextHop:       selfNH,
+						looped:        true,
 					})
 				}
 				path.Release()

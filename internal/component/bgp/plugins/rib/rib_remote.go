@@ -54,7 +54,7 @@ type remoteRIB struct {
 	unsent              []netip.Prefix  // Changed here, not yet acknowledged by the engine.
 	changes             []forkedChanges // Best changes that wait for unsent.
 	metricFailed        bool
-	retryOwed           bool // A next-hop lookup failed since the last answered poll. A later lookup does not clear it.
+	retryOwed           bool // A next-hop lookup failed, or an address of this router changed, since the last answered poll. A later lookup does not clear it.
 	metricIssueRevision uint64
 	metricIssueSent     uint64
 	metricIssueLogged   uint64 // The last revision whose report failed and was logged.
@@ -253,7 +253,8 @@ func (r *RIBManager) runRemoteMetrics(ctx context.Context) {
 				return
 			}
 			r.forkRIB.mu.Lock()
-			// A failed admission was deliberately not cached. Retry retained paths
+			// A failed admission was deliberately not cached, and a changed address
+			// of this router judges a path again. Retry retained paths
 			// even when the routing table itself has not changed. The answers in the
 			// cache are then still good: asking a loaded engine for them again could
 			// withdraw a route that still forwards.

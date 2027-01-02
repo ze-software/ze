@@ -90,6 +90,13 @@ type ribPlugin struct {
 	bounded  map[string]struct{}
 	deferClk clock.Clock // given to every RIBManager; nil is the real clock
 
+	// localAddresses is the interface addresses of each network instance, as the
+	// reactor last stated them. A RIB that starts later takes its
+	// own from here (applyLocalAddresses). localAddressMu guards it, and is taken
+	// before the peerMu of a RIBManager and never under it.
+	localAddressMu sync.Mutex
+	localAddresses map[string][]netip.Addr
+
 	// completion announces the end of deferred route selection for every
 	// network instance, one with no bgp block included. It has its own lock.
 	completion *selectionCompletion
@@ -442,6 +449,7 @@ func (rp *ribPlugin) installConfig(cfg ribPluginConfig) error {
 			started := rp.started
 			workerCtx := rp.workerCtx
 			rp.mu.Unlock()
+			rp.applyLocalAddresses(created)
 			if started && workerCtx != nil {
 				if err := created.startInstanceWorkers(workerCtx); err != nil {
 					return err
@@ -742,6 +750,16 @@ func (rp *ribPlugin) dispatchText(jsonStr string) {
 		reportErr := raiseTransientIssue(rp.issues, diagnostic.CodeDoctorInternalDefect, "deferral-bound", msg, fixShowErrors)
 		logger().Warn("bgp-rib: deferral-bound refused, so routes are selected at once",
 			"code", diagnostic.CodeDoctorInternalDefect, "error", boundErr, issuequeue.Outcome(reportErr))
+		return
+	} else if handled {
+		return
+	}
+
+	if handled, addressErr := rp.handleLocalAddresses(jsonStr); addressErr != nil {
+		msg := textbuf.New().Str("bgp-rib: local-addresses event refused, so the addresses of the last one stay in use: ").Err(addressErr).String()
+		reportErr := raiseTransientIssue(rp.issues, diagnostic.CodeDoctorInternalDefect, "local-addresses", msg, fixShowErrors)
+		logger().Warn("bgp-rib: local-addresses refused, so the addresses of the last one stay in use",
+			"code", diagnostic.CodeDoctorInternalDefect, "error", addressErr, issuequeue.Outcome(reportErr))
 		return
 	} else if handled {
 		return
@@ -1169,6 +1187,7 @@ func (rp *ribPlugin) restoreRetiredInstances() error {
 		started := rp.started
 		workerCtx := rp.workerCtx
 		rp.mu.Unlock()
+		rp.applyLocalAddresses(created)
 		if started && workerCtx != nil {
 			if err := created.startInstanceWorkers(workerCtx); err != nil {
 				return err

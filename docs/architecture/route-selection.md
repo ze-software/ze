@@ -104,6 +104,12 @@ but do not apply the one-hop common-subnet condition. A sender at a loopback
 address, or at an address this host holds, runs on the receiving host. It is zero
 IP hops away, so the common-subnet condition does not apply to it either.
 
+This check reads the NEXT_HOP of the legacy IPv4 announcements alone. `bgp-rib` makes
+the same comparison for every address family, with every interface address of the
+network instance, when it elects
+([how it learns them](bgp/interface-event-reactions.md#the-decisions)).
+<!-- source: internal/component/bgp/plugins/rib/rib_commands.go -- candidateAdmissionExclusion -->
+
 <!-- source: internal/component/bgp/reactor/session_next_hop.go -- invalidReceiveNextHop, logIgnoredNextHopRoute, withdrawLegacyAnnouncements -->
 <!-- source: internal/component/bgp/reactor/reactor_iface.go -- refreshPeerLinkScopes -->
 
