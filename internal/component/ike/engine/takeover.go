@@ -200,11 +200,14 @@ func (s *ikeEngineState) publishReEstablish(plan *peerPlan) {
 	s.reCtx.Store(&reEstablishCtx{cfg: plan.cfg, sockets: s.socketSnapshot(plan)})
 }
 
-// allPluginsReady lets the peers start, now or once the takeover is done. The caller holds
-// applyMu.
+// allPluginsReady lets the peers start and releases any interface left from before startup,
+// now or once the takeover is done. The caller holds applyMu.
 func (s *ikeEngineState) allPluginsReady() {
 	// refuse-by-default: guards startPeers -- the one caller is the callback that says so, and it runs once
 	s.pluginsReady = true
+	// refuse-by-default: guards releaseOldInterfaces -- OnAllPluginsReady ends the startup hold so old interfaces can release
+	s.deferStartupRelease = false
+	s.endApply()
 	s.startPeers()
 }
 

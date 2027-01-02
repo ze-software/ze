@@ -719,3 +719,64 @@ func TestPluginEndsTheTransaction(t *testing.T) {
 	want("after the commit", "wan1")
 	h.shutdown(t)
 }
+
+// VALIDATES: startup applyConfig(applyStartup) defers ReleaseOldInterfaces until
+// OnAllPluginsReady (allPluginsReady), so a startup failure before OnAllPluginsReady
+// never tears down the previous engine's interface bindings early, while normal
+// reloads after OnAllPluginsReady continue to call ReleaseOldInterfaces.
+// PREVENTS: an earlier interface binding torn down during OnConfigure before the
+// new engine is in service.
+func TestStartupDefersReleaseOldInterfacesUntilPluginsReady(t *testing.T) {
+	resetSPDLeft(t)
+	previous := resolveInterfaceAddrFn
+	resolveInterfaceAddrFn = func(string) (string, error) { return "127.0.0.1", nil }
+	t.Cleanup(func() { resolveInterfaceAddrFn = previous })
+
+	dp := &takeoverDP{}
+	dp.requireIface = true
+	// Simulate an earlier Ze leaving wan0 bound before this engine binds wan1.
+	dp.judged = []string{"wan0"}
+	loadFailClosedBackend(t, dp)
+
+	state := applyTestState(t)
+	state.loadedBackend = moveBackend
+	startCfg := takeoverConfig(t, 2000, "let-in")
+	startCfg.Interface = "wan1"
+	if err := state.applyConfig(startCfg, applyStartup); err != nil {
+		t.Fatalf("applyConfig(startup): %v", err)
+	}
+	if !slices.Equal(dp.judgedNow(), []string{"wan0", "wan1"}) {
+		t.Fatalf("after applyStartup before OnAllPluginsReady: judged = %q, want [wan0 wan1]", dp.judgedNow())
+	}
+	if slices.Contains(dp.calls, "release") {
+		t.Errorf("applyStartup called ReleaseOldInterfaces before OnAllPluginsReady: calls = %v", dp.calls)
+	}
+
+	// An address event before OnAllPluginsReady must also keep wan0 bound.
+	state.followAddress()
+	if !slices.Equal(dp.judgedNow(), []string{"wan0", "wan1"}) {
+		t.Fatalf("after followAddress before OnAllPluginsReady: judged = %q, want [wan0 wan1]", dp.judgedNow())
+	}
+
+	// OnAllPluginsReady brings the engine into service and releases wan0.
+	state.applyMu.Lock()
+	state.allPluginsReady()
+	state.applyMu.Unlock()
+	if !slices.Equal(dp.judgedNow(), []string{"wan1"}) {
+		t.Fatalf("after allPluginsReady: judged = %q, want [wan1]", dp.judgedNow())
+	}
+
+	// A normal reload after OnAllPluginsReady still calls ReleaseOldInterfaces.
+	reloadCfg := takeoverConfig(t, 2000, "let-in")
+	reloadCfg.Interface = "wan2"
+	if err := state.applyReloadWithBackendSwitch(reloadCfg, moveBackend); err != nil {
+		t.Fatalf("applyReloadWithBackendSwitch: %v", err)
+	}
+	if !slices.Equal(dp.judgedNow(), []string{"wan1", "wan2"}) {
+		t.Fatalf("while reload tx is open: judged = %q, want [wan1 wan2]", dp.judgedNow())
+	}
+	state.endTransaction()
+	if !slices.Equal(dp.judgedNow(), []string{"wan2"}) {
+		t.Fatalf("after reload endTransaction: judged = %q, want [wan2]", dp.judgedNow())
+	}
+}

@@ -195,8 +195,11 @@ type ikeEngineState struct {
 	releaseRefused error
 
 	// pluginsReady says that OnAllPluginsReady ran, so that the peers may start (startPeers), and
-	// that this engine is in service (rulesAtEnd).
-	pluginsReady bool
+	// that this engine is in service (rulesAtEnd). deferStartupRelease stays true from a startup
+	// apply until OnAllPluginsReady (or a reload) clears it so ReleaseOldInterfaces never tears
+	// down an earlier engine's interface bindings before this engine is in service.
+	pluginsReady        bool
+	deferStartupRelease bool
 
 	// end is what the daemon said about the end of this engine, and oldRulesFound says that this
 	// engine found rules of an earlier one, or could not tell (noteOldRules). Together with
@@ -620,6 +623,9 @@ func (s *ikeEngineState) applyConfigLocked(cfg *ipsec.IPsecConfig, phase applyPh
 	// running configuration was bound all the time.
 	// A refused rollback of a commit that deleted `vpn ipsec` undoes none of it: the rules of
 	// before that commit are all still in force, and have to stay.
+	// refuse-by-default: guards releaseOldInterfaces -- startup apply holds old interface bindings until OnAllPluginsReady or a reload
+	s.deferStartupRelease = phase == applyStartup && !s.pluginsReady
+
 	var movedOn, heldFor dataplane.Dataplane
 	waiting := s.takeoverRefused
 	holdsRefusedBefore := s.holdRefused
@@ -1173,6 +1179,9 @@ func (s *ikeEngineState) endApply() {
 	if s.applied == nil {
 		return
 	}
+	if s.deferStartupRelease {
+		return
+	}
 	dp := dataplane.Get()
 	if dp == nil {
 		return
@@ -1220,6 +1229,9 @@ func (s *ikeEngineState) clearPolicyInterface(dp dataplane.Dataplane) {
 // rules on that one are not complete yet or a commit can still be refused. Whoever ends that
 // state calls it again. The caller holds applyMu.
 func (s *ikeEngineState) releaseOldInterfaces(dp dataplane.Dataplane) {
+	if s.deferStartupRelease {
+		return
+	}
 	if s.txOpen {
 		return
 	}

@@ -355,3 +355,160 @@ func TestVPPPolicyInterfaceBoundFollowsVPP(t *testing.T) {
 	b.resetVPPHandlesLocked()
 	bound("after a restart of VPP", "wan0", false)
 }
+
+// VALIDATES: lazy InstallPolicy(PolicyRoleCatchAll) for IPv4 IN alone never binds
+// the WAN interface with only 1/4 final entries, and binds only once all 4 catch-all
+// entries (IN/OUT x IPv4/IPv6) are installed (or when desiredFinals already holds all 4).
+// PREVENTS: inbound cleartext leak on IPv6 or outbound traffic when lazy catch-all
+// install binds WAN after only the first of 4 catch-all entries.
+func TestVPPLazyCatchAllNeverBindsWithPartialFinals(t *testing.T) {
+	t.Run("lazy catch-all alone does not bind with 1 of 4", func(t *testing.T) {
+		b, ch := twoWANBackend()
+		b.policyIface = "wan0"
+		finals := testFinals(t, SPActionDiscard)
+
+		// Install only IPv4 IN catch-all (index 0): SPD is created unbound and WAN must NOT bind.
+		if err := b.InstallPolicy(finals[0]); err != nil {
+			t.Fatalf("InstallPolicy(IPv4 IN): %v", err)
+		}
+		if b.spdBound[3] || b.policySwIfIndex != 0 {
+			t.Fatalf("WAN bound after 1/4 catch-all: spdBound=%v policySwIfIndex=%d, want unbound", b.spdBound, b.policySwIfIndex)
+		}
+		if atBind, _ := finalsAtEachBind(ch.sent); len(atBind) != 0 {
+			t.Fatalf("bound %d times after 1/4 catch-all, want 0", len(atBind))
+		}
+
+		// A non-catch-all entry while fewer than 4 catch-all finals are known must still refuse.
+		_, localNet, _ := net.ParseCIDR("192.0.2.0/24")
+		_, remoteNet, _ := net.ParseCIDR("198.51.100.0/24")
+		op := SPParams{
+			Src: localNet, Dst: remoteNet, Dir: SADirOut, Action: SPActionBypass,
+			Role: PolicyRoleOperator, Priority: 100,
+		}
+		if err := b.InstallPolicy(op); !errors.Is(err, ErrPolicyInterfaceUnresolvable) {
+			t.Fatalf("InstallPolicy(operator) with 1/4 finals = %v, want ErrPolicyInterfaceUnresolvable", err)
+		}
+		if b.spdBound[3] {
+			t.Fatal("WAN bound by operator entry with only 1/4 finals")
+		}
+
+		// Install 2/4 and 3/4: still unbound.
+		for _, idx := range []int{1, 2} {
+			if err := b.InstallPolicy(finals[idx]); err != nil {
+				t.Fatalf("InstallPolicy(slot %d): %v", idx, err)
+			}
+			if b.spdBound[3] || b.policySwIfIndex != 0 {
+				t.Fatalf("WAN bound prematurely after %d/4 catch-all entries", idx+1)
+			}
+		}
+
+		// Install 4/4: now WAN binds with all 4 final entries in place.
+		if err := b.InstallPolicy(finals[3]); err != nil {
+			t.Fatalf("InstallPolicy(slot 3): %v", err)
+		}
+		if !b.spdBound[3] || b.policySwIfIndex != 3 {
+			t.Fatalf("WAN not bound after 4/4 catch-all entries: spdBound=%v policySwIfIndex=%d", b.spdBound, b.policySwIfIndex)
+		}
+		if atBind, least := finalsAtEachBind(ch.sent); len(atBind) != 1 || atBind[0] != 4 || least != 4 {
+			t.Errorf("finals at bind %v, least while bound %d, want [4] and 4", atBind, least)
+		}
+	})
+
+	t.Run("lazy catch-all with known desiredFinals installs all 4 before bind", func(t *testing.T) {
+		b, ch := installedLazyPolicyBackend(t)
+		finals := testFinals(t, SPActionDiscard)
+		if err := b.InstallPolicy(finals[0]); err != nil {
+			t.Fatalf("InstallPolicy(IPv4 IN): %v", err)
+		}
+		if !b.spdBound[3] || b.policySwIfIndex != 3 {
+			t.Fatalf("WAN not bound: spdBound=%v policySwIfIndex=%d", b.spdBound, b.policySwIfIndex)
+		}
+		if atBind, least := finalsAtEachBind(ch.sent); len(atBind) != 1 || atBind[0] != 4 || least != 4 {
+			t.Errorf("finals at bind %v, least while bound %d, want [4] and 4", atBind, least)
+		}
+	})
+}
+
+// VALIDATES: a refused reload (!bestEffort) changing unmatched from discard to bypass
+// leaves desiredFinals intact as DISCARD and does not poison policyIface.
+// PREVENTS: a subsequent lazy bind or VPP recovery replaying BYPASS from a commit
+// that was refused.
+func TestVPPRefusedReloadPreservesDesiredFinals(t *testing.T) {
+	assertAllDiscard := func(t *testing.T, finals []SPParams) {
+		t.Helper()
+		if len(finals) != 4 {
+			t.Fatalf("len(desiredFinals) = %d, want 4", len(finals))
+		}
+		for i, f := range finals {
+			if f.Action != SPActionDiscard {
+				t.Errorf("desiredFinals[%d].Action = %v, want SPActionDiscard", i, f.Action)
+			}
+		}
+	}
+
+	bypassFinals := testFinals(t, SPActionBypass)
+
+	t.Run("resolveWANBind fails on reload", func(t *testing.T) {
+		b, _ := twoWANBackend()
+		if bindErr, finalsErr := b.BindPolicyInterface("wan0", testFinals(t, SPActionDiscard), false); bindErr != nil || finalsErr != nil {
+			t.Fatalf("initial bind: %v, %v", bindErr, finalsErr)
+		}
+		bindErr, finalsErr := b.BindPolicyInterface("wan-missing", bypassFinals, false)
+		if bindErr == nil && finalsErr == nil {
+			t.Fatal("BindPolicyInterface(wan-missing) succeeded, want error")
+		}
+		assertAllDiscard(t, b.desiredFinals)
+		if b.policyIface != "wan0" || b.policySwIfIndex != 3 {
+			t.Errorf("policyIface=%q policySwIfIndex=%d, want wan0 and 3", b.policyIface, b.policySwIfIndex)
+		}
+	})
+
+	t.Run("bindSPDToInterface conflict fails on reload", func(t *testing.T) {
+		b, ch := twoWANBackend()
+		if bindErr, finalsErr := b.BindPolicyInterface("wan0", testFinals(t, SPActionDiscard), false); bindErr != nil || finalsErr != nil {
+			t.Fatalf("initial bind: %v, %v", bindErr, finalsErr)
+		}
+		ch.refuseIf = func(msg api.Message) bool {
+			m, ok := msg.(*ipsec.IpsecInterfaceAddDelSpd)
+			return ok && m.IsAdd && m.SwIfIndex == 4
+		}
+		bindErr, finalsErr := b.BindPolicyInterface("wan1", bypassFinals, false)
+		if bindErr == nil && finalsErr == nil {
+			t.Fatal("BindPolicyInterface(wan1) succeeded despite bind conflict, want error")
+		}
+		assertAllDiscard(t, b.desiredFinals)
+		if b.policyIface != "wan0" || b.policySwIfIndex != 3 {
+			t.Errorf("policyIface=%q policySwIfIndex=%d, want wan0 and 3", b.policyIface, b.policySwIfIndex)
+		}
+	})
+
+	t.Run("installPreBindFinalsLocked fails on 4th entry on reload", func(t *testing.T) {
+		b, ch := twoWANBackend()
+		if bindErr, finalsErr := b.BindPolicyInterface("wan0", testFinals(t, SPActionDiscard), false); bindErr != nil || finalsErr != nil {
+			t.Fatalf("initial bind: %v, %v", bindErr, finalsErr)
+		}
+		ch.refuseIf = func(msg api.Message) bool {
+			m, ok := msg.(*ipsec.IpsecSpdEntryAddDelV2)
+			return ok && m.IsAdd && isTestFinal(&m.Entry) && m.Entry.IsOutbound && m.Entry.LocalAddressStart.Af == ip_types.ADDRESS_IP6
+		}
+		bindErr, finalsErr := b.BindPolicyInterface("wan1", bypassFinals, false)
+		if bindErr == nil && finalsErr == nil {
+			t.Fatal("BindPolicyInterface(wan1) succeeded despite final entry refusal, want error")
+		}
+		assertAllDiscard(t, b.desiredFinals)
+		if b.policyIface != "wan0" || b.policySwIfIndex != 3 {
+			t.Errorf("policyIface=%q policySwIfIndex=%d, want wan0 and 3", b.policyIface, b.policySwIfIndex)
+		}
+	})
+
+	t.Run("unbound initial reload failure leaves policyIface and desiredFinals untouched", func(t *testing.T) {
+		b, _ := twoWANBackend()
+		bindErr, finalsErr := b.BindPolicyInterface("wan-missing", bypassFinals, false)
+		if bindErr == nil && finalsErr == nil {
+			t.Fatal("BindPolicyInterface(wan-missing) succeeded, want error")
+		}
+		if b.policyIface != "" || len(b.desiredFinals) != 0 {
+			t.Errorf("policyIface=%q len(desiredFinals)=%d, want empty", b.policyIface, len(b.desiredFinals))
+		}
+	})
+}

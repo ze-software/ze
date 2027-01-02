@@ -453,16 +453,33 @@ func (b *vppBackend) bindPolicyInterfaceLocked(name string, finals []SPParams, b
 }
 
 func (b *vppBackend) bindWANLocked(name string, finals []SPParams, bestEffort bool) (bindErr, finalsErr error) {
-	if len(finals) > 0 {
+	prevFinals := cloneSPParamsSlice(b.desiredFinals)
+	prevIface := b.policyIface
+	prevSwIfIndex := b.policySwIfIndex
+	if len(finals) > 0 && bestEffort {
 		b.desiredFinals = cloneSPParamsSlice(finals)
 	}
 	// Remember the configured WAN interface name when nothing is bound yet so a
 	// late interface that appears before the next apply can bind lazily on the
 	// next InstallPolicy. When an earlier interface is already bound (rebind
-	// from <a> to <b>), keep <a> until <b> succeeds.
+	// from <a> to <b>), keep <a> until <b> succeeds. On !bestEffort error, the
+	// deferred cleanup restores both desiredFinals and policyIface.
 	if b.policySwIfIndex == 0 {
 		b.policyIface = name
 	}
+	defer func() {
+		if bindErr == nil && finalsErr == nil {
+			if len(finals) > 0 {
+				b.desiredFinals = cloneSPParamsSlice(finals)
+			}
+			return
+		}
+		if !bestEffort {
+			b.desiredFinals = prevFinals
+			b.policyIface = prevIface
+			b.policySwIfIndex = prevSwIfIndex
+		}
+	}()
 
 	// Before the interface is looked for, so that the rules of an earlier ze are known, and
 	// go with this one, even when the interface never comes.
@@ -1054,9 +1071,13 @@ func (b *vppBackend) installSPDEntry(swIfIndex uint32, wantAddrs []netip.Addr, e
 		return entry, false, err
 	}
 
-	// When a PolicyRoleCatchAll triggered unbound lazy SPD creation, bind AFTER
-	// the catch-all entry is inside VPP's SPD.
+	// When a PolicyRoleCatchAll triggered unbound lazy SPD creation with no full
+	// pre-bind final set, keep b.spdID unbound until all 4 catch-all entries
+	// (IN/OUT x IPv4/IPv6) are installed.
 	if !b.spdBound[swIfIndex] {
+		if !b.hasAllFourFinalsInSPDLocked() {
+			return entry, true, err
+		}
 		if err := b.bindSPDToInterface(b.policyIface, swIfIndex); err != nil {
 			var rollbackAdded error
 			if addedEntry {
@@ -2245,15 +2266,77 @@ func vppSPDHeldError(name string) error {
 	)
 }
 
+func hasAllFourCatchAllParams(finals []SPParams) bool {
+	var seen [4]bool
+	for i := range finals {
+		f := &finals[i]
+		if f.Role != PolicyRoleCatchAll {
+			continue
+		}
+		if f.Src == nil {
+			continue
+		}
+		if f.Src.IP == nil {
+			continue
+		}
+		slot := 0
+		if f.Src.IP.To4() == nil {
+			slot += 2
+		}
+		switch f.Dir {
+		case SADirIn:
+		case SADirOut:
+			slot++
+		case SADirFwd:
+			continue
+		default:
+			continue
+		}
+		seen[slot] = true
+	}
+	return seen[0] && seen[1] && seen[2] && seen[3]
+}
+
+func (b *vppBackend) hasAllFourFinalsInSPDLocked() bool {
+	var seen [4]bool
+	for i := range b.spdEntries {
+		e := &b.spdEntries[i]
+		if e.SpdID != b.spdID {
+			continue
+		}
+		if !isVPPFinalEntry(e) {
+			continue
+		}
+		slot := 0
+		switch e.LocalAddressStart.Af {
+		case ip_types.ADDRESS_IP4:
+		case ip_types.ADDRESS_IP6:
+			slot += 2
+		default:
+			continue
+		}
+		if e.IsOutbound {
+			slot++
+		}
+		seen[slot] = true
+	}
+	return seen[0] && seen[1] && seen[2] && seen[3]
+}
+
 func (b *vppBackend) ensureSPD(swIfIndex uint32, wantAddrs []netip.Addr, isCatchAll bool) (uint32, spdCreated, map[netip.Addr][]ipsec_types.IpsecSpdEntryV2, []ipsec_types.IpsecSpdEntryV2, error) {
 	var made spdCreated
-	if !b.spdBound[swIfIndex] && !isCatchAll && len(b.desiredFinals) == 0 {
-		return 0, made, nil, nil, opererr.Wrap(
-			ErrPolicyInterfaceUnresolvable,
-			"vpp: Ze puts no IPsec rule in force on "+strconv.Quote(b.policyIface)+", because the rule for all other traffic is not known yet",
-			"without `vpn ipsec unmatched` in VPP, inbound packets that match no rule would pass in the clear",
-			"set vpn ipsec interface <name>",
-		)
+	hasDesiredFinals := hasAllFourCatchAllParams(b.desiredFinals)
+	if !b.spdBound[swIfIndex] {
+		if !isCatchAll {
+			if !hasDesiredFinals {
+				return 0, made, nil, nil, opererr.Wrap(
+					ErrPolicyInterfaceUnresolvable,
+					"vpp: Ze puts no IPsec rule in force on "+strconv.Quote(b.policyIface)+", because the rule for all other traffic is not known yet",
+					"without `vpn ipsec unmatched` in VPP, inbound packets that match no rule would pass in the clear",
+					"set vpn ipsec interface <name>",
+				)
+			}
+		}
 	}
 
 	created, err := b.ensureSPDCreated()
@@ -2279,9 +2362,11 @@ func (b *vppBackend) ensureSPD(swIfIndex uint32, wantAddrs []netip.Addr, isCatch
 	var addedFinals []ipsec_types.IpsecSpdEntryV2
 	if !b.spdBound[swIfIndex] {
 		if isCatchAll {
-			// Let installSPDEntry add this catch-all into unbound b.spdID first,
-			// then bindSPDToInterface right after.
-			return b.spdID, made, addedWANBypass, nil, nil
+			if !hasDesiredFinals {
+				// Let installSPDEntry add this catch-all into unbound b.spdID;
+				// installSPDEntry binds only once all 4 catch-all entries are in.
+				return b.spdID, made, addedWANBypass, nil, nil
+			}
 		}
 		addedFinals, err = b.installPreBindFinalsLocked(b.desiredFinals, false)
 		if err != nil {

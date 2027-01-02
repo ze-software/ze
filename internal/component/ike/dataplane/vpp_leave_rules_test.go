@@ -160,3 +160,83 @@ func TestVPPRulesStayAtAStop(t *testing.T) {
 		t.Error("a stop takes the rules out of a VPP that runs for another moment")
 	}
 }
+
+// VALIDATES: LeaveOldRules restores missing old entries first, re-binds b.found.bound
+// BEFORE unbinding any newly bound interface, and removes new entries last, so
+// VPPSPDID is never bound to 0 interfaces even when the new engine moved to another
+// interface and unbound the old one.
+// PREVENTS: a cleartext window or 0-interface bound SPD after a failed startup that
+// moved to a new WAN interface.
+func TestVPPLeaveOldRulesRebindsFoundInterfacesWithoutZeroBoundWindow(t *testing.T) {
+	v := newStandInVPP(t)
+	oldLetIn := standInOperator(t, 800, "192.0.2.0/24", "203.0.113.0/24", 17)
+	leaveBehind(t, v, SPActionBypass, 2000, oldLetIn)
+
+	b := standInBackend(v)
+	branch := standInPeer(t, "branch", "198.51.100.1", 2000, "10.1.0.0/24", "10.2.0.0/24")
+	if _, err := standInStart(t, b, "wan1", SPActionDiscard, []HeldPeer{branch}); err != nil {
+		t.Fatalf("standInStart(wan1): %v", err)
+	}
+	if len(v.bound) != 1 || v.bound[4] != VPPSPDID {
+		t.Fatalf("before LeaveOldRules bindings = %v, want {4: %d}", v.bound, VPPSPDID)
+	}
+
+	v.changes = nil
+	v.check = func() {
+		if len(v.bound) == 0 {
+			t.Errorf("VPPSPDID left bound to 0 interfaces after change %d (%T)", len(v.changes), v.changes[len(v.changes)-1])
+		}
+	}
+
+	stays, err := b.LeaveOldRules()
+	if err != nil || !stays {
+		t.Fatalf("LeaveOldRules() = (%v, %v), want (true, nil)", stays, err)
+	}
+	if err := b.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+	if len(v.bound) != 1 || v.bound[3] != VPPSPDID {
+		t.Errorf("after LeaveOldRules bindings = %v, want {3: %d}", v.bound, VPPSPDID)
+	}
+	rebindPos, unbindPos, firstBypassRestore, firstNewRemove := -1, -1, -1, -1
+	for i, msg := range v.changes {
+		switch m := msg.(type) {
+		case *ipsec.IpsecInterfaceAddDelSpd:
+			if m.IsAdd && m.SwIfIndex == 3 {
+				rebindPos = i
+			}
+			if !m.IsAdd && m.SwIfIndex == 4 {
+				unbindPos = i
+			}
+		case *ipsec.IpsecSpdEntryAddDelV2:
+			if m.IsAdd && firstBypassRestore < 0 {
+				firstBypassRestore = i
+			}
+			if !m.IsAdd && firstNewRemove < 0 {
+				firstNewRemove = i
+			}
+		}
+	}
+	if rebindPos < 0 || unbindPos < 0 || rebindPos >= unbindPos {
+		t.Errorf("rebindPos=%d unbindPos=%d, want rebind(3) before unbind(4)", rebindPos, unbindPos)
+	}
+	if firstBypassRestore >= 0 && firstBypassRestore >= rebindPos {
+		t.Errorf("firstBypassRestore=%d >= rebindPos=%d, want old entries restored before rebind", firstBypassRestore, rebindPos)
+	}
+	if firstNewRemove >= 0 && firstNewRemove <= unbindPos {
+		t.Errorf("firstNewRemove=%d <= unbindPos=%d, want new entries removed after unbind", firstNewRemove, unbindPos)
+	}
+	if got := v.count(func(e *ipsec_types.IpsecSpdEntryV2) bool {
+		return isVPPFinalEntry(e) && e.Policy == ipsec_types.IPSEC_API_SPD_ACTION_BYPASS
+	}); got != 4 {
+		t.Errorf("restored old BYPASS final entries = %d, want 4", got)
+	}
+	if got := v.count(func(e *ipsec_types.IpsecSpdEntryV2) bool {
+		return isVPPFinalEntry(e) && e.Policy == ipsec_types.IPSEC_API_SPD_ACTION_DISCARD
+	}); got != 0 {
+		t.Errorf("surviving new DISCARD final entries = %d, want 0", got)
+	}
+	if got := v.count(isHoldEntry); got != 2 {
+		t.Errorf("surviving tunnel holds = %d, want 2", got)
+	}
+}

@@ -11,9 +11,12 @@ package dataplane
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 
 	"go.fd.io/govpp/binapi/ipsec_types"
+
+	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
 var _ RulesLeaver = (*vppBackend)(nil)
@@ -47,19 +50,12 @@ func (b *vppBackend) LeaveOldRules() (bool, error) {
 	}
 	b.rulesStay = true
 	var errs []error
-	for swIfIndex := range b.spdBound {
-		if slices.Contains(b.found.bound, swIfIndex) {
-			continue
-		}
-		if err := b.unbindSPD(swIfIndex); err != nil {
-			errs = append(errs, err)
-		}
-	}
 	inVPP, err := b.countSPDEntriesLocked()
 	if err != nil {
-		return true, errors.Join(append(errs, err)...)
+		return true, err
 	}
-	// What was there before, in the form of a dump.
+	// Restore missing old entries before touching interface bindings: DISCARD (and
+	// missing PROTECT turned into DISCARD) first, then BYPASS.
 	was := make(map[ipsec_types.IpsecSpdEntryV2]bool, len(b.found.entries))
 	for _, passes := range [...]bool{false, true} {
 		for i := range b.found.entries {
@@ -82,6 +78,27 @@ func (b *vppBackend) LeaveOldRules() (bool, error) {
 			inVPP[listed]++
 		}
 	}
+	// Re-bind every interface from before that is no longer bound BEFORE unbinding
+	// any interface added by this startup, so VPPSPDID is never left bound to 0 interfaces.
+	for _, swIfIndex := range b.found.bound {
+		if b.spdBound[swIfIndex] {
+			continue
+		}
+		var name textbuf.Buffer
+		name.Str("sw_if_index ").Uint32(swIfIndex)
+		if err := b.bindSPDToInterface(name.String(), swIfIndex); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	for _, swIfIndex := range slices.Sorted(maps.Keys(b.spdBound)) {
+		if slices.Contains(b.found.bound, swIfIndex) {
+			continue
+		}
+		if err := b.unbindSPD(swIfIndex); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	// Remove new entries not in b.found.entries: BYPASS first, then DISCARD.
 	for _, action := range [...]ipsec_types.IpsecSpdAction{
 		ipsec_types.IPSEC_API_SPD_ACTION_BYPASS, ipsec_types.IPSEC_API_SPD_ACTION_DISCARD,
 	} {
