@@ -1,0 +1,124 @@
+# Test: Does a confirmed commit that gives the SSH session that makes it to an IPsec tunnel go
+#       in, cut that session, and come back when nobody confirms?
+#
+# QUESTION: an operator on another host edits the router over eth0. A peer whose tunnel is down
+# gets his address as a remote prefix, and he commits with `commit confirmed`.
+#   1. Does the commit go in, and does the router then drop its answers to his host?
+#   2. When nobody confirms, does the entry that drops them leave the kernel, does the file hold
+#      the earlier configuration, and can he log in again?
+# WHY NOT A UNIT TEST: the kernel drops the answers of a real SSH session, and the window of
+# the daemon has to end with no client left. ipsec-hold-needs-confirm.ci has its session on
+# the loopback, where Linux looks no packet up in the SPD, so a tunnel never cuts that one.
+#
+# VALIDATES: AC-12 of spec-ipsec-hold-before-delivery, the confirmed commit and its way back.
+# PREVENTS: an operator who loses the router with a confirmed commit, because the entry that
+#           drops his session stays in the kernel after the rollback.
+#
+# MUTATION: dropping `s.pruneHolds(dataplane.Get(), cfg)` from applyConfigLocked (apply.go)
+# leaves the entry in the kernel after the rollback, and seq 12 fails.
+#
+# The client has a network namespace of its own. With both ends of the cable in one namespace
+# the kernel would answer the client over lo. The reads of the router go over 127.0.0.1, which
+# no tunnel takes.
+#
+# daemon=root: `ip netns add` mounts a file, which needs root and not only a capability.
+# bpf: the default `vpn ipsec application-override deny` loads a cgroup setsockopt guard.
+option=needs-linux:caps=net-admin,sys-admin,bpf:daemon=root
+option=netns-link:name=eth0:peer=host0:address=192.0.2.1/24
+option=exclusive:group=ipsec-xfrm
+option=storage:value=disk
+# No step has a timeout=: the runner takes one on a step as the limit of the whole test.
+option=timeout:value=150s
+option=env:var=ze_test_ike_port:value=$PORT2
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT
+# The operator's host has no known_hosts file, and 192.0.2.1 is not a loopback address, so
+# its client would refuse the host key (hostKeyCallback). The key is not the subject here.
+option=env:var=ze.ssh.insecure:value=true
+
+tmpfs=hold-comes-back.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main { ip 0.0.0.0; port $PORT; }
+	}
+}
+vpn {
+	ipsec {
+		unmatched bypass
+		esp-group esp-default { lifetime 3600; proposal 1 { encryption aes256; hash sha256; } }
+		ike-group ike-default { key-exchange ikev2; lifetime 28800; proposal 1 { dh-group 14; encryption aes256; hash sha256; } }
+		site-to-site {
+			peer branch {
+				icmp-error-check false
+				ike-group ike-default
+				esp-group esp-default
+				connection-type respond
+				local-address 127.0.0.2
+				remote-address 127.0.0.3
+				traffic-selector 1 { local { prefix 192.0.2.1/32; } remote { prefix 198.18.1.0/24; } }
+				authentication { mode pre-shared-secret; pre-shared-secret test-key-1234; }
+			}
+		}
+	}
+}
+EOF_CONF
+
+# The commit cuts this session, so the answer cannot reach it: the router is read below. The
+# wait only keeps the client open, and seq 11 kills it before the client gives up.
+tmpfs=confirmed.script:terminator=EOF_CONFIRMED
+send set vpn ipsec site-to-site peer branch traffic-selector 1 remote prefix 192.0.2.2/32
+send commit confirmed 30
+wait Confirm within
+kill
+EOF_CONFIRMED
+
+# The first line shows that the answer lists entries at all, so the absence after it counts.
+tmpfs=after.script:terminator=EOF_AFTER
+cli show vpn ipsec dataplane policy | json compact
+has "dst":"198.18.1.0/24"
+lacks "dst":"192.0.2.2/32"
+send commit accept
+wait no confirmed commit is pending
+kill
+EOF_AFTER
+
+# The operator's host.
+cmd=foreground:seq=1:exec=ip netns add zehold$PORT:exit=0
+cmd=foreground:seq=2:exec=ip link set dev host0 netns zehold$PORT:exit=0
+cmd=foreground:seq=3:exec=ip -n zehold$PORT address add 192.0.2.2/24 dev host0:exit=0
+cmd=foreground:seq=4:exec=ip -n zehold$PORT link set dev host0 up:exit=0
+
+cmd=background:seq=5:exec=ze start hold-comes-back.conf:name=daemon:ready=Ze running.
+reject=stderr:pattern=panic
+
+# Before the commit the router answers his host.
+cmd=foreground:seq=6:exec=ip netns exec zehold$PORT ping -n -c 1 -W 5 192.0.2.1:exit=0
+
+# The confirmed commit goes in, and the router drops what it sends to his host.
+cmd=background:seq=7:exec=ip netns exec zehold$PORT le test fixture plugin/session-editor 192.0.2.1:$PORT hold-comes-back.conf confirmed.script:name=operator
+cmd=foreground:seq=8:exec=le test fixture daemon/await-answer '"dst":"192.0.2.2/32"' "show vpn ipsec dataplane policy | json compact":exit=0
+cmd=foreground:seq=9:exec=ip netns exec zehold$PORT ping -n -c 2 -W 1 192.0.2.1:exit=1
+cmd=stop:seq=11:name=operator:signal=kill
+
+# Nobody confirms. The rollback takes the entry out of the kernel.
+cmd=foreground:seq=12:exec=le test fixture daemon/await-absent '"dst":"192.0.2.2/32"' "show vpn ipsec dataplane policy | json compact":exit=0
+
+# The operator is back, from the same host.
+cmd=foreground:seq=13:exec=ip netns exec zehold$PORT le test fixture plugin/session-editor 192.0.2.1:$PORT hold-comes-back.conf after.script:exit=0
+expect=stderr:contains=OK: session editor script completed
+
+cmd=stop:seq=14:name=daemon:signal=term
+cmd=foreground:seq=15:exec=ip netns delete zehold$PORT:exit=0
+
+expect=file:path=hold-comes-back.conf:contains=198.18.1.0/24
+expect=file:path=hold-comes-back.conf:not-contains=192.0.2.2/32
