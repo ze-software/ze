@@ -699,7 +699,9 @@ func chainMatchesKernel(family nftables.TableFamily, kc *nftables.Chain, dc *fir
 //     dynamic sets directly from the kernel snapshot for rule lowering.
 //  6. Add desired flowtables, ct helpers, and new/recreated chains.
 //  7. Add all desired rules to every desired chain.
-func (b nftBatch) applyTableInPlace(tbl *firewall.Table, snap *inPlaceTableSnapshot) error {
+func (b nftBatch) applyTableInPlace(bound *firewall.Table, snap *inPlaceTableSnapshot) error {
+	onDevices := bound.OnDevices()
+	tbl := &onDevices
 	t := snap.table
 
 	// 1. Flush every existing chain first to drop rule references.
@@ -800,7 +802,9 @@ func (b nftBatch) applyTableInPlace(tbl *firewall.Table, snap *inPlaceTableSnaps
 	return nil
 }
 
-func (b nftBatch) applyTable(tbl *firewall.Table) error {
+func (b nftBatch) applyTable(bound *firewall.Table) error {
+	onDevices := bound.OnDevices()
+	tbl := &onDevices
 	family, err := lowerFamily(tbl.Family)
 	if err != nil {
 		return err

@@ -584,6 +584,9 @@ func validateConfiguredFirewallTables(cfg *firewallConfig) error {
 		if err := refuseZeMarkSets(cfg.Tables); err != nil {
 			return err
 		}
+		if err := refuseSelectedPatterns(cfg); err != nil {
+			return err
+		}
 	}
 	if err := ValidateTables(cfg.HelperTables); err != nil {
 		return fmt.Errorf("system conntrack module: %w", err)

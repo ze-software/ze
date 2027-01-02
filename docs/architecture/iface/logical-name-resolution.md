@@ -235,6 +235,14 @@ or loop settings, or releases existing sessions.
 <!-- source: internal/component/bfd/session_identity.go -- canonicalRequest -->
 <!-- source: internal/component/bfd/bfd.go -- applyPinned, pluginService.EnsureSession, resolveLoopDevices -->
 
+The firewall binds each interface that its tables name once in each load, through
+`ResolveDevice`, and on VPP through `ResolveForBackend`, which does not hide the error
+for a name with no selector. Only `ErrInterfaceNotFound` ends a rule there: every other error keeps
+the device of the running table, because a drop that stops matching opens the router
+([the device of an interface](../firewall/README.md#the-device-of-an-interface)).
+
+<!-- source: internal/component/firewall/binding.go -- bindTables, tableBinder.ask, resolveDevice -->
+
 The DHCP server binds the same way VRRP does. Each `listen-interface` is a
 logical name, so `listenInterface` resolves it through `ResolveDevice` before
 `SO_BINDTODEVICE`, and the request loop writes a reply's neighbor entry on the

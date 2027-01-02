@@ -133,6 +133,40 @@ When a caller needs its own failure finding instead of the VPP-restart finding, 
 <!-- source: internal/plugins/firewall/vpp/restored_linux.go -- followRestoredInterfaces -->
 <!-- source: internal/plugins/firewall/vpp/nat_events_linux.go -- followNATInterfaceEvents, natEventFollower -->
 
+## The device of an interface
+
+A table of the configuration names an interface as the operator did, and a dataplane knows the device. `Table.ConfiguredNames` marks such a table. Its owner sets it: the parser for every table of the `firewall` block, `BuildVRFConntrackTables` for the conntrack zones, and the IRR plugin for its bindings. Every other owner writes devices, and a contributed section does too, so those tables have no mark and are written as they are.
+
+`bindTables` gives each marked table a `Binding`: the device of each interface that the table names. It runs once in each pass, on the merged copy, before the verifier and the backend (`applyMerged`), and in `TableRestore.Prepare` for a live restore. The registry keeps the tables unbound, so each pass asks again.
+
+| `resolveDevice` answers | The binding has | The rule |
+|---|---|---|
+| A device | That device | Takes its packets |
+| The name itself | The name | Takes the packets of the device with that name |
+| `ErrInterfaceNotFound` | No device | Stays at its place and matches nothing |
+| Any other error: several cards with one MAC address, or interfaces that cannot be read | The device that a running table has for the name, or none | Stays as it was, and `doctor-firewall-interface-device` says so |
+
+On the kernel `resolveDevice` is `iface.ResolveDevice`. On VPP it asks VPP for each interface (`iface.ResolveForBackend`), for three reasons. An interface with no selector has a name there that VPP chose, such as `ipip0` for the tunnel `branch`. `iface.ResolveDevice` hides the error for such a name and answers the name. And it answers from a cache that a deletion by Ze does not clear, because VPP then sends no event. So a tunnel that a commit deletes has no device, and its NAT does not go to the next tunnel that VPP calls `ipip0`. An interface that VPP has not made yet has none either: NAT on it is pending under its configured name, and the event of its creation loads the rules again. When the interfaces that Ze manages are not those of VPP, a name with no selector is its own device, and the backend looks for it in VPP.
+
+One call of `bindTables` asks for 10 seconds at most, checked before each question, because every other load waits for it. The names that are left are answered as in the last row. A pass that the dataplane refuses binds again without the unanswered tables of other owners, and it can do both once more to put the previous tables back. So a pass calls it four times at most, for 40 seconds, and the last answer of each call comes on top.
+
+The last row raises one finding for each interface on the report bus and in the log, after the pass released the lock. It names the cause and the fix for it: several cards with one MAC address, interfaces that cannot be read, or the 10 seconds that are spent. It describes the tables that the dataplane holds, so a pass that is refused or queued changes no finding. It is raised once while it lasts, and it goes when a pass finds the device or when no rule names the interface.
+
+The model keeps the name of the configuration, so `show firewall ruleset`, the groups, the trace and the web page print it. `Table.OnDevices` answers the table as the kernel backend writes it. An absent card leaves a set, a flowtable and the members of an instance. Its single match compares with `/`, which Linux refuses as a device name. An empty name would match a packet with no input device, such as one that the router sends. A name that no entry declares is its own device, and a pattern such as `ppp*` is compared with the names of the kernel.
+
+A flowtable also needs its device to exist, because Linux before v6.16 refuses it otherwise. The pass asks `iface.GetLink`, and keeps the kernel index in the binding. A device that does not exist is left out. When one goes, the kernel takes it out by itself, so the pass keeps the index, marks it gone, and the table compares equal. A table that is written for another reason forgets the index. The device that comes back writes the table, whatever its index is.
+
+A member of a network instance is in the binding of a table only when a match of the table reads the members, so a change of its card writes no other table. VPP reads the members of every table.
+
+With the kernel backend, the check of a commit refuses a pattern that fits the name of an interface with a `mac match` or an `os-name`, or of its VLAN. The pattern would match no packet of it. The refusal gives the commands for an interface group.
+<!-- source: internal/component/firewall/binding.go -- bindTables, resolveDevice, bindingEqual, Table.InterfaceDevice, Table.OnDevices, BoundDevice, AbsentDevice -->
+<!-- source: internal/component/firewall/binding_report.go -- deviceDoubts.report, doubtCause -->
+<!-- source: internal/component/firewall/validate_interface_pattern.go -- refuseSelectedPatterns -->
+<!-- source: internal/component/firewall/register_contribution.go -- parseContribution -->
+<!-- test: internal/component/firewall/binding_test.go TestTableIsBoundOnceForEachOwner, TestVPPIsAskedForEachInterface, TestInterfaceThatIsGoneLosesItsDevice, TestUnknownDeviceIsAFinding, TestEachCauseHasItsFix, TestFlowtableFollowsTheLifeOfADevice, TestDeviceBackWithItsIndexIsWritten, TestOnDevicesWritesEveryForm, TestBindingHasOneTimeBudget, TestPatternOverASelectedInterfaceIsRefused -->
+<!-- test: internal/component/firewall/plugins/irr/interface_leaves_test.go TestEveryFirewallLeafFollowsItsInterface -->
+<!-- test: internal/plugins/firewall/nft/binding_integration_linux_test.go TestBoundNamesReachTheKernelRule, TestNewDeviceKeepsLearnedEntries -->
+
 ## Marks reserved for Ze's routing
 
 With the kernel backend, the check of the configured tables refuses a `mark-set` that can give a packet a mark of `0x50000` to `0x5ffff` (policy routing) or `0x5a000000` to `0x5a00ffff` (the MPLS bypass). A routing rule reads the mark whichever chain wrote it, so the check covers every chain, and it does not depend on a policy. It reads the firewall config only: `ze_pr` sets such marks on purpose and comes in through the registry. The ranges and the test of a value and mask are in `internal/core/iprule`.

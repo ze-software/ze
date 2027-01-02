@@ -836,6 +836,49 @@ flag/mask summaries (such as `tcp flags 0x2/0x6` and `tcp flags 0x0/0x6`).
 <!-- source: internal/plugins/firewall/nft/lower_linux.go -- lowerTCPFlagsMatch -->
 <!-- source: internal/plugins/firewall/vpp/translate.go -- applyMatch -->
 
+### The card of an interface
+
+A rule names an interface of the configuration, and it acts on the card of that
+interface, whatever Linux or VPP calls the card:
+
+```
+interface {
+    ethernet uplink {
+        mac { match a0:36:9f:12:34:56; }
+    }
+}
+firewall {
+    table filter {
+        family inet;
+        chain input {
+            type filter; hook input; priority 0; policy accept;
+            term no-telnet {
+                when { input-interface uplink; protocol tcp; destination-port 23; }
+                then { drop; }
+            }
+        }
+    }
+}
+```
+
+This holds for `input-interface`, `output-interface` and NAT, for the members of an
+interface group and of a network instance, for the devices of a `flowtable`, for a VLAN
+such as `uplink.100`, and for `firewall irr interface`. `show firewall ruleset`,
+`show firewall group` and `show firewall trace` print `uplink`. `ze firewall show` reads
+the kernel, so it prints the name that Linux gives the card.
+
+Ze finds the card each time that it loads the rules, at a start and at a commit.
+
+| Ze finds | The rules on `uplink` |
+|---|---|
+| The card | Act on it |
+| No card with this MAC address | Stay in the ruleset and match no packet, also when Linux calls another card `uplink`. A flowtable and an interface group are without it |
+| Two cards with this MAC address, or interfaces that cannot be read | Stay on the card that they had. After a start they have none, and match no packet. `ze show warnings` and the log have a warning with the code `doctor-firewall-interface-device` |
+
+A `flowtable` is also without a device that does not exist at the load, such as a PPPoE
+client whose session is down. Its connections take the ordinary path through the rules.
+<!-- source: internal/component/firewall/binding.go -- bindTables, Table.OnDevices -->
+
 ### Interface Wildcard
 
 A trailing `*` on an interface name produces a prefix match. For example,
@@ -850,6 +893,18 @@ rule. Do not write `ppp*` for the client: the kernel names `pppN` only the
 subscriber sessions of an L2TP LNS or a PPPoE access concentrator, which have
 no configured name. On such a box, `ppp*` matches the subscribers and never the
 client.
+
+The kernel compares a pattern with its own names, and not with those of your
+configuration. So with the kernel backend a commit refuses a pattern that fits the
+name of an interface with a `mac match` or an `os-name`, or the name of its VLAN,
+such as `"up*"` beside `ethernet uplink { mac { match a0:36:9f:12:34:56; } }`. Put the
+interface in a group and name the group:
+
+```
+set policy interface-group up-interfaces interface [ uplink ]
+set firewall table filter chain input term no-telnet when input-interface @up-interfaces
+```
+<!-- source: internal/component/firewall/validate_interface_pattern.go -- refuseSelectedPatterns -->
 <!-- source: internal/component/l2tp/ppp/kernel/devppp_linux.go -- DevPPPSetup -->
 <!-- source: internal/plugins/firewall/nft/lower_linux.go -- lowerIfaceMatch -->
 
@@ -1401,7 +1456,7 @@ under `policy` by type and keep the `@<name>` reference on the firewall term:
 |---|---|---|
 | `type ipv4` or `type ipv6` (with or without `flags-interval`) | `policy address-group <name> { cidr [ ... ]; }` | IPv4 and IPv6 prefixes and bare hosts may share one group; the firewall sets `flags interval` automatically. Keep prefixes canonical (no host bits). |
 | `type inet-service` | `policy port-group <name> { port [ ... ]; }` | Accepts single ports (`80`) and inclusive ranges (`8080-8090`), one per entry; the firewall sets `flags interval` when any range is present. |
-| `type ifname` | `policy interface-group <name> { interface [ ... ]; }` | Exact Linux interface names (1-15 bytes, no `*` wildcard). |
+| `type ifname` | `policy interface-group <name> { interface [ ... ]; }` | Exact interface names of the configuration (1-15 bytes, no `*` wildcard). |
 | `type mark` | `policy mark-group <name> { mark [ ... ]; }` | Unsigned 32-bit decimal or `0x` hex marks without masks (definition only; no firewall match reads it yet). |
 | `type ether` | `policy mac-group <name> { mac [ ... ]; }` | Six colon-separated hex octets (definition only; no firewall match reads it yet). |
 

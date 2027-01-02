@@ -445,8 +445,8 @@ its own `@<name>` namespace and tab completion scoped to its kind:
 - `port-group <name> { port [ 80 443 8080-8090 ]; }` (`policy:port-member`) —
   single decimal ports and inclusive ranges (`1-65535`), one per entry (no
   comma-lists).
-- `interface-group <name> { interface [ eth0 eth1 ]; }`
-  (`policy:interface-member`) — exact Linux interface names (`1-15` bytes, no
+- `interface-group <name> { interface [ uplink printer ]; }`
+  (`policy:interface-member`) — exact interface names of the configuration (`1-15` bytes, no
   trailing `*` wildcard).
 - `mark-group <name> { mark [ 100 0x200 ]; }` (`policy:mark-member`) —
   unsigned 32-bit decimal or `0x` hex marks without masks (definition only; no

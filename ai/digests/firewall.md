@@ -63,9 +63,12 @@ resolved prefixes → dynamic nftables interval sets, i.e. "address groups").
    (`commit_observer.go`, `applyObserved`) runs just before `backend.Apply` and
    hears its outcome after, inside `reconcileMu`; the IKE engine's holds the ESP
    form fast path off while the commit lands.
+   Before the verifier, `bindTables` (`binding.go`) gives each table with
+   `ConfiguredNames` the device of every interface that it names.
+   `TableRestore.Prepare` does the same. The model keeps the configured names.
 8. **nftables Apply.** `internal/plugins/firewall/nft/backend_linux.go`: list current `ze_*`
    tables (`ListTables`, line 44), delete only tables this Apply owns
-   (`shouldDeleteTable`, line 73), then `applyTable` per table (line 92), **Sets are applied
+   (`shouldDeleteTable`, line 73), then `applyTable` per table (line 92), which first takes `Table.OnDevices`, **Sets are applied
    before Chains** (lines 102-114) so `MatchInSet` lowering can resolve the kernel-assigned set
    ID from the `sets` map handed to `addChainRules`. **Every chain is added (`addChain`)
    before any chain's rules (`addChainRules`)**: the kernel resolves a `jump` or `goto`

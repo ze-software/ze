@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | ready |
+| Status | in-progress |
 | Scope | plugin |
 | Priority | P1 |
 | Subsystem | forwarding |
@@ -13,7 +13,7 @@
 | Handoff | - |
 | Design tier | development tier |
 | Implementation tier | development tier |
-| Updated | 2027-01-01 |
+| Updated | 2027-01-02 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 

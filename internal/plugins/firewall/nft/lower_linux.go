@@ -1751,11 +1751,8 @@ func isEnslavedMember(topo *firewall.NetworkTopology, name string) bool {
 
 func lowerIfaceInclusion(ctx *lowerCtx, key expr.MetaKey, names []string) ([]expr.Any, error) {
 	if len(names) == 0 {
-		// No interface can match an empty device name.
-		return []expr.Any{
-			&expr.Meta{Key: key, Register: 1},
-			&expr.Cmp{Op: expr.CmpOpEq, Register: 1, Data: make([]byte, 16)},
-		}, nil
+		// Not an empty name: a packet that has no such device is compared as one.
+		return lowerIfaceMatch(key, firewall.AbsentDevice, false)
 	}
 	if len(names) == 1 {
 		return lowerIfaceMatch(key, names[0], false)

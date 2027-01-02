@@ -9,11 +9,13 @@ import (
 
 type restoreRecordingBackend struct {
 	recordingBackend
+	previous []Table
 	prepared []Table
 	plan     restoreRecordingPlan
 }
 
-func (b *restoreRecordingBackend) PrepareTableRestore(_ context.Context, _, candidate []Table, _ string) (TableRestoreBackendPlan, error) {
+func (b *restoreRecordingBackend) PrepareTableRestore(_ context.Context, previous, candidate []Table, _ string) (TableRestoreBackendPlan, error) {
+	b.previous = previous
 	b.prepared = candidate
 	return &b.plan, nil
 }

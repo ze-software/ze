@@ -5198,6 +5198,7 @@ Cross-component coupling follows a strict hierarchy:
 | cmd (protocol-agnostic) | audit, config/yang, plugin, plugin/dispatch, plugin/server |
 | config | config/loginservice, plugin, plugin/registry, command |
 | config/loginservice | none (stdlib-only leaf: login-service name registry imported by `aaa`, `internal/component/api/rest`, `internal/component/api/grpc`, `config`, `gnmi`, `lg`, `mcp`, `ssh`, `web`) |
+| firewall | command, command/registry, config (and config/storage, config/system, config/transaction, config/yang), iface (`ResolveDevice`, `GetLink` and `EnsureBackend`: the device of each interface that a table names), plugin, plugin/dispatch, plugin/process, plugin/registry, plugin/server, policy, resolve/irr (and resolve/irr/store, for the `firewall-irr` plugin), sysctl/events |
 | gnmi | aaa, api, audit, command, config, config/loginservice, config/yang, plugin, plugin/dispatch |
 | hub | everything (orchestrator) |
 | iface | config/yang, plugin, plugin/registry |

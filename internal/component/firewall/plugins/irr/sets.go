@@ -303,9 +303,10 @@ func buildIfaceTables(ps prefixLists, bindings []ifaceBinding) []firewall.Table 
 	}
 
 	return []firewall.Table{{
-		Name:   ifaceTableName,
-		Family: firewall.FamilyInet,
-		Sets:   sets,
+		Name:            ifaceTableName,
+		Family:          firewall.FamilyInet,
+		ConfiguredNames: true, // A binding names an interface of the configuration.
+		Sets:            sets,
 		Chains: []firewall.Chain{{
 			Name:     ifaceChainName,
 			IsBase:   true,

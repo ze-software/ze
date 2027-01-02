@@ -54,6 +54,7 @@ type TableRestore struct {
 	replacements       map[string][]Table
 	desired            map[string][]Table // The set of each owner in merged.
 	merged             []Table
+	doubts             *deviceDoubts // What the binding of merged could not tell.
 	stageRevision      uint64
 	revision           uint64
 	outcome            TableRestoreOutcome
@@ -202,7 +203,8 @@ func (r *TableRestore) acquireWriter(ctx context.Context) error {
 }
 
 // Prepare builds and verifies the one complete table merge, holding the
-// firewall writer before the first mutation can reach the kernel. It requires
+// firewall writer before the first mutation can reach the kernel. It binds the
+// interfaces to their devices, as applyMerged does for an ordinary pass. It requires
 // an explicit replacement (possibly nil) for each staged owner. Settle must
 // release the reservation even if preparation refuses.
 func (r *TableRestore) Prepare(ctx context.Context, replacements map[string][]Table, receipt string) error {
@@ -240,6 +242,7 @@ func (r *TableRestore) Prepare(ctx context.Context, replacements map[string][]Ta
 			return fmt.Errorf("firewall: restore table %q has no provider for set %q", r.merged[i].Name, set)
 		}
 	}
+	r.doubts = bindTables(r.merged, LastApplied(), r.backendName)
 	if r.verify != nil {
 		if err := r.verify(r.merged); err != nil {
 			return fmt.Errorf("firewall: restore table verification: %w", err)
@@ -346,6 +349,9 @@ func (r *TableRestore) Settle() error {
 	restoreWriters.restore = nil
 	notifyTableWriters()
 	restoreWriters.Unlock()
+	if r.outcome == TableRestoreCandidate {
+		r.doubts.report()
+	}
 	if r.outcome == TableRestoreCandidate && r.acceptConfig != nil {
 		r.acceptConfig()
 	}

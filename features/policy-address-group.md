@@ -38,7 +38,7 @@ from any leaf or list key carrying the matching typed typedef:
 - `policy port-group <name> { port [ ... ]; }` (`policy:port-member`) for
   decimal ports and inclusive ranges (`1-65535`).
 - `policy interface-group <name> { interface [ ... ]; }` (`policy:interface-member`)
-  for exact Linux interface names (`1-15` bytes, no `*` wildcard).
+  for exact interface names of the configuration (`1-15` bytes, no `*` wildcard).
 - `policy mark-group <name> { mark [ ... ]; }` (`policy:mark-member`) for
   unsigned 32-bit decimal or `0x` hexadecimal marks without masks (definition
   only, no firewall match reads it yet).

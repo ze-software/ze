@@ -250,6 +250,9 @@ func sortedTreeKeys(m map[string]*config.Tree) []string {
 	return keys
 }
 
+// collectTreeEthernetAliases answers the other form of each of members that an ethernet entry
+// with an os-name declares: the os-name for its name, and its name for the os-name. A term can
+// be written with either. A VLAN unit has the forms of its entry.
 func collectTreeEthernetAliases(tree *config.Tree, members []string) []string {
 	ifaceTree := tree.GetContainer("interface")
 	if ifaceTree == nil {
@@ -279,10 +282,12 @@ func collectTreeEthernetAliases(tree *config.Tree, members []string) []string {
 			continue
 		}
 		for _, m := range members {
-			if m == osName {
-				aliases = append(aliases, ethName)
-			} else if vlan, hasVLAN := strings.CutPrefix(m, osName+"."); hasVLAN {
-				aliases = append(aliases, ethName+"."+vlan)
+			for _, form := range [][2]string{{ethName, osName}, {osName, ethName}} {
+				if m == form[0] {
+					aliases = append(aliases, form[1])
+				} else if vlan, hasVLAN := strings.CutPrefix(m, form[0]+"."); hasVLAN {
+					aliases = append(aliases, form[1]+"."+vlan)
+				}
 			}
 		}
 	}

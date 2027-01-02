@@ -6703,7 +6703,9 @@ binary holds none:
   another owner reserved, and a `ze_` name no owner reserved (an operator's
   firewall table), are refused. A section with no `firewall` table map is
   refused rather than read as the withdrawal of every table: the withdrawal is
-  an explicit empty table map.
+  an explicit empty table map. An interface name in the section is the name of a
+  device: Ze writes it as it is, and looks for no `mac match` or `os-name`.
+<!-- source: internal/component/firewall/register_contribution.go -- parseContribution -->
 <!-- source: internal/component/iface/device_owner.go -- MustGrantOwnedDeviceNames, RefuseUngrantedDeviceOwner -->
 <!-- source: internal/component/firewall/contribution.go -- refuseOwnerWithoutReservation, refuseUnreservedContribution -->
 <!-- source: internal/component/firewall/register_contribution.go -- refuseSectionWithoutTableMap -->

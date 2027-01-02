@@ -78,7 +78,8 @@ type plannedDNAT struct {
 type natInstancePlan struct {
 	InstanceName        string
 	VrfID               uint32
-	OutsideInterface    string
+	OutsideInterface    string // As the configuration names it.
+	OutsideDevice       string // What VPP calls it, or empty when VPP has no such interface.
 	OutsideTermLocation string
 	SourceKind          natSourceKind
 	SNATStart           netip.Addr
@@ -229,6 +230,7 @@ func planNAT(desired []firewall.Table) (natPlan, error) {
 				InstanceName:        instName,
 				VrfID:               vrfID,
 				OutsideInterface:    src.oif,
+				OutsideDevice:       boundDevice(desired, src.oif),
 				OutsideTermLocation: src.location,
 				SourceKind:          src.kind,
 			}
@@ -1277,10 +1279,25 @@ func natActionDisplayName(a firewall.Action) string {
 	}
 }
 
+// boundDevice answers the device of an interface that a table of desired names, and "" when no
+// device has it. Tables that no pass has bound, as the check of a commit has them, answer the
+// name itself.
+func boundDevice(desired []firewall.Table, name string) string {
+	for i := range desired {
+		if bound, ok := desired[i].Binding[name]; ok {
+			return bound.Name
+		}
+	}
+	return name
+}
+
+// interfaceInstanceInfo answers the instance that has ifaceName as a member, under this name or
+// under another name of the same device.
 func interfaceInstanceInfo(desired []firewall.Table, ifaceName string) (string, uint32) {
 	if ifaceName == "" {
 		return instanceDefaultName, 0
 	}
+	device := boundDevice(desired, ifaceName)
 	for i := range desired {
 		topo := desired[i].Topology
 		if topo == nil {
@@ -1289,6 +1306,12 @@ func interfaceInstanceInfo(desired []firewall.Table, ifaceName string) (string, 
 		for j := range topo.Instances {
 			inst := &topo.Instances[j]
 			if slices.Contains(inst.Members, ifaceName) {
+				return inst.Name, inst.TableID
+			}
+			if device == "" {
+				continue
+			}
+			if slices.ContainsFunc(inst.Members, func(member string) bool { return boundDevice(desired, member) == device }) {
 				return inst.Name, inst.TableID
 			}
 		}

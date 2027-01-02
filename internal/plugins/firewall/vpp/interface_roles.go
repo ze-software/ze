@@ -118,8 +118,8 @@ func topologyFromCandidateTree(candidate *config.Tree) (firewall.NetworkTopology
 	if !ok {
 		return firewall.NetworkTopology{}, false
 	}
-	// Preserve both logical ethernet names and os-name device aliases in Members
-	// so NAT terms referencing either form match the owning instance.
+	// Members are names of the configuration. Add the other form of each, so that a NAT term
+	// written with the name or with the os-name matches the owning instance.
 	for i := range topo.Instances {
 		inst := &topo.Instances[i]
 		extras := collectTreeEthernetAliases(candidate, inst.Members)

@@ -126,8 +126,8 @@ func usage() {
 		Sections: []helpfmt.HelpSection{{
 			Title: "Commands",
 			Entries: []helpfmt.HelpEntry{
-				{Name: "show", Desc: "Show all ze_* firewall tables"},
-				{Name: "show table <name>", Desc: "Show a single table"},
+				{Name: "show", Desc: "Show all ze_* firewall tables, with the system's interface names"},
+				{Name: "show table <name>", Desc: "Show a single table, with the system's interface names"},
 				{Name: "counters", Desc: "Show packet/byte counters"},
 				{Name: "counters <table>", Desc: "Show counters for a specific table"},
 			},

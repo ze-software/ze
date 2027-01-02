@@ -1185,16 +1185,16 @@ type SetElement struct {
 	IntervalEnd bool          // marks the exclusive upper bound of an interval range
 }
 
-// NetworkInstanceTopology records one named network instance and its resolved
-// kernel table ID and member interface device names for firewall lowering and
-// VPP verification.
+// NetworkInstanceTopology records one named network instance, its kernel table ID
+// and the names that the configuration gives its member interfaces, for firewall
+// lowering and VPP verification. Table.Binding holds the device of each member.
 type NetworkInstanceTopology struct {
 	Name    string
 	TableID uint32
 	Members []string
 }
 
-// NetworkTopology carries resolved network-instance and default-instance
+// NetworkTopology carries the network-instance and default-instance
 // interface membership from configuration for firewall backends. It is runtime
 // metadata attached to desired Table values and ignored on kernel readback.
 type NetworkTopology struct {
@@ -1235,6 +1235,15 @@ type Table struct {
 	Flowtables []Flowtable
 	CtHelpers  []CtHelper
 	Topology   *NetworkTopology
+
+	// ConfiguredNames says that the interface names in this table are names of the
+	// configuration, and a pass has to find the device of each (bindTables). The owner of
+	// the table sets it. A table without it names devices, which are written as they are.
+	ConfiguredNames bool
+
+	// Binding holds the device of each interface that the table names, by that name. nil
+	// until a pass binds the table.
+	Binding map[string]BoundDevice
 }
 
 // Validate checks that the table has a valid name and family.

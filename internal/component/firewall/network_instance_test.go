@@ -25,10 +25,12 @@ func (r *readbackBackend) Apply(desired []Table) error {
 	if err := r.countingBackend.Apply(desired); err != nil {
 		return err
 	}
-	// Simulate kernel readback: no Topology runtime metadata.
+	// Simulate kernel readback: no Topology, no mark and no binding.
 	stripped := CloneTables(desired)
 	for i := range stripped {
 		stripped[i].Topology = nil
+		stripped[i].ConfiguredNames = false
+		stripped[i].Binding = nil
 	}
 	r.last = stripped
 	return nil
@@ -140,7 +142,7 @@ func TestNetworkInstanceFirewallValidation(t *testing.T) {
 		require.NotNil(t, topo)
 		assert.Equal(t, []NetworkInstanceTopology{
 			{Name: "blue", TableID: 1002, Members: []string{"eth2"}},
-			{Name: "red", TableID: 1001, Members: []string{"eth0.100", "eth1"}},
+			{Name: "red", TableID: 1001, Members: []string{"eth0.100", "wan"}},
 		}, topo.Instances)
 		assert.Equal(t, []string{"eth0", "eth3"}, topo.DefaultInterfaces)
 		assert.True(t, cfg.StaticTables[0].Equal(cfg.Tables[0]))
@@ -299,7 +301,7 @@ func TestNetworkInstanceFirewallValidation(t *testing.T) {
 		assert.Equal(t, Set{
 			Name:     "vrf_zone_1001",
 			Type:     SetTypeIfname,
-			Elements: []SetElement{{Value: "red"}, {Value: "eth0.100"}, {Value: "eth1"}},
+			Elements: []SetElement{{Value: "red"}, {Value: "eth0.100"}, {Value: "wan"}},
 		}, ct.Sets[1])
 
 		require.Len(t, ct.Chains, 3)
@@ -364,6 +366,6 @@ func TestNetworkInstanceFirewallValidation(t *testing.T) {
 		}, &activeCfg, nil, slogutil.DiscardLogger())
 		require.NoError(t, err)
 		assert.Empty(t, *applied)
-		assert.Equal(t, []string{"eth0", "eth0.100", "eth1", "eth2", "eth3"}, activeCfg.Load().Topology.DefaultInterfaces)
+		assert.Equal(t, []string{"eth0", "eth0.100", "eth2", "eth3", "wan"}, activeCfg.Load().Topology.DefaultInterfaces)
 	})
 }

@@ -286,8 +286,9 @@ orphan removal.
 `ACLInterfaceSetACLList` REPLACES the entire ACL vector on an interface. The
 backend therefore reads the existing bindings with `ACLInterfaceListDump`, strips
 the ze-owned indexes, merges in the new ze ACLs whose instance scope matches that
-interface (`interfaceInstanceMap` resolves each VPP `SwIfIndex` via `ze:<name>`
-tag first and native name second, defaulting unassigned interfaces to
+interface (`interfaceInstanceMap` takes the
+[device of each member](README.md#the-device-of-an-interface) and finds its VPP
+`SwIfIndex` by the native name first and the `ze:<name>` tag second, defaulting unassigned interfaces to
 `default`), and writes back. That preserves an ACL some other system bound to
 the same interface and keeps each VRF's ACLs isolated to its own member
 interfaces while live reloads add, update, unbind, or delete per-instance ACLs
@@ -603,18 +604,25 @@ interfaces, and VRF NAT tables (`nat44EdVrfTablesDump`).
   or non-zero global plugin `insideVrf`/`outsideVrf`, while permitting Ze-owned
   per-instance VRF NAT tables (`Nat44EdAddDelVrfTable` /
   `Nat44EdAddDelVrfRoute`) matching `ze-nat/outside` ownership records. It finds
-  each instance's outside interface by Ze's `ze:<name>` tag
-  (`vpp.InterfaceTagName`) or VPP's native name and refuses any live
+  each instance's outside interface by the device that the pass bound to it
+  (`natInstancePlan.OutsideDevice`), compared with VPP's native name and then
+  with Ze's `ze:<name>` tag (`vpp.InterfaceTagName`). A bound device is the
+  native name, so the port that VPP calls `ipip0` is found although the operator
+  named another tunnel `ipip0`, and so is a DPDK port with a `mac match`, which
+  has no tag. The tag finds an interface whose device is still its configured
+  name ([the device of an interface](README.md#the-device-of-an-interface)). It also refuses any live
   `masquerade` interface with more than one IPv4 address.
-- Any configured outside interface that does not exist in VPP yet is added to
-  `pendingOutsideIfaces`, skips writes for that instance alone, and `setNATState`
+- Any configured outside interface that no device has, or that does not exist in
+  VPP yet, is added to `pendingOutsideIfaces` under its configured name, skips writes for that instance alone, and `setNATState`
   raises `doctor-firewall-vpp-nat-pending`.
 - Any foreign VRF table/route, pool address, interface-bound pool entry, or NAT
   interface feature outside Ze's records refuses the apply before any write. Any
   foreign static mapping colliding on a wanted `(vrfID, externalAddr, protocol,
   externalPort)` refuses it too. Each refusal prints a length-bounded label and
   the exact `vppctl` removal command.
-<!-- source: internal/plugins/firewall/vpp/nat_read_linux.go -- readNATState, resolveOutsideInterface, refuseForeignNATState, boundVPPText -->
+<!-- source: internal/plugins/firewall/vpp/nat_read_linux.go -- readNATState, refuseForeignNATState, boundVPPText -->
+<!-- source: internal/plugins/firewall/vpp/backend_linux.go -- findVPPInterface -->
+<!-- test: internal/plugins/firewall/vpp/binding_linux_test.go TestVPPFindsThePortOfAMacMatch -->
 <!-- source: internal/component/vpp/interface_tag.go -- InterfaceTagName -->
 
 ### Write, swap, `-6` check, stale records, and undo order
@@ -683,7 +691,9 @@ false` and crashes leave NAT in VPP for the next Ze to adopt.
 subscribed to `interface/created` and `interface/up` on the EventBus. It
 triggers `firewall.ReapplyBackendWithCause` in two cases:
 
-- The event names the configured outside interface (handling late creation, an
+- The event names the outside interface, under its configured name or under the
+  name that VPP gives its port (`setOutsideDevices`). The finding has the
+  configured name (handling late creation, an
   interface coming up, or a tunnel deleted and recreated when its endpoints
   change, which strips VPP's output feature).
 - The backend holds a stale outside record (`hasStaleInterfaceRecord`) and any

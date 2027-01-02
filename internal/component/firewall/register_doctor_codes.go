@@ -10,6 +10,7 @@ const (
 	CodeDoctorFirewallPending           = "doctor-firewall-pending"
 	codeDoctorFirewallClose             = "doctor-firewall-close"
 	codeDoctorFirewallContributedTables = "doctor-firewall-contributed-tables"
+	codeDoctorFirewallInterfaceDevice   = "doctor-firewall-interface-device"
 	codeDoctorFirewallLateRefusal       = "doctor-firewall-late-refusal"
 	codeDoctorFirewallSetOverlap        = "doctor-firewall-set-overlap"
 	codeSourcedGroupPending             = "doctor-firewall-sourced-group-pending"
@@ -17,7 +18,7 @@ const (
 	codeSourcedGroupApplyFailed         = "doctor-firewall-sourced-group-apply-failed"
 
 	closeSubject = "engine"
-	closeFix     = "ze show firewall ruleset"
+	closeFix     = contributionInspect
 
 	exampleShowDoctor   = "ze show doctor"
 	exampleShowWarnings = "ze show warnings"
@@ -57,7 +58,19 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Code:        codeDoctorFirewallContributedTables,
 		Title:       "Firewall tables a plugin contributed may not match the kernel",
 		Description: "A plugin compiled into ze contributes nft tables it reserved through the firewall engine operation, and a step that keeps the kernel in line with that contribution failed. Either a refused replacement could not put the plugin's previous set back, so the kernel may hold neither set, or the plugin ended and its tables could not be removed. The finding names the plugin and the backend's answer. `ze show firewall ruleset` lists what the kernel holds. Restarting the plugin contributes its set again, and the finding clears at the next firewall reconcile that succeeds, which also removes the tables of a plugin that ended.",
-		Examples:    []string{exampleShowDoctor, "ze show firewall ruleset", "ze show diagnostic doctor-firewall-contributed-tables"},
+		Examples:    []string{exampleShowDoctor, contributionInspect, "ze show diagnostic doctor-firewall-contributed-tables"},
+	},
+	{
+		Code:  codeDoctorFirewallInterfaceDevice,
+		Title: "The device of an interface that a firewall rule names cannot be told",
+		Description: "A firewall rule follows the card of its interface, and Ze could not tell which device that is when it loaded the rules. " +
+			"Either several cards have the MAC address of its `mac match`, or the interfaces could not be read, or reading the ones before it took the 10 seconds that Ze has for it. " +
+			"The finding names the interface, the cause and the fix. " +
+			"The rules stay on the device that they had. After a start they have none, so they match no packet. " +
+			"`ze show interface scan` lists the cards and their MAC addresses. " +
+			"Each load of the rules asks again, and a commit loads them. " +
+			"The finding clears when a load finds the device, or when no rule names the interface.",
+		Examples: []string{exampleShowWarnings, "ze show interface scan", contributionInspect, "ze show diagnostic " + codeDoctorFirewallInterfaceDevice},
 	},
 	{
 		Code:  codeDoctorFirewallLateRefusal,
@@ -68,7 +81,7 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 			"For a queued configuration commit on VPP, the previous firewall releases the waiting links so operator access is preserved; when no earlier firewall was accepted, the waiting links stay admin down. " +
 			"The finding names the refused tables, the dataplane reason, and any links affected, and stays until the next accepted configuration commit clears it. " +
 			"Correct the configuration and commit before Ze restarts, because the saved configuration still holds the refused rules and Ze does not start with them.",
-		Examples: []string{exampleShowDoctor, exampleShowWarnings, "ze show errors", "ze show firewall ruleset", "ze show diagnostic doctor-firewall-late-refusal"},
+		Examples: []string{exampleShowDoctor, exampleShowWarnings, "ze show errors", contributionInspect, "ze show diagnostic doctor-firewall-late-refusal"},
 	},
 	{
 		Code:        codeDoctorFirewallSetOverlap,
@@ -122,6 +135,9 @@ func init() {
 	}
 	if err := diagnostic.RegisterEventCode(diagnostic.EventCode{Code: codeDoctorFirewallLateRefusal}); err != nil {
 		panic("BUG: firewall: late-refusal event code registration refused: " + err.Error())
+	}
+	if err := diagnostic.RegisterEventCode(diagnostic.EventCode{Code: codeDoctorFirewallInterfaceDevice}); err != nil {
+		panic("BUG: firewall: interface-device event code registration refused: " + err.Error())
 	}
 	for _, event := range sourcedGroupEventCodes {
 		if err := diagnostic.RegisterEventCode(event); err != nil {

@@ -91,6 +91,7 @@ func newRealNATTimer(d time.Duration) natTimer {
 // that reapply takes). Safe for concurrent use.
 type natEventFollower struct {
 	lookup        func() (outsides []string, hasStale bool)
+	configured    func(device string) string // nil answers the device itself
 	reapply       func(firewall.ReapplyCause) error
 	retryInterval time.Duration
 	newTimer      func(time.Duration) natTimer
@@ -112,7 +113,7 @@ type natEventFollower struct {
 // followNATInterfaceEvents attaches a natEventFollower to the process EventBus
 // when one is present, and returns nil when no EventBus exists (as in bare
 // unit tests).
-func followNATInterfaceEvents(lookup func() (outsides []string, hasStale bool)) *natEventFollower {
+func followNATInterfaceEvents(lookup func() (outsides []string, hasStale bool), configured func(device string) string) *natEventFollower {
 	bus := registry.GetEventBus()
 	if bus == nil {
 		return nil
@@ -125,11 +126,14 @@ func followNATInterfaceEvents(lookup func() (outsides []string, hasStale bool)) 
 		},
 		natRetryInterval,
 		newRealNATTimer,
+		configured,
 	)
 }
 
 // newNATEventFollower creates and starts a natEventFollower with explicit
 // dependencies for production and deterministic unit testing.
+// configured answers the name that the configuration gives an outside interface, for the
+// findings that an operator reads; nil answers the name of the event.
 // bus, lookup, and reapply MUST NOT be nil. The caller MUST call Stop when done.
 func newNATEventFollower(
 	bus ze.EventBus,
@@ -137,6 +141,7 @@ func newNATEventFollower(
 	reapply func(firewall.ReapplyCause) error,
 	retryInterval time.Duration,
 	newTimer func(time.Duration) natTimer,
+	configured func(device string) string,
 ) *natEventFollower {
 	if newTimer == nil {
 		newTimer = newRealNATTimer
@@ -146,6 +151,7 @@ func newNATEventFollower(
 	}
 	f := &natEventFollower{
 		lookup:        lookup,
+		configured:    configured,
 		reapply:       reapply,
 		retryInterval: retryInterval,
 		newTimer:      newTimer,
@@ -339,7 +345,11 @@ func (f *natEventFollower) isStopped() bool {
 // a 30-second retry should be armed.
 func (f *natEventFollower) attemptReapply(req natReapplyRequest) (uint64, bool) {
 	genBefore := f.appliedGen.Load()
-	err := f.reapply(req.cause())
+	named := req
+	if f.configured != nil {
+		named.ifaceName = f.configured(req.ifaceName)
+	}
+	err := f.reapply(named.cause())
 	if err == nil {
 		return 0, false
 	}
@@ -432,12 +442,44 @@ func fitReapplyFix(raw string) string {
 	return fix
 }
 
-// natEventState returns the current configured outside interfaces and stale
-// record flag for natEventFollower. Safe for concurrent use.
+// natEventState returns the current outside interfaces, under their configured names and
+// under those of VPP, and the stale record flag for natEventFollower. Safe for concurrent use.
 func (b *backend) natEventState() (outsides []string, hasStale bool) {
 	b.natStateMu.Lock()
 	defer b.natStateMu.Unlock()
-	return slices.Clone(b.outsideIfaceNames), b.hasStaleInterfaceRecord
+	outsides = slices.Clone(b.outsideIfaceNames)
+	for device := range b.outsideDevices {
+		outsides = append(outsides, device)
+	}
+	return outsides, b.hasStaleInterfaceRecord
+}
+
+// setOutsideDevices records what VPP calls each outside interface of plan.
+func (b *backend) setOutsideDevices(plan natPlan) {
+	devices := make(map[string]string, len(plan.Instances))
+	for i := range plan.Instances {
+		instance := &plan.Instances[i]
+		if instance.OutsideDevice == "" {
+			continue
+		}
+		if instance.OutsideDevice != instance.OutsideInterface {
+			devices[instance.OutsideDevice] = instance.OutsideInterface
+		}
+	}
+	b.natStateMu.Lock()
+	b.outsideDevices = devices
+	b.natStateMu.Unlock()
+}
+
+// configuredOutside answers the configured name of an outside interface that VPP calls device,
+// and device itself for every other interface. Safe for concurrent use.
+func (b *backend) configuredOutside(device string) string {
+	b.natStateMu.Lock()
+	defer b.natStateMu.Unlock()
+	if name, ok := b.outsideDevices[device]; ok {
+		return name
+	}
+	return device
 }
 
 // setNATState updates the backend's NAT interface-event state and synchronizes

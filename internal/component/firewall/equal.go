@@ -1,5 +1,6 @@
 // Design: docs/architecture/firewall/README.md -- Structural Table equality for differential backend apply
 // Related: accessor.go -- CloneTables
+// Related: binding.go -- bindingEqual
 // Related: model.go -- Table, Chain, Term, Set, Flowtable, CtHelper
 
 package firewall
@@ -9,10 +10,12 @@ import (
 	"slices"
 )
 
-// Equal reports whether t and other represent the same desired firewall table
+// Equal reports whether t, which runs, and other are the same desired firewall table
 // configuration (including chains, terms, matches, actions, sets, flowtables,
-// and conntrack helpers), treating nil and empty slices as equal and comparing
-// Log optional pointer leaves by value.
+// and conntrack helpers) on the same devices, treating nil and empty slices as
+// equal and comparing Log optional pointer leaves by value. A flowtable device
+// that went since t was written is no difference, and one that came back is, so
+// the running table MUST be the receiver (bindingEqual).
 func (t Table) Equal(other Table) bool {
 	if t.Name != other.Name {
 		return false
@@ -30,6 +33,9 @@ func (t Table) Equal(other Table) bool {
 		return false
 	}
 	if !slices.Equal(t.CtHelpers, other.CtHelpers) {
+		return false
+	}
+	if !bindingEqual(t.Binding, other.Binding) {
 		return false
 	}
 	if !tableUsesTopology(t) && !tableUsesTopology(other) {

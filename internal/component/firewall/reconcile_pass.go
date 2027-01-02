@@ -62,6 +62,10 @@ type reconcilePass struct {
 	// the registry. The dataplane can hold that set.
 	wentBack bool
 
+	// doubts is what the binding of the tables that the dataplane took could not tell. Nil
+	// when it took none.
+	doubts *deviceDoubts
+
 	// Link-hold and not-ready tracking captured by applyMerged and consumed by applyOnce.
 	backendName               string
 	configAcceptedBefore      bool
@@ -142,6 +146,9 @@ func applyOnce(pass *reconcilePass, seen *passReport) (ReconcileResult, error) {
 		} else if errors.Is(refusal, sdk.ErrRunningConfigLost) {
 			err, reached = refusal, true // A plain refusal now does not bring the lost tables back.
 		}
+	}
+	if pass.doubts != nil {
+		seen.doubts = pass.doubts
 	}
 	seen.dropped = append(seen.dropped, pass.settle(result, err, reached)...)
 	if fellBack {
@@ -517,6 +524,7 @@ type passReport struct {
 	clearConfigLateRefusal    bool
 	clearReapply              bool
 	reapplyFailure            *reapplyFailureReport
+	doubts                    *deviceDoubts // Of the last tables that the dataplane took.
 }
 
 func (r *passReport) next() *applyObservation {
@@ -542,6 +550,7 @@ func (r *passReport) report() {
 	} else if r.reapplyFailure != nil {
 		raiseReapplyFailure(r.reapplyFailure)
 	}
+	r.doubts.report()
 	for _, set := range r.dropped {
 		reportLateRefusal(set, r.refusal, r.releasedLinks, r.waitingLinks, r.configRefusedWithoutPrior)
 	}

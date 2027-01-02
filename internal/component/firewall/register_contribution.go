@@ -61,13 +61,9 @@ func tablesReplaceHandler(_ *pluginserver.Server, _ context.Context, proc *proce
 	if err := refuseSectionWithoutTableMap(endpoint, input.Section); err != nil {
 		return nil, err
 	}
-	tables, err := ParseFirewallConfig(string(input.Section), policygroup.Lookup{})
+	tables, err := parseContribution(endpoint, input.Section)
 	if err != nil {
-		return nil, opererr.Wrap(err,
-			"Plugin "+endpoint+" contributed a firewall section that does not parse",
-			"The section takes the firewall config form, and no table of a refused contribution is applied",
-			"Send the section in the wrapped firewall config form, {\"firewall\":{\"table\":{...}}}, with each table as the firewall YANG module declares it",
-		)
+		return nil, err
 	}
 	if err := refuseUnreservedContribution(owner, endpoint, tables); err != nil {
 		return nil, err
@@ -77,6 +73,23 @@ func tablesReplaceHandler(_ *pluginserver.Server, _ context.Context, proc *proce
 		return nil, err
 	}
 	return output, nil
+}
+
+// parseContribution parses a contributed section. It takes the form of the firewall config, but
+// its interface names are devices, so no pass looks for the device of one.
+func parseContribution(endpoint string, section json.RawMessage) ([]Table, error) {
+	tables, err := ParseFirewallConfig(string(section), policygroup.Lookup{})
+	if err != nil {
+		return nil, opererr.Wrap(err,
+			"Plugin "+endpoint+" contributed a firewall section that does not parse",
+			"The section takes the firewall config form, and no table of a refused contribution is applied",
+			"Send the section in the wrapped firewall config form, {\"firewall\":{\"table\":{...}}}, with each table as the firewall YANG module declares it",
+		)
+	}
+	for i := range tables {
+		tables[i].ConfiguredNames = false
+	}
+	return tables, nil
 }
 
 // refuseSectionWithoutTableMap refuses a section that holds no firewall table

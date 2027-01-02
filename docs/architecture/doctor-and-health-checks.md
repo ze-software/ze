@@ -2463,6 +2463,14 @@ VPP-restart finding (`doctor-firewall-reapply`):
 <!-- source: internal/plugins/firewall/vpp/nat_events_linux.go -- natEventFollower, natReapplyFix, setNATState -->
 <!-- source: internal/component/firewall/reapply.go -- ReapplyBackend, ReapplyBackendWithCause, clearReapplyFailure -->
 
+The firewall component registers the warning `doctor-firewall-interface-device`, with
+one finding for each interface that a rule names and whose device Ze could not tell when
+it loaded the rules
+([the device of an interface](firewall/README.md#the-device-of-an-interface)). The fix
+follows the cause. The finding clears at the load that finds the device, or that has no
+rule on the interface.
+<!-- source: internal/component/firewall/binding_report.go -- deviceDoubts.report, doubtCause -->
+
 The check declares `doctor-recent-events` and every event code. An owner that
 raises a transient code on the bus registers it from its `init()` with
 `diagnostic.RegisterEventCode(diagnostic.EventCode{Code: ...})`, the code a

@@ -4,6 +4,7 @@
 package firewall
 
 import (
+	"maps"
 	"slices"
 	"sync/atomic"
 )
@@ -58,8 +59,10 @@ func deepCopyTables(src []Table) []Table {
 	dst := make([]Table, len(src))
 	for i := range src {
 		dst[i] = Table{
-			Name:   src[i].Name,
-			Family: src[i].Family,
+			Name:            src[i].Name,
+			Family:          src[i].Family,
+			ConfiguredNames: src[i].ConfiguredNames,
+			Binding:         maps.Clone(src[i].Binding),
 		}
 		if len(src[i].Chains) > 0 {
 			dst[i].Chains = make([]Chain, len(src[i].Chains))

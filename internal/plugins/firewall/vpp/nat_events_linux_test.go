@@ -198,6 +198,7 @@ func setupNATEventHarness(
 		},
 		natRetryInterval,
 		timerFn,
+		b.configuredOutside,
 	)
 
 	if err := firewall.RegisterBackend(backendName, func() (firewall.Backend, error) {

@@ -48,7 +48,8 @@ const tableNamePrefix = "ze_"
 // ParseFirewallConfig parses the firewall config section JSON into []Table,
 // resolving @group references against the delivered policy groups lookup.
 // The JSON is wrapped: {"firewall": {"table": {...}}}.
-// Returns nil, nil if no firewall section is present.
+// Returns nil, nil if no firewall section is present. The tables are marked as
+// naming interfaces of the configuration (Table.ConfiguredNames).
 func ParseFirewallConfig(data string, groups policygroup.Lookup) ([]Table, error) {
 	parsed, err := ParseFirewallConfigWithDatasets(data, groups, nil)
 	if err != nil {
@@ -78,8 +79,9 @@ func parseTableWithDatasets(name string, m map[string]any, groups policygroup.Lo
 	}
 
 	tbl := Table{
-		Name:   tableNamePrefix + name,
-		Family: family,
+		Name:            tableNamePrefix + name,
+		Family:          family,
+		ConfiguredNames: true,
 	}
 
 	tableSets := NewTableSetCollector()
@@ -1907,19 +1909,17 @@ func networkTopologyFromSections(networkSec, ifaceSec map[string]any) (NetworkTo
 	if err != nil {
 		return NetworkTopology{}, false, err
 	}
-	devices := ni.InterfaceDevices(ifaceSec, kinds)
 	named := reg.Named()
 	instances := make([]NetworkInstanceTopology, 0, len(named))
 	for _, inst := range named {
-		members := resolveTopologyDevices(inst.Interfaces, devices)
 		instances = append(instances, NetworkInstanceTopology{
 			Name:    inst.Name,
 			TableID: inst.TableID,
-			Members: members,
+			Members: sortedInterfaceNames(inst.Interfaces),
 		})
 	}
 	unassigned := ni.UnassignedInterfaces(reg, ifaceSec, kinds)
-	defaultIfaces := resolveTopologyDevices(unassigned, devices)
+	defaultIfaces := sortedInterfaceNames(unassigned)
 	if len(instances) == 0 && len(defaultIfaces) == 0 {
 		return NetworkTopology{}, false, nil
 	}
@@ -1929,28 +1929,12 @@ func networkTopologyFromSections(networkSec, ifaceSec map[string]any) (NetworkTo
 	}, true, nil
 }
 
-func resolveTopologyDevices(ifaces []string, devices map[string]ni.InterfaceDevice) []string {
-	if len(ifaces) == 0 {
-		return nil
-	}
-	seen := make(map[string]struct{}, len(ifaces))
-	out := make([]string, 0, len(ifaces))
-	for _, name := range ifaces {
-		resolved := name
-		if dev, ok := devices[name]; ok && dev.Name != "" {
-			resolved = dev.Name
-		}
-		if resolved == "" {
-			continue
-		}
-		if _, ok := seen[resolved]; ok {
-			continue
-		}
-		seen[resolved] = struct{}{}
-		out = append(out, resolved)
-	}
-	slices.Sort(out)
-	return out
+// sortedInterfaceNames answers each of names once, in order. They stay names of the
+// configuration: bindTables finds their devices.
+func sortedInterfaceNames(names []string) []string {
+	sorted := slices.DeleteFunc(slices.Clone(names), func(name string) bool { return name == "" })
+	slices.Sort(sorted)
+	return slices.Compact(sorted)
 }
 
 func interfaceKindsFromSchema() ([]string, error) {

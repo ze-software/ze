@@ -379,6 +379,7 @@ func applyMerged(pass *reconcilePass, seen *applyObservation) (ReconcileResult, 
 	pass.configRefusedWithoutPrior = false
 	pass.notReady = false
 	pass.linkHold = nil
+	pass.doubts = nil
 	pass.releasedLinks = nil
 	pass.waitingAfter = nil
 
@@ -494,6 +495,9 @@ func applyMerged(pass *reconcilePass, seen *applyObservation) (ReconcileResult, 
 	lh, _ := b.(LinkHoldBackend)
 	pass.linkHold = lh
 	pass.backendName = backendName
+	// all is the copy of this pass, so the registry keeps the tables unbound and the
+	// next pass asks again. LastApplied holds what the last accepted pass found.
+	doubts := bindTables(all, LastApplied(), backendName)
 	// Plugin-owned tables bypass OnConfigVerify. Verify the same merged state
 	// Apply will receive, using the verifier captured with that backend under
 	// backendsMu. The callback runs outside that mutex, but inside reconcileMu.
@@ -562,6 +566,7 @@ func applyMerged(pass *reconcilePass, seen *applyObservation) (ReconcileResult, 
 		// previous snapshot, so a red reconcile never publishes state the
 		// kernel does not hold.
 		StoreLastApplied(all)
+		pass.doubts = doubts
 
 		mayMark := settleConfigRegistrationOnApply(pass, hadConfigRegistered)
 		if lh != nil && !pass.flush {
@@ -643,6 +648,12 @@ func mergeSameNameTables(tables []Table) []Table {
 			merged[idx].CtHelpers = append(merged[idx].CtHelpers, t.CtHelpers...)
 			if merged[idx].Topology == nil && t.Topology != nil {
 				merged[idx].Topology = cloneNetworkTopology(t.Topology)
+			}
+			merged[idx].ConfiguredNames = merged[idx].ConfiguredNames || t.ConfiguredNames
+			if t.Binding != nil {
+				binding := maps.Clone(t.Binding)
+				maps.Copy(binding, merged[idx].Binding)
+				merged[idx].Binding = binding
 			}
 		} else {
 			groups[k] = len(merged)

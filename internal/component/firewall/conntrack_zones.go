@@ -45,7 +45,8 @@ func vrfConntrackTablesForBackend(topo *NetworkTopology, backend string) ([]Tabl
 // named instances.
 //
 // Each named instance gets an ifname set `vrf_zone_<tableID>` holding the VRF
-// master device and its resolved member interface devices, matched in:
+// master device and its member interfaces, which a pass binds to their devices,
+// matched in:
 //   - `prerouting` (raw -300 accept): `ct original zone set <tableID>`
 //   - `output` (raw -300 accept): `ct original zone set <tableID>`
 //
@@ -59,9 +60,10 @@ func BuildVRFConntrackTables(topo *NetworkTopology) ([]Table, error) {
 		return nil, nil
 	}
 	tbl := Table{
-		Name:     vrfConntrackTableName,
-		Family:   FamilyInet,
-		Topology: cloneNetworkTopology(topo),
+		Name:            vrfConntrackTableName,
+		Family:          FamilyInet,
+		Topology:        cloneNetworkTopology(topo),
+		ConfiguredNames: true,
 	}
 	prerouting := Chain{
 		Name:     "prerouting",

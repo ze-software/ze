@@ -402,7 +402,7 @@ func (s *natReconcileState) resolveOutsideAndAddrs(ops vppOps) error {
 	s.resolved = make([]*resolvedNATInstance, 0, len(s.plan.Instances))
 	for i := range s.plan.Instances {
 		instPlan := s.plan.Instances[i]
-		iface, found := resolveOutsideInterface(s.ifaces, instPlan.OutsideInterface)
+		iface, found := findVPPInterface(s.ifaces, instPlan.OutsideDevice)
 		if !found {
 			s.pendingOutsideIfaces = append(s.pendingOutsideIfaces, instPlan.OutsideInterface)
 			s.resolved = append(s.resolved, &resolvedNATInstance{
@@ -726,22 +726,6 @@ func vppctlDelNATFeatureCmd(vppName string, flags nat_types.NatConfigFlags) stri
 	default:
 		return tb.Str("vppctl set interface nat44 out ").Str(vppName).Str(" del").String()
 	}
-}
-
-// resolveOutsideInterface finds the live VPP interface matching wantName,
-// preferring Ze's ze:<name> interface tag and falling back to VPP's native name.
-func resolveOutsideInterface(ifaces []vppInterface, wantName string) (vppInterface, bool) {
-	for _, iface := range ifaces {
-		if zeName, ok := vppcomp.InterfaceTagName(iface.Tag); ok && zeName == wantName {
-			return iface, true
-		}
-	}
-	for _, iface := range ifaces {
-		if iface.Name == wantName {
-			return iface, true
-		}
-	}
-	return vppInterface{}, false
 }
 
 // isNATTag returns true if tag matches the NAT format ze/<table>/<chain>/<term>

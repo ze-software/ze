@@ -86,13 +86,17 @@ type backend struct {
 	// Nil when the process has no EventBus, as in a unit test.
 	natEvents *natEventFollower
 
-	// natStateMu guards the three NAT event-tracking fields below. It is a leaf
+	// natStateMu guards the four NAT event-tracking fields below. It is a leaf
 	// lock never held across VPP I/O or firewall.ReapplyBackendWithCause.
 	natStateMu sync.Mutex
 
 	// outsideIfaceNames holds all configured NAT outside interface names from the
 	// most recent successful apply, or empty when no NAT chain is active.
 	outsideIfaceNames []string
+
+	// outsideDevices answers the configured name of each outside interface by its VPP name,
+	// where the two differ. An interface event has the VPP name.
+	outsideDevices map[string]string
 
 	// pendingOutsideIfaces lists configured NAT outside interfaces that did not
 	// exist in VPP during the most recent apply.
@@ -135,7 +139,7 @@ func newBackend() (firewall.Backend, error) {
 		aclIndexes: make(map[string]uint32),
 	}
 	b.restored = followRestoredInterfaces(b.hold, b.isConnected)
-	b.natEvents = followNATInterfaceEvents(b.natEventState)
+	b.natEvents = followNATInterfaceEvents(b.natEventState, b.configuredOutside)
 	activeFirewallVPP.Store(b)
 	return b, nil
 }
@@ -303,6 +307,7 @@ func (b *backend) reconcileWithOps(ops vppOps, desired []firewall.Table) error {
 	b.limits = next
 	b.lastBoundIndexes = boundIndexes
 	b.setNATState(nat.OutsideInterfaces(), natState.pendingOutsideIfaces, natState.hasStaleInterfaceRecord)
+	b.setOutsideDevices(nat)
 	b.setOrphanNATMappings(nil)
 	b.natEvents.notifyApplied()
 
@@ -458,7 +463,11 @@ func interfaceInstanceMap(ifaces []vppInterface, desired []firewall.Table) map[i
 		for j := range topo.Instances {
 			inst := &topo.Instances[j]
 			for _, member := range inst.Members {
-				if iface, ok := resolveVPPInterfaceByMember(ifaces, member); ok {
+				device, present := desired[i].InterfaceDevice(member)
+				if !present {
+					continue
+				}
+				if iface, ok := findVPPInterface(ifaces, device); ok {
 					out[iface.Index] = inst.Name
 				}
 			}
@@ -467,14 +476,22 @@ func interfaceInstanceMap(ifaces []vppInterface, desired []firewall.Table) map[i
 	return out
 }
 
-func resolveVPPInterfaceByMember(ifaces []vppInterface, member string) (vppInterface, bool) {
+// findVPPInterface finds the interface of a bound device, and nothing for "", the device of an
+// interface that VPP does not have. A bound device is the name that VPP gives a port, so that
+// name is compared first: an operator can name another interface as VPP names this port. The
+// tag with the name that Ze gave comes second. It finds the interface when the device is still
+// the configured name, because the interfaces that Ze manages are not those of VPP.
+func findVPPInterface(ifaces []vppInterface, device string) (vppInterface, bool) {
+	if device == "" {
+		return vppInterface{}, false
+	}
 	for _, iface := range ifaces {
-		if zeName, ok := vppcomp.InterfaceTagName(iface.Tag); ok && zeName == member {
+		if iface.Name == device {
 			return iface, true
 		}
 	}
 	for _, iface := range ifaces {
-		if iface.Name == member {
+		if zeName, ok := vppcomp.InterfaceTagName(iface.Tag); ok && zeName == device {
 			return iface, true
 		}
 	}
