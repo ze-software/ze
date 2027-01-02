@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | ready |
+| Status | blocked |
 | Scope | protocol |
 | Priority | P1 |
 | Subsystem | ipsec |
@@ -11,9 +11,19 @@
 | Depends | `spec-vpp-failure-lifecycle` (Phase 5 landed in `7ccb495c5c` on 2026-12-30: `vpp_restored.go` and desired-state replay are on `HEAD`), `spec-ipsec-refused-commit-restores-the-spd` (Option 1C stops VPP final entries and overlapping rules from deleting each other) |
 | Phase | - |
 | Handoff | - |
-| Updated | 2026-12-31 |
+| Updated | 2027-01-02 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
+
+## Blocker
+
+Closure cannot complete while required deliverables and real-VPP proofs remain absent (`ai/skills/ze-close.md` Precondition and Rules; `ai/rules/completion.md`):
+
+1. **Missing functional `.ci` test (`test/ipsec/ipsec-vpp-final-entry-before-bind.ci`).** Named in End-to-End User Stories (#1), TDD Test Plan (Functional Tests), Integration Checklist, Deliverables Checklist, and RFC Documentation, but absent from `test/ipsec/` (only `test/ipsec/ipsec-vpp-unmatched-discard.ci` from `spec-ipsec-spd-final-discard-vpp-ospf` exists, and it only runs `ze config validate`).
+2. **Real-VPP packet and restart-replay proof not added or run.** Commit `f153abcc31` explicitly left `"Not yet run on a real VPP. The gaps of RFC4301-5-1, RFC4301-5.2-1 and RFC4301-5.2-9 stay open until it is."` In `internal/component/ike/dataplane/vpp_real_cleartext_integration_test.go`, `TestVPPRealCleartextProbe` still calls `b.SetPolicyInterface(ifaceName)` (`finals=nil`) and `TestVPPRealCleartextCatchAllProbe` installs `PolicyRoleCatchAll` afterward rather than exercising `BindPolicyInterface` (`internal/component/ike/dataplane/vpp_policy.go`) and `reconcileDesiredStateLocked` (`internal/component/ike/dataplane/vpp_restored.go`) on a real VPP. `standards/rfc/short/rfc4301.md` on `HEAD` (`RFC4301-5.2-1`, `RFC4301-5-1`, `RFC4301-5.2-9`) still records the VPP WAN bind path as unverified with a packet on a real VPP (`./le test deployment vpp scenario ipsec-vpp-tunnel` tests `unmatched bypass` policy state via `ipsecTunnelFinalEntriesFault` in `internal/le/test/deployment/vppevidenceipsec_policy.go`, not `unmatched discard` packet drop on bind or `vpp/reconnected` replay).
+3. **Unvalidated `A-3` and unexecuted scoped tests.** Assumption `A-3` (`TestVPPFinalEntryRetriedKeepsTheTunnelEntries` keeping wildcard tunnel `PROTECT` entries under Option 1C) remains `unvalidated` in the spec.
+
+**What clears it:** Return to `/ze-implement` to create `test/ipsec/ipsec-vpp-final-entry-before-bind.ci` and add/run real-VPP pre-bind (`BindPolicyInterface`) and restart-replay (`reconcileDesiredStateLocked`) packet verification in `vpp_real_cleartext_integration_test.go` / `vppevidencecleartext.go` (then update `standards/rfc/short/rfc4301.md`, validate `A-3`, and run `./le rfc check`), OR obtain explicit owner approval to narrow the Deliverables / TDD Plan if `ipsec-vpp-tunnel` plus the unit tests in `vpp_final_entry_bind_test.go` and `final_entry_bind_test.go` are sufficient.
 
 ## Task
 
