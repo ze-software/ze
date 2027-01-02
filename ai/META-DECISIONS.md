@@ -64,6 +64,16 @@ to.
 
 - The goal is shipping Ze in production as a NOS. Changes to the shipped binary
   outrank tooling, and recording a problem never closes it.
+- A router's job is to route packets uninterrupted. No diagnostic, health check,
+  drift sweep, doctor check, support collector, or background task may
+  automatically freeze, pause, or disrupt packet forwarding. When a dataplane
+  cannot be queried without stopping forwarding (such as VPP `ip_route_v2_dump`,
+  which holds the worker barrier and freezes forwarding for seconds on a full
+  table), that check MUST NOT run automatically or as part of a general sweep
+  (`show doctor`, support archive, background monitor, or bare `show system
+  drift`): it may run only when an operator invokes it explicitly, with the
+  forwarding impact stated plainly. Dataplanes that read without stopping
+  forwarding (such as Linux kernel netlink dumps) may run automatically.
 - Every RFC Ze implements gets full, correct coverage; an absent requirement is
   owed work, never a question, except for a basic primitive Linux cannot provide
   (named with evidence) or a role/feature Thomas declined
