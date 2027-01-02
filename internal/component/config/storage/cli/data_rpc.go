@@ -447,7 +447,7 @@ func handleDataKeyDelete(ctx *plugindispatch.CommandContext, validated command.V
 	if refusal := hubLinkFromHubError(ctx, pathDeleteDataKey, key); refusal != nil {
 		return zePlugin.OperatorErrorResponse(refusal), nil
 	}
-	if refusal := localLoginFromHubError(ctx, key); refusal != nil {
+	if refusal := localLoginFromHubError(ctx, pathDeleteDataKey, key); refusal != nil {
 		return zePlugin.OperatorErrorResponse(refusal), nil
 	}
 	if refusal := runningOwnerError(pathDeleteDataKey, key); refusal != nil {
@@ -499,6 +499,9 @@ func handleDataKeyUpdate(ctx *plugindispatch.CommandContext, validated command.V
 		return zePlugin.OperatorErrorResponse(fleetAuditProtectedKeyError(pathUpdateDataKey, key)), nil
 	}
 	if refusal := hubLinkFromHubError(ctx, pathUpdateDataKey, key); refusal != nil {
+		return zePlugin.OperatorErrorResponse(refusal), nil
+	}
+	if refusal := localLoginFromHubError(ctx, pathUpdateDataKey, key); refusal != nil {
 		return zePlugin.OperatorErrorResponse(refusal), nil
 	}
 	if refusal := runningOwnerError(pathUpdateDataKey, key); refusal != nil {

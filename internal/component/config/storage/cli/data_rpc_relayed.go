@@ -46,11 +46,10 @@ var hubLinkKeys = []string{
 // of it missing has no local administrator, as if admin-disabled were set.
 const localLoginPrefix = "meta/auth/local/"
 
-// localLoginFromHubError refuses a hub that removes a part of the local
-// administrator's login, and answers nil for every other key and caller. A hub
-// whose grant allows it may still write the login, as docs/architecture/fleet-config.md
-// says ("What outlasts the grant").
-func localLoginFromHubError(ctx *plugindispatch.CommandContext, key string) *opererr.Error {
+// localLoginFromHubError refuses a hub that writes or removes a part of the
+// local administrator's login, and answers nil for every other key and caller.
+// commandPath is the command the operator typed.
+func localLoginFromHubError(ctx *plugindispatch.CommandContext, commandPath, key string) *opererr.Error {
 	if !strings.HasPrefix(key, localLoginPrefix) {
 		return nil
 	}
@@ -58,9 +57,9 @@ func localLoginFromHubError(ctx *plugindispatch.CommandContext, key string) *ope
 		return nil
 	}
 	return opererr.New(
-		pathDeleteDataKey+": a hub may not remove "+key+" from a device",
-		"the key is part of the local administrator's login, the way into the device when its hub is away. "+
-			"The key is unchanged",
+		commandPath+": a hub may not change "+key+" on a device",
+		"the key is part of the local administrator's login, the way into the device when its hub is away; "+
+			"removing it or writing an unreadable value leaves the device with no local administrator. The key is unchanged",
 		hubLinkFix(key))
 }
 

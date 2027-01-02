@@ -2359,20 +2359,16 @@ whatever the grant and the class are. A user of the device can still make them:
   holds how the device follows its hub: `meta/instance/managed`, the name of the
   device (`meta/instance/name`), whether the local administrator is turned off
   (`meta/instance/admin-disabled`), and every key under `meta/managed/`
-- a removal, with `delete data key`, of a part of the local administrator's login
-  (`username`, `password` and `authorized-keys` under `meta/auth/local/`). A device
-  that lost its hub would have no way in
+- a write or a removal, with `update data key` or `delete data key`, of a part of
+  the local administrator's login (`username`, `password` and `authorized-keys`
+  under `meta/auth/local/`). A device that lost its hub would have no way in,
+  and a value the device cannot read, such as a password that is no hash, leaves
+  the device with no local administrator
 - a restore of the whole store (`request data restore path <file> full`). It also
   replaces the managed flag, the address of the hub and the secret for it
 
 **What the grant includes.** A profile that allows `request shutdown` or `request
 halt` also lets the hub stop Ze. Somebody must then start it on the device.
-
-**What outlasts the grant.** A profile that allows `update data key` also allows a
-write of the local administrator's login: the name, the password and the SSH keys
-(`username`, `password` and `authorized-keys` under `meta/auth/local/`). What the hub
-wrote still works after the grant is removed. A value the device cannot read, such as
-a password that is no hash, leaves the device with no local administrator.
 <!-- source: internal/component/managed/relay_grant.go -- RelayGrant, ResolveRelayGrant -->
 <!-- source: internal/component/managed/relay_authorizer.go -- relayAuthorizer, RelayClass, bindRelayProfile, relayCommandKind -->
 <!-- source: internal/component/managed/relay_command.go -- AdmitRelayCommand, RelayCommand, isRelayedCall -->
@@ -2381,7 +2377,7 @@ a password that is no hash, leaves the device with no local administrator.
 <!-- source: internal/component/config/storage/cli/data_rpc_relayed.go -- hubLinkKeys, hubLinkFromHubError, localLoginFromHubError, fullRestoreFromHubError -->
 <!-- source: pkg/zefs/keys.go -- KeyInstanceManaged, KeyLocalAdminPassword -->
 <!-- test: internal/component/managed/relay_authorizer_test.go TestRelayAuthorizerInterfaces, TestRelayNestedCommandIsLimited, TestRelayNestedRelayIsRefused, TestResolveRelayGrant, TestAdmitRelayCommandRefusals, TestRelayRefusalSaysAValueIsHidden -->
-<!-- test: internal/component/config/storage/cli/data_rpc_relayed_test.go TestManagedFlagRefusedToAHub, TestLocalLoginRemovalRefusedToAHub, TestFullRestoreRefusedToAHub -->
+<!-- test: internal/component/config/storage/cli/data_rpc_relayed_test.go TestManagedFlagRefusedToAHub, TestLocalLoginRemovalRefusedToAHub, TestLocalLoginWriteRefusedToAHub, TestFullRestoreRefusedToAHub -->
 <!-- test: internal/component/managed/cmd_relay_test.go TestRelayedFleetDisableRefused -->
 <!-- test: cmd/ze/hub/relay_authority_test.go TestRelayGrantOnTheLiveLocalAuthorizer -->
 

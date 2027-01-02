@@ -1479,12 +1479,13 @@ made on the client itself, the correction applies only when
 [the hold ends](#end-the-hold).
 <!-- source: internal/component/managed/relay_profile.go -- judgeRelayProfile, relayProfileHubFix, ReportRelayProfile -->
 
-Before you grant a profile that allows `update data key`, such as `admin`, note
-that this command can also write the password of the client's local
-administrator. That password still works after you remove `relay-profile`. To keep
-the hub from it, grant `read-only`, or a profile that denies `update data key`.
+A profile that allows `update data key` or `delete data key` still cannot change
+the client's local administrator login (`meta/auth/local/`), its hub-link
+settings (`meta/instance/`), or its managed state (`meta/managed/`): the device
+refuses those commands when the hub sends them.
 <!-- source: pkg/zefs/keys.go -- KeyLocalAdminPassword -->
-<!-- source: internal/component/config/storage/cli/data_rpc.go -- handleDataKeyUpdate -->
+<!-- source: internal/component/config/storage/cli/data_rpc_relayed.go -- hubLinkFromHubError, localLoginFromHubError -->
+<!-- source: internal/component/config/storage/cli/data_rpc.go -- handleDataKeyUpdate, handleDataKeyDelete -->
 
 On the hub, check `relay-grant` and `relay-profile` in `show fleet devices` or
 `show fleet device | limit name <name>`, then run commands with `request fleet
