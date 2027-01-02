@@ -1,17 +1,29 @@
 {
-  "note": "Re-judged 2027-01-01 by reading, no break run by the auditor. RFC 4760 Section 3: 'An UPDATE message that carries the MP_REACH_NLRI MUST also carry the ORIGIN and the AS_PATH attributes (both in EBGP and in IBGP exchanges).' Proven: UpdateBuilder.BuildUnicast sends both for an IPv6 route, on eBGP and iBGP, with the stated values (INCOMPLETE, 64500 64501) and with the defaults (IGP, local AS or an empty path), which are two distinct inputs now; on receipt ValidateUpdateRFC7606 answers exact treat-as-withdraw naming the absent attribute. Not proven: Ze's other writers. An established session announces a command or plugin route through planBatchAttrs and buildBatchAnnounceOutcome (reactor/reactor_api_batch.go), which synthesize ORIGIN and AS_PATH with code of their own. Removing plan.add(attribute.OriginIGP, nil) there sends an MP_REACH_NLRI UPDATE without ORIGIN for a route that states none, and all four tagged entries stay green. BuildVPN, BuildLabeledUnicast, BuildEVPN and BuildPlugin also append ORIGIN themselves and carry no tag for this row.",
+  "note": "Independent rejudgment 2027-01-02 by reading the tree, no test and no break run by the auditor. RFC 4760 Section 3: 'An UPDATE message that carries the MP_REACH_NLRI MUST also carry the ORIGIN and the AS_PATH attributes (both in EBGP and in IBGP exchanges).' No defect found. Proven by decoded values: the builders of a configured route (BuildUnicast, BuildVPN, BuildLabeledUnicast, BuildPlugin), BuildEVPN, planBatchAttrs on the batch rail, buildQueuedRoutesUpdate on the queued rail, the general, route-server and stale readvertise relay rails, both splitters (Splitter.Split and wireu.SplitWireUpdate), and the treat-as-withdraw of a received UPDATE that lacks either attribute. CommitService counts for nothing: SendRoutes, its one user, has no production caller. Peer.SendAnnounce (writeAnnounceUpdate) has none either. MISSING: the replay of stored routes to a neighbor that comes up later, RelayStoredRoute, called by bgp-adj-rib-in, bgp-rs and bgp-rr. bgp-adj-rib-in stores a copy of the attributes that leaves some out by type code (copyBaseAttributes), and buildRelayUpdateWithScratch rebuilds the UPDATE from that copy. If copyBaseAttributes also left out ORIGIN, the neighbor would get MP_REACH_NLRI without it and every tagged test would stay green. The reactor half shares compactRelayAttrs and writeRelayPayload with the stale rail, which is tested; the stored copy is not. Smallest test: a fourth rail in TestRFC4760RelayCarriesOriginAndASPath that gives the received UPDATE to storedByAdjRIBIn and its page to RelayStoredRoute. TestReplayBytesEqualLiveForwardByAttributeOrder drives that path for IPv6 but compares a digest and carries no tag. The record of the relay test names a line of buildStaleForwardSourcePayload that has since moved into compactRelayAttrs; the record stands, because the proof belongs to the test.",
   "requirement_sha": "ade8a0848a8c0383",
   "tests": {
+    "internal/component/bgp/message/rfc4760_family_builders_mandatory_send_test.go::TestRFC4760FamilyBuildersCarryOriginAndASPath": "e5ec9ca5f30e2b74",
     "internal/component/bgp/message/rfc4760_mp_reach_mandatory_send_test.go::TestRFC4760MPReachUpdateCarriesOriginASPathAndIBGPLocalPref": "c1e4ee9ea7ec8810",
     "internal/component/bgp/message/rfc4760_mp_reach_mandatory_send_test.go::TestRFC4760MPReachUpdateCarriesOriginASPathAndIBGPLocalPref#2": "c1e4ee9ea7ec8810",
     "internal/component/bgp/message/rfc4760_mp_reach_test.go::TestRFC4760MPReachRequiresOriginAndASPath": "2197ef7782124199",
-    "internal/component/bgp/message/rfc4760_mp_reach_test.go::TestRFC4760MPReachRequiresOriginAndASPath#2": "2197ef7782124199"
+    "internal/component/bgp/message/rfc4760_mp_reach_test.go::TestRFC4760MPReachRequiresOriginAndASPath#2": "2197ef7782124199",
+    "internal/component/bgp/message/rfc4760_split_mandatory_send_test.go::TestRFC4760SplitPiecesCarryOriginAndASPath": "ff5d4c708336b0c9",
+    "internal/component/bgp/reactor/rfc4760_session_rails_test.go::TestRFC4760AnnounceRailsCarryOriginAndASPath": "bdfda29b9423ccbd",
+    "internal/component/bgp/reactor/rfc4760_session_rails_test.go::TestRFC4760RelayCarriesOriginAndASPath": "bdfda29b9423ccbd",
+    "internal/component/bgp/rib/rfc4760_commit_mandatory_send_test.go::TestRFC4760CommitCarriesOriginAndASPath": "734b6a66733b6d3f",
+    "internal/component/bgp/wireu/rfc4760_split_mandatory_send_test.go::TestRFC4760RelaySplitPiecesCarryOriginAndASPath": "a216d39ce063a719"
   },
   "units": {
+    "internal/component/bgp/message/rfc4760_family_builders_mandatory_send_test.go::TestRFC4760FamilyBuildersCarryOriginAndASPath": "62cd57eb905218f4",
     "internal/component/bgp/message/rfc4760_mp_reach_mandatory_send_test.go::TestRFC4760MPReachUpdateCarriesOriginASPathAndIBGPLocalPref": "e5a117b62215570d",
     "internal/component/bgp/message/rfc4760_mp_reach_mandatory_send_test.go::TestRFC4760MPReachUpdateCarriesOriginASPathAndIBGPLocalPref#2": "e5a117b62215570d",
     "internal/component/bgp/message/rfc4760_mp_reach_test.go::TestRFC4760MPReachRequiresOriginAndASPath": "f636e989f4d78a52",
-    "internal/component/bgp/message/rfc4760_mp_reach_test.go::TestRFC4760MPReachRequiresOriginAndASPath#2": "f636e989f4d78a52"
+    "internal/component/bgp/message/rfc4760_mp_reach_test.go::TestRFC4760MPReachRequiresOriginAndASPath#2": "f636e989f4d78a52",
+    "internal/component/bgp/message/rfc4760_split_mandatory_send_test.go::TestRFC4760SplitPiecesCarryOriginAndASPath": "0ea82c16ec710e18",
+    "internal/component/bgp/reactor/rfc4760_session_rails_test.go::TestRFC4760AnnounceRailsCarryOriginAndASPath": "4bdf91bf4db2ed5f",
+    "internal/component/bgp/reactor/rfc4760_session_rails_test.go::TestRFC4760RelayCarriesOriginAndASPath": "d088eb1bdb6df507",
+    "internal/component/bgp/rib/rfc4760_commit_mandatory_send_test.go::TestRFC4760CommitCarriesOriginAndASPath": "b1068fc47d511111",
+    "internal/component/bgp/wireu/rfc4760_split_mandatory_send_test.go::TestRFC4760RelaySplitPiecesCarryOriginAndASPath": "6b43c07a4af74f12"
   },
   "verdict": "weak"
 }

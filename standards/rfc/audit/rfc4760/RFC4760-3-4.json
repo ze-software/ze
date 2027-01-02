@@ -1,17 +1,29 @@
 {
-  "note": "Re-judged 2027-01-01 by reading, no break run by the auditor. RFC 4760 Section 3: 'Moreover, in IBGP exchanges such a message MUST also carry the LOCAL_PREF attribute.' Proven: UpdateBuilder.BuildUnicast (appendLocalPref) sends LOCAL_PREF 250 when the route states it and 100 when it states none on iBGP, and none on eBGP. Not proven: the two rails of an established session. planBatchAttrs (reactor/reactor_api_batch.go) adds LOCAL_PREF to an announced route with its own plan.add, and applyFactsLocalPref (reactor/forward_local_pref.go) adds it to a route relayed from an external to an internal peer. Removing either addition sends iBGP an MP_REACH_NLRI UPDATE without LOCAL_PREF, and all four tagged entries stay green, because each calls BuildUnicast. TestRFC4271ForwardAddsLocalPrefTowardInternalPeer sees the relay rails for an IPv4 route in the body NLRI and carries RFC4271-5.1.5-1, not this row.",
+  "note": "Independent rejudgment 2027-01-02 by reading the tree, no test and no break run by the auditor. RFC 4760 Section 3: 'Moreover, in IBGP exchanges such a message MUST also carry the LOCAL_PREF attribute.' Every production site that decides the attribute is reached by a tagged test that compares its value toward an internal peer and requires its absence toward an external one: appendLocalPref through BuildUnicast, BuildVPN, BuildLabeledUnicast, BuildEVPN and BuildPlugin (stated 250 or 210 to 240, default 100); planBatchAttrs on the batch rail, which selected, direct, aggregate and replayed originated routes share; the separate LOCAL_PREF code of buildQueuedRoutesUpdate on the queued rail; and applyFactsLocalPref on the general, route-server and stale readvertise relay rails, for a route learned without LOCAL_PREF. Both splitters keep it in every piece. The replay of stored routes (RelayStoredRoute) has no tagged test of its own and needs none for this row: it enters forwardUpdateCore, where the same applyFactsLocalPref line adds 100 whenever the rebuilt UPDATE holds no LOCAL_PREF, so a stored copy that lost the attribute still leaves with one. No in-tree policy operation suppresses LOCAL_PREF. The commit tests count for nothing, because CommitService has no production caller. Not covered here: a whole UPDATE returned by an external export filter for a route Ze originates, which is that filter's own choice.",
   "requirement_sha": "8c68c072463e59b6",
   "tests": {
+    "internal/component/bgp/message/rfc4760_family_builders_mandatory_send_test.go::TestRFC4760FamilyBuildersCarryLocalPrefTowardInternalPeer": "e5ec9ca5f30e2b74",
     "internal/component/bgp/message/rfc4760_mp_reach_mandatory_send_test.go::TestRFC4760MPReachUpdateCarriesOriginASPathAndIBGPLocalPref": "c1e4ee9ea7ec8810",
     "internal/component/bgp/message/rfc4760_mp_reach_mandatory_send_test.go::TestRFC4760MPReachUpdateCarriesOriginASPathAndIBGPLocalPref#2": "c1e4ee9ea7ec8810",
     "internal/component/bgp/message/rfc4760_mp_reach_test.go::TestRFC4760IBGPMPReachCarriesLocalPref": "2197ef7782124199",
-    "internal/component/bgp/message/rfc4760_mp_reach_test.go::TestRFC4760IBGPMPReachCarriesLocalPref#2": "2197ef7782124199"
+    "internal/component/bgp/message/rfc4760_mp_reach_test.go::TestRFC4760IBGPMPReachCarriesLocalPref#2": "2197ef7782124199",
+    "internal/component/bgp/message/rfc4760_split_mandatory_send_test.go::TestRFC4760SplitPiecesCarryLocalPref": "ff5d4c708336b0c9",
+    "internal/component/bgp/reactor/rfc4760_session_rails_test.go::TestRFC4760AnnounceRailsCarryLocalPrefTowardInternalPeer": "bdfda29b9423ccbd",
+    "internal/component/bgp/reactor/rfc4760_session_rails_test.go::TestRFC4760RelayCarriesLocalPrefTowardInternalPeer": "bdfda29b9423ccbd",
+    "internal/component/bgp/rib/rfc4760_commit_mandatory_send_test.go::TestRFC4760CommitCarriesLocalPrefTowardInternalPeer": "734b6a66733b6d3f",
+    "internal/component/bgp/wireu/rfc4760_split_mandatory_send_test.go::TestRFC4760RelaySplitPiecesCarryLocalPref": "a216d39ce063a719"
   },
   "units": {
+    "internal/component/bgp/message/rfc4760_family_builders_mandatory_send_test.go::TestRFC4760FamilyBuildersCarryLocalPrefTowardInternalPeer": "d7f0486ae195e111",
     "internal/component/bgp/message/rfc4760_mp_reach_mandatory_send_test.go::TestRFC4760MPReachUpdateCarriesOriginASPathAndIBGPLocalPref": "e5a117b62215570d",
     "internal/component/bgp/message/rfc4760_mp_reach_mandatory_send_test.go::TestRFC4760MPReachUpdateCarriesOriginASPathAndIBGPLocalPref#2": "e5a117b62215570d",
     "internal/component/bgp/message/rfc4760_mp_reach_test.go::TestRFC4760IBGPMPReachCarriesLocalPref": "889f4c860da61469",
-    "internal/component/bgp/message/rfc4760_mp_reach_test.go::TestRFC4760IBGPMPReachCarriesLocalPref#2": "889f4c860da61469"
+    "internal/component/bgp/message/rfc4760_mp_reach_test.go::TestRFC4760IBGPMPReachCarriesLocalPref#2": "889f4c860da61469",
+    "internal/component/bgp/message/rfc4760_split_mandatory_send_test.go::TestRFC4760SplitPiecesCarryLocalPref": "44c8a27b7829726f",
+    "internal/component/bgp/reactor/rfc4760_session_rails_test.go::TestRFC4760AnnounceRailsCarryLocalPrefTowardInternalPeer": "9f2fd0bfd02dee76",
+    "internal/component/bgp/reactor/rfc4760_session_rails_test.go::TestRFC4760RelayCarriesLocalPrefTowardInternalPeer": "4c74cc45738642a4",
+    "internal/component/bgp/rib/rfc4760_commit_mandatory_send_test.go::TestRFC4760CommitCarriesLocalPrefTowardInternalPeer": "5a81e658d3e972ec",
+    "internal/component/bgp/wireu/rfc4760_split_mandatory_send_test.go::TestRFC4760RelaySplitPiecesCarryLocalPref": "30ffea09c8db7c85"
   },
-  "verdict": "weak"
+  "verdict": "enforced"
 }

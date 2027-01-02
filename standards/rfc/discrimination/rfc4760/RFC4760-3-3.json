@@ -2,6 +2,17 @@
   {
     "rid": "RFC4760-3-3",
     "polarity": "positive",
+    "unit": "internal/component/bgp/message/rfc4760_family_builders_mandatory_send_test.go::TestRFC4760FamilyBuildersCarryOriginAndASPath",
+    "unit-sha": "9caf1fcb91a4d00a",
+    "claim-sha": "3c6c9489a1413ac1",
+    "route": "mutant",
+    "producer": "internal/component/bgp/message/update_build_vpn.go::BuildVPN",
+    "producer-sha": "d316583b0506d652",
+    "break": "line 96: \"attrs = append(attrs, p.Origin)\" -\u003e \"_ = p.Origin\""
+  },
+  {
+    "rid": "RFC4760-3-3",
+    "polarity": "positive",
     "unit": "internal/component/bgp/message/rfc4760_mp_reach_mandatory_send_test.go::TestRFC4760MPReachUpdateCarriesOriginASPathAndIBGPLocalPref",
     "unit-sha": "9d0ae92cf86d2e45",
     "claim-sha": "9fd2287f5a18940e",
@@ -20,5 +31,60 @@
     "producer": "internal/component/bgp/message/update_build.go::BuildUnicast",
     "producer-sha": "9a2131cf7338716b",
     "break": "line 254: \"attrs = ub.appendASPath(attrs, p.ASPath)\" -\u003e \"if len(p.ASPath) \u003e 0 { attrs = ub.appendASPath(attrs, p.ASPath) }\""
+  },
+  {
+    "rid": "RFC4760-3-3",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/message/rfc4760_split_mandatory_send_test.go::TestRFC4760SplitPiecesCarryOriginAndASPath",
+    "unit-sha": "b745229c9f56ffda",
+    "claim-sha": "bcfbbbe913a0a1a7",
+    "route": "mutant",
+    "producer": "internal/component/bgp/message/update_split.go::splitUpdateWithMP",
+    "producer-sha": "6fcf7af8107e3c50",
+    "break": "line 308: \"s.writeBaseAttrs(u.PathAttributes, baseLen, mpReachInfo, mpUnreachInfo)\" -\u003e \"s.writeBaseAttrs(u.PathAttributes, baseLen, mpReachInfo, mpUnreachInfo); if at, _, _, ok := attribute.AttrFind(s.scratch[mpRegion:mpRegion+baseLen], attribute.AttrOrigin); ok { s.scratch[mpRegion+at+1] = 99 }\""
+  },
+  {
+    "rid": "RFC4760-3-3",
+    "polarity": "negative",
+    "unit": "internal/component/bgp/reactor/rfc4760_session_rails_test.go::TestRFC4760AnnounceRailsCarryOriginAndASPath",
+    "unit-sha": "16f1cf63d76416bd",
+    "claim-sha": "11ff93bb302a2327",
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/reactor_api_batch.go::planBatchAttrs",
+    "producer-sha": "31ba94c65a5d4d21",
+    "break": "line 2524: \"plan.add(attribute.OriginIGP, nil)\" -\u003e \"_ = attribute.OriginIGP\""
+  },
+  {
+    "rid": "RFC4760-3-3",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/reactor/rfc4760_session_rails_test.go::TestRFC4760RelayCarriesOriginAndASPath",
+    "unit-sha": "4b4209c6c7aa29c7",
+    "claim-sha": "39446c610620bcaf",
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/stale_readvertise_chain.go::buildStaleForwardSourcePayload",
+    "producer-sha": "cdb27104ab03bff9",
+    "break": "line 668: \"isRelayStrippedAttr(s.code, legacyIPv4)\" -\u003e \"isRelayStrippedAttr(s.code, legacyIPv4) || s.code == attribute.AttrOrigin\""
+  },
+  {
+    "rid": "RFC4760-3-3",
+    "polarity": "negative",
+    "unit": "internal/component/bgp/rib/rfc4760_commit_mandatory_send_test.go::TestRFC4760CommitCarriesOriginAndASPath",
+    "unit-sha": "c29ed6b4ccfe1031",
+    "claim-sha": "dcff48a0826f6957",
+    "route": "mutant",
+    "producer": "internal/component/bgp/rib/commit.go::packAttributesWithASPath",
+    "producer-sha": "b0be9e26183dc117",
+    "break": "line 451: \"attribute.WriteAttrTo(origin, buf, off)\" -\u003e \"attribute.WriteAttrTo(attribute.NewOpaqueAttribute(attribute.FlagOptional, 99, []byte{0}), buf, off)\""
+  },
+  {
+    "rid": "RFC4760-3-3",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/wireu/rfc4760_split_mandatory_send_test.go::TestRFC4760RelaySplitPiecesCarryOriginAndASPath",
+    "unit-sha": "2cce92e39a07e1bf",
+    "claim-sha": "110877689be286ae",
+    "route": "mutant",
+    "producer": "internal/component/bgp/wireu/split.go::separateMPAttributes",
+    "producer-sha": "8548a3b1281a0bff",
+    "break": "line 173: \"default:\" -\u003e \"case attribute.AttrOrigin: default:\""
   }
 ]

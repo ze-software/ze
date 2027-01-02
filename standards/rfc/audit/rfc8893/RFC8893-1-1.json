@@ -1,13 +1,17 @@
 {
-  "note": "Re-judged 2027-01-01 by reading, no break run by the auditor. RFC 8893 Section 1: 'A validating BGP speaker MUST apply Route Origin Validation policy semantics ... after applying any egress configuration and policy.' Proven by the two reactor tests, in both directions (Invalid becomes Valid, Valid becomes Invalid): runEgressPolicyChainASN4ForPeer, a live forward with as-override whose sent origin AS is now read from the socket, runStaleChain and traceLibraryChain. The bgp-rpki seam test lost its tag correctly: it runs no export policy, and the RFC 6811 rows prove the states. Not proven: runPostEgressRPKIValidation has four callers and the tagged tests drive three. The fourth is evaluateStaleForwardWholeChain (reactor/stale_readvertise_chain.go), the rail that re-advertises a received route when it is stale or its export policy changed. It skips the validation members in its first pass and runs them in its own last block. Removing that block re-advertises an Invalid route, and both tagged tests stay green. No test of that rail installs an origin validator.",
+  "note": "Independent rejudgment 2027-01-01 by reading, no test and no break run by the auditor. RFC 8893 Section 1: 'A validating BGP speaker MUST apply Route Origin Validation policy semantics (see Section 2 of [RFC6811] and Section 4 of [RFC8481]) after applying any egress configuration and policy.' Every place that runs an export chain holding rpki-validation-state members defers them and runs them last, and each is reached in both directions, Invalid that becomes Valid and Valid that becomes Invalid: runEgressPolicyChainASN4ForPeer, which the forward rails and the gate of originated routes share, also through a live forward with as-override; runStaleChainWithMeta, for a route Ze originates; traceLibraryChain, the dry run; and evaluateStaleForwardWholeChain, for a received route offered again after its export policy changed. The last one was the gap: TestRFC8893StaleReadvertiseKeepsRouteTurnedValid and TestRFC8893StaleReadvertiseWithdrawsRouteTurnedInvalid read the second send from the connection, require the validator to have been asked about the origin AS that is sent and no other, and repeat the offer with the authorization moved, so nothing else explains the answer. Their records break the deferral in the first pass and the last block. The remaining export-direction run, defaultOriginateFilterDecision, judges the condition of default-originate with one plugin filter and holds no validation member; the default route it admits still passes the export gate.",
   "requirement_sha": "fd66d767fd60e8ac",
   "tests": {
     "internal/component/bgp/reactor/rfc8893_egress_validation_test.go::TestRFC8893EgressValidationAppliesAfterEgressConfigAndPolicy": "518ca2af2c13dfdc",
-    "internal/component/bgp/reactor/rfc8893_egress_validation_test.go::TestRFC8893EgressValidationRejectsRouteInvalidAfterEgressConfigAndPolicy": "518ca2af2c13dfdc"
+    "internal/component/bgp/reactor/rfc8893_egress_validation_test.go::TestRFC8893EgressValidationRejectsRouteInvalidAfterEgressConfigAndPolicy": "518ca2af2c13dfdc",
+    "internal/component/bgp/reactor/rfc8893_stale_readvertise_test.go::TestRFC8893StaleReadvertiseKeepsRouteTurnedValid": "e5d0cf95e0639765",
+    "internal/component/bgp/reactor/rfc8893_stale_readvertise_test.go::TestRFC8893StaleReadvertiseWithdrawsRouteTurnedInvalid": "e5d0cf95e0639765"
   },
   "units": {
     "internal/component/bgp/reactor/rfc8893_egress_validation_test.go::TestRFC8893EgressValidationAppliesAfterEgressConfigAndPolicy": "3fe4ff9d78356e63",
-    "internal/component/bgp/reactor/rfc8893_egress_validation_test.go::TestRFC8893EgressValidationRejectsRouteInvalidAfterEgressConfigAndPolicy": "110bae49c71c6c48"
+    "internal/component/bgp/reactor/rfc8893_egress_validation_test.go::TestRFC8893EgressValidationRejectsRouteInvalidAfterEgressConfigAndPolicy": "110bae49c71c6c48",
+    "internal/component/bgp/reactor/rfc8893_stale_readvertise_test.go::TestRFC8893StaleReadvertiseKeepsRouteTurnedValid": "ba527704397f447a",
+    "internal/component/bgp/reactor/rfc8893_stale_readvertise_test.go::TestRFC8893StaleReadvertiseWithdrawsRouteTurnedInvalid": "7ff7a3bea4382dbb"
   },
-  "verdict": "weak"
+  "verdict": "enforced"
 }

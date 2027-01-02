@@ -41,5 +41,91 @@
         "green": "ok  \tgithub.com/ze-software/ze/internal/component/bgp/reactor\t1.079s"
       }
     ]
+  },
+  {
+    "rid": "RFC7947-x-1",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/reactor/rfc7947_stale_offer_test.go::TestRFC7947StaleOfferAfterPolicyChangeKeepsClientPath",
+    "unit-sha": "a416047a62ae22ef",
+    "claim-sha": "cba292f53908e15a",
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/stale_readvertise_chain.go::evaluateStaleForwardWholeChain",
+    "producer-sha": "a42e74582de51e54",
+    "break": "line 925: \"!destFacts.rsClient\" -\u003e \"true\"",
+    "paired": [
+      {
+        "producer": "internal/component/bgp/reactor/stale_readvertise_chain.go::evaluateStaleForwardWholeChain",
+        "producer-sha": "a42e74582de51e54",
+        "break": "line 935: \"destFacts.rsClient \u0026\u0026 communityPolicy != nil\" -\u003e \"false\""
+      }
+    ],
+    "solo": [
+      {
+        "producer": "internal/component/bgp/reactor/stale_readvertise_chain.go::evaluateStaleForwardWholeChain",
+        "break": "line 925: \"!destFacts.rsClient\" -\u003e \"true\"",
+        "seconds": 19,
+        "green": "ok  \tgithub.com/ze-software/ze/internal/component/bgp/reactor\t1.106s"
+      },
+      {
+        "producer": "internal/component/bgp/reactor/stale_readvertise_chain.go::evaluateStaleForwardWholeChain",
+        "break": "line 935: \"destFacts.rsClient \u0026\u0026 communityPolicy != nil\" -\u003e \"false\"",
+        "seconds": 23,
+        "green": "ok  \tgithub.com/ze-software/ze/internal/component/bgp/reactor\t1.106s"
+      }
+    ]
+  },
+  {
+    "rid": "RFC7947-x-1",
+    "polarity": "negative",
+    "unit": "internal/component/bgp/reactor/rfc7947_stale_offer_test.go::TestRFC7947StaleOfferAfterPolicyChangePrependsTowardOrdinaryPeer",
+    "unit-sha": "1be5b4bc0d9292fc",
+    "claim-sha": "b3c2298cfbe0ccd1",
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/stale_readvertise_chain.go::evaluateStaleForwardWholeChain",
+    "producer-sha": "a42e74582de51e54",
+    "break": "line 925: \"!destFacts.rsClient\" -\u003e \"false\""
+  },
+  {
+    "rid": "RFC7947-x-1",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/reactor/rfc7947_stale_offer_test.go::TestRFC7947StaleOfferUnchangedPolicyKeepsClientPath",
+    "unit-sha": "a06c1f3f97b5a5d3",
+    "claim-sha": "2d2e326edf1e46f6",
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/reactor_api_batch.go::planBatchAttrs",
+    "producer-sha": "31ba94c65a5d4d21",
+    "break": "line 2432: \"facts.rsClient\" -\u003e \"false\"",
+    "paired": [
+      {
+        "producer": "internal/component/bgp/reactor/reactor_api_batch.go::planBatchAttrs",
+        "producer-sha": "31ba94c65a5d4d21",
+        "break": "line 2445: \"facts.rsClient\" -\u003e \"false\""
+      }
+    ],
+    "solo": [
+      {
+        "producer": "internal/component/bgp/reactor/reactor_api_batch.go::planBatchAttrs",
+        "break": "line 2432: \"facts.rsClient\" -\u003e \"false\"",
+        "seconds": 20,
+        "green": "ok  \tgithub.com/ze-software/ze/internal/component/bgp/reactor\t1.103s"
+      },
+      {
+        "producer": "internal/component/bgp/reactor/reactor_api_batch.go::planBatchAttrs",
+        "break": "line 2445: \"facts.rsClient\" -\u003e \"false\"",
+        "seconds": 18,
+        "green": "ok  \tgithub.com/ze-software/ze/internal/component/bgp/reactor\t1.100s"
+      }
+    ]
+  },
+  {
+    "rid": "RFC7947-x-1",
+    "polarity": "negative",
+    "unit": "internal/component/bgp/reactor/rfc7947_stale_offer_test.go::TestRFC7947StaleOfferUnchangedPolicyKeepsOneLocalASTowardOrdinaryPeer",
+    "unit-sha": "e4c46ed9da6bc529",
+    "claim-sha": "9dc0a10890d4e8f9",
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/reactor_api_batch.go::buildBatchASPathAttr",
+    "producer-sha": "748dba070b694bdf",
+    "break": "line 2031: \"aspathLeadsWith(userASPath, prepend.primary)\" -\u003e \"false\""
   }
 ]

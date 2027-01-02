@@ -2,6 +2,17 @@
   {
     "rid": "RFC4760-3-4",
     "polarity": "positive",
+    "unit": "internal/component/bgp/message/rfc4760_family_builders_mandatory_send_test.go::TestRFC4760FamilyBuildersCarryLocalPrefTowardInternalPeer",
+    "unit-sha": "c4d9ba76dc0e46f6",
+    "claim-sha": "9616c045f6ccdc59",
+    "route": "mutant",
+    "producer": "internal/component/bgp/message/update_build_plugin.go::BuildPlugin",
+    "producer-sha": "233e45f40a16aa0f",
+    "break": "line 152: \"attrs = ub.appendLocalPref(attrs, p.LocalPreference, p.HasLocalPreference)\" -\u003e \"_ = p.LocalPreference\""
+  },
+  {
+    "rid": "RFC4760-3-4",
+    "polarity": "positive",
     "unit": "internal/component/bgp/message/rfc4760_mp_reach_mandatory_send_test.go::TestRFC4760MPReachUpdateCarriesOriginASPathAndIBGPLocalPref",
     "unit-sha": "9d0ae92cf86d2e45",
     "claim-sha": "9f7758fba8fe538f",
@@ -19,7 +30,7 @@
     "route": "mutant",
     "producer": "internal/component/bgp/message/update_build.go::appendLocalPref",
     "producer-sha": "8e5b116fc20e42c1",
-    "break": "line 539: \"!ub.IsIBGP\" -\u003e \"!ub.IsIBGP || !hasLocalPref\""
+    "break": "line 539: \"!ub.IsIBGP\" -\u003e \"!ub.IsIBGP \u0026\u0026 !hasLocalPref\""
   },
   {
     "rid": "RFC4760-3-4",
@@ -42,5 +53,60 @@
     "producer": "internal/component/bgp/message/update_build.go::appendLocalPref",
     "producer-sha": "8e5b116fc20e42c1",
     "break": "line 539: \"!ub.IsIBGP\" -\u003e \"!ub.IsIBGP \u0026\u0026 hasLocalPref\""
+  },
+  {
+    "rid": "RFC4760-3-4",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/message/rfc4760_split_mandatory_send_test.go::TestRFC4760SplitPiecesCarryLocalPref",
+    "unit-sha": "76b629890dc071f1",
+    "claim-sha": "d0ba418d1a9dc8bd",
+    "route": "mutant",
+    "producer": "internal/component/bgp/message/update_split.go::splitUpdateWithMP",
+    "producer-sha": "6fcf7af8107e3c50",
+    "break": "line 308: \"s.writeBaseAttrs(u.PathAttributes, baseLen, mpReachInfo, mpUnreachInfo)\" -\u003e \"s.writeBaseAttrs(u.PathAttributes, baseLen, mpReachInfo, mpUnreachInfo); if at, _, _, ok := attribute.AttrFind(s.scratch[mpRegion:mpRegion+baseLen], attribute.AttrLocalPref); ok { s.scratch[mpRegion+at+1] = 99 }\""
+  },
+  {
+    "rid": "RFC4760-3-4",
+    "polarity": "negative",
+    "unit": "internal/component/bgp/reactor/rfc4760_session_rails_test.go::TestRFC4760AnnounceRailsCarryLocalPrefTowardInternalPeer",
+    "unit-sha": "1b001b0a2ad3992a",
+    "claim-sha": "0d0004c87b54b20d",
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/reactor_api_batch.go::planBatchAttrs",
+    "producer-sha": "31ba94c65a5d4d21",
+    "break": "line 2593: \"plan.add(attribute.LocalPref(100), nil)\" -\u003e \"_ = attribute.LocalPref(100)\""
+  },
+  {
+    "rid": "RFC4760-3-4",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/reactor/rfc4760_session_rails_test.go::TestRFC4760RelayCarriesLocalPrefTowardInternalPeer",
+    "unit-sha": "e0ec7460ed4bb47f",
+    "claim-sha": "2fc4d6301a41d5d1",
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/forward_local_pref.go::applyFactsLocalPref",
+    "producer-sha": "7ff68f32e189ebc3",
+    "break": "line 113: \"mods.Op(uint8(attribute.AttrLocalPref), filterapi.AttrModSet, localPrefDefault[:])\" -\u003e \"_ = localPrefDefault\""
+  },
+  {
+    "rid": "RFC4760-3-4",
+    "polarity": "negative",
+    "unit": "internal/component/bgp/rib/rfc4760_commit_mandatory_send_test.go::TestRFC4760CommitCarriesLocalPrefTowardInternalPeer",
+    "unit-sha": "03be1a72fa1d9bd6",
+    "claim-sha": "c6ed96740bad8ffc",
+    "route": "mutant",
+    "producer": "internal/component/bgp/rib/commit.go::packAttributesWithASPath",
+    "producer-sha": "b0be9e26183dc117",
+    "break": "line 418: \"c.isIBGP()\" -\u003e \"c.isIBGP() \u0026\u0026 localPref != nil\""
+  },
+  {
+    "rid": "RFC4760-3-4",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/wireu/rfc4760_split_mandatory_send_test.go::TestRFC4760RelaySplitPiecesCarryLocalPref",
+    "unit-sha": "4a399b91765a95ce",
+    "claim-sha": "2729c2e23d659d89",
+    "route": "mutant",
+    "producer": "internal/component/bgp/wireu/split.go::separateMPAttributes",
+    "producer-sha": "8548a3b1281a0bff",
+    "break": "line 173: \"default:\" -\u003e \"case attribute.AttrLocalPref: default:\""
   }
 ]

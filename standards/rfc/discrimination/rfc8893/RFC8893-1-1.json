@@ -20,5 +20,27 @@
     "producer": "internal/component/bgp/reactor/filter_library.go::runPostEgressRPKIValidation",
     "producer-sha": "55b4c7f14e743c7c",
     "break": "line 652: \"res.modifiedPayload\" -\u003e \"input\""
+  },
+  {
+    "rid": "RFC8893-1-1",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/reactor/rfc8893_stale_readvertise_test.go::TestRFC8893StaleReadvertiseKeepsRouteTurnedValid",
+    "unit-sha": "3148804acecac6ed",
+    "claim-sha": "b40419089907fe47",
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/stale_readvertise_chain.go::evaluateStaleForwardWholeChain",
+    "producer-sha": "a42e74582de51e54",
+    "break": "line 839: \"rpkiExport\" -\u003e \"false\""
+  },
+  {
+    "rid": "RFC8893-1-1",
+    "polarity": "negative",
+    "unit": "internal/component/bgp/reactor/rfc8893_stale_readvertise_test.go::TestRFC8893StaleReadvertiseWithdrawsRouteTurnedInvalid",
+    "unit-sha": "ea41aeb0cc610794",
+    "claim-sha": "7f9b15ab3efec252",
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/stale_readvertise_chain.go::evaluateStaleForwardWholeChain",
+    "producer-sha": "a42e74582de51e54",
+    "break": "line 1050: \"rpkiExport\" -\u003e \"false\""
   }
 ]
