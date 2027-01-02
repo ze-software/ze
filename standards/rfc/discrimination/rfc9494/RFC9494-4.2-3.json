@@ -64,5 +64,16 @@
     "producer": "internal/component/bgp/plugins/gr/gr_state.go::handleTimerExpired",
     "producer-sha": "8927630a421435a6",
     "break": "line 964: \"if state.llgrCap != nil \u0026\u0026 len(state.llgrCap.Families) \u003e 0 {\" -\u003e \"if false \u0026\u0026 state.llgrCap != nil \u0026\u0026 len(state.llgrCap.Families) \u003e 0 {\""
+  },
+  {
+    "rid": "RFC9494-4.2-3",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/plugins/rib/rfc9494_llgr_expiry_test.go::TestLLGRExpiryBeforeOutputJoin",
+    "unit-sha": "cab13a8dfd864425",
+    "claim-sha": "7923b65c544885e4",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/rib/rib_source_mutation.go::expirePhysicalFamily",
+    "producer-sha": "02d4f7cfe710ac10",
+    "break": "line 546: \"entry.StaleLevel \u003e storage.StaleLevelFresh\" -\u003e \"false\""
   }
 ]

@@ -8,9 +8,10 @@
     "internal/component/bgp/plugins/gr/gr_state.go::handleLLSTExpired": "8a3d58fa11dd22b8",
     "internal/component/bgp/plugins/rib/rib_source_commands.go::purgePhysicalSourceCommand": "5b94ccdfc7881b41",
     "internal/component/bgp/plugins/rib/rib_source_mutation.go::RIBManager.earlierRetainedLocked": "0bb5f5ec821c0bec",
+    "internal/component/bgp/plugins/rib/rib_source_mutation.go::RIBManager.expirePhysicalFamily": "45c6433a6befa7db",
     "internal/component/bgp/plugins/rib/rib_source_mutation.go::RIBManager.physicalSourceKnownLocked": "5fcf47f6ca1e4a1d"
   },
-  "note": "Independent rejudgment 2027-01-02 by reading the tree, no test and no break run by the auditor. RFC 9494 Section 4.2: 'If the timer for the Long-Lived Stale Time for a given AFI/SAFI expires before the session is re-established, the helper MUST delete all stale routes of that AFI/SAFI from the neighbor that it is retaining.' No defect found. The GR plugin is proven, and better than before: TestRFC9494ConsecutiveRestartExpiryDeletesEveryConnectionsRoutes now reads the purge it sends for each of two connections at the deadline, and none one nanosecond earlier, beside the routes of the real RIB. Delayed DOWN and single connection are proven too. MISSING, and named by no earlier verdict: bgp-rib keeps a timer of its own for each family (armPhysicalExpiryLocked), and expirePhysicalFamily (plugins/rib/rib_source_mutation.go) then chooses the connections and the stale routes and deletes them. It alone meets the duty when the GR plugin has stopped. No tagged test goes red when it deletes nothing, because the GR plugin deletes the same routes in each of them. Smallest closure: this row's tag on TestLLGRExpiryBeforeOutputJoin (plugins/rib/rib_query_retained_test.go), which has no GR plugin and requires both connections' IPv4 routes gone at two seconds and the IPv6 route at three, with a record that breaks expirePhysicalFamily. KNOWN REST: restalePreservedLLGR, which sends the purge again when the timer ran out during a second DOWN, has no test; and a named network instance runs the same code.",
+  "note": "Independent rejudgment 2027-01-02 by reading the tree, no test and no break run by the auditor. RFC 9494 Section 4.2: 'If the timer for the Long-Lived Stale Time for a given AFI/SAFI expires before the session is re-established, the helper MUST delete all stale routes of that AFI/SAFI from the neighbor that it is retaining.' Two pieces of code decide this, and each has its own proof now. (1) The GR plugin: the tests of plugins/gr, unchanged since the last verdict, cover a single connection, a delayed DOWN and consecutive restarts, with the negative one nanosecond before the deadline. (2) The timer of bgp-rib, which was the gap: TestLLGRExpiryBeforeOutputJoin (plugins/rib/rfc9494_llgr_expiry_test.go, moved with the same body) has no GR plugin. It requires three stale routes, then only the IPv6 one at two seconds, so the IPv4 routes of both connections are gone, and none at three seconds. Its record makes expirePhysicalFamily select no stale route. KNOWN REST: restalePreservedLLGR, which sends the purge again when the timer ran out during a second DOWN, has no test; a named network instance runs the same code; the new test does not read the routes just before the deadline.",
   "requirement_sha": "3f738c50ccd28c69",
   "tests": {
     "internal/component/bgp/plugins/gr/gr_state_test.go::TestLLSTTimerExpiry_SingleFamily": "9f3429deeea442b3",
@@ -18,7 +19,8 @@
     "internal/component/bgp/plugins/gr/rfc9494_llgr_consecutive_rib_test.go::TestRFC9494ConsecutiveRestartExpiryDeletesEveryConnectionsRoutes": "7b77b93d41d913f3",
     "internal/component/bgp/plugins/gr/rfc9494_llgr_consecutive_rib_test.go::TestRFC9494ConsecutiveRestartExpiryDeletesEveryConnectionsRoutes#2": "7b77b93d41d913f3",
     "internal/component/bgp/plugins/gr/rfc9494_llgr_entry_test.go::TestRFC9494DelayedDownPreservesLLSTDeadlines": "58294aabb20b976d",
-    "internal/component/bgp/plugins/gr/rfc9494_llgr_entry_test.go::TestRFC9494DelayedDownPreservesLLSTDeadlines#2": "58294aabb20b976d"
+    "internal/component/bgp/plugins/gr/rfc9494_llgr_entry_test.go::TestRFC9494DelayedDownPreservesLLSTDeadlines#2": "58294aabb20b976d",
+    "internal/component/bgp/plugins/rib/rfc9494_llgr_expiry_test.go::TestLLGRExpiryBeforeOutputJoin": "5a67af0bcb390048"
   },
   "units": {
     "internal/component/bgp/plugins/gr/gr_state_test.go::TestLLSTTimerExpiry_SingleFamily": "f410d52e40579124",
@@ -26,7 +28,8 @@
     "internal/component/bgp/plugins/gr/rfc9494_llgr_consecutive_rib_test.go::TestRFC9494ConsecutiveRestartExpiryDeletesEveryConnectionsRoutes": "19d0912de13e50d0",
     "internal/component/bgp/plugins/gr/rfc9494_llgr_consecutive_rib_test.go::TestRFC9494ConsecutiveRestartExpiryDeletesEveryConnectionsRoutes#2": "19d0912de13e50d0",
     "internal/component/bgp/plugins/gr/rfc9494_llgr_entry_test.go::TestRFC9494DelayedDownPreservesLLSTDeadlines": "b49f96e1f452d077",
-    "internal/component/bgp/plugins/gr/rfc9494_llgr_entry_test.go::TestRFC9494DelayedDownPreservesLLSTDeadlines#2": "b49f96e1f452d077"
+    "internal/component/bgp/plugins/gr/rfc9494_llgr_entry_test.go::TestRFC9494DelayedDownPreservesLLSTDeadlines#2": "b49f96e1f452d077",
+    "internal/component/bgp/plugins/rib/rfc9494_llgr_expiry_test.go::TestLLGRExpiryBeforeOutputJoin": "a626d00ae859f166"
   },
-  "verdict": "weak"
+  "verdict": "enforced"
 }
