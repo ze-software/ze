@@ -665,7 +665,7 @@ writes, without the two network card steps. All of these held:
 
 | Question | Answer |
 |----------|--------|
-| Does it start as user `ze` with `NoNewPrivileges=true`? | Yes, with exactly `CAP_NET_ADMIN`, `CAP_NET_RAW` and `CAP_IPC_LOCK`, read from `/proc` |
+| Does it start as user `ze` with `NoNewPrivileges=true`? | Yes, with exactly `CAP_NET_ADMIN`, `CAP_NET_RAW` and `CAP_IPC_LOCK`, read from `/proc`. Since 2027-01-02 the unit gives the first two alone |
 | Do those rights work after the start from memory? | Yes: it locked 256 MB, opened a raw socket and created a TAP interface |
 | Do plugins load, and call the preloaded library? | Yes |
 | Does systemd follow the process? | Yes. The PID is the one that ze had before `execve`, so the start record stays right |

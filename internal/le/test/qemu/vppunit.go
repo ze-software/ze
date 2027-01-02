@@ -72,7 +72,7 @@ const (
 
 const (
 	ubuntuImageDir   = "https://cloud-images.ubuntu.com/releases/noble/release-20261213/"
-	vppUnitCapsWant  = "0000000000007000"
+	vppUnitCapsWant  = "0000000000003000"
 	vppUnitPolkitRx  = systemd.VPPPolkitUnitPattern
 	vppUnitBootWait  = 3 * time.Minute
 	vppUnitWorkLimit = 15 * time.Minute
@@ -1645,7 +1645,7 @@ echo PACKAGE_RO_PRESTEP_OK`
 			judge:   judgeAllSubstrings("HOSTILE_ALL_DENIED"),
 		},
 		{
-			name:    "ze-vpp runs as user ze with exact CAP_NET_ADMIN|CAP_NET_RAW|CAP_IPC_LOCK (A-16)",
+			name:    "ze-vpp runs as user ze with exact CAP_NET_ADMIN|CAP_NET_RAW (A-16)",
 			command: capsCmd,
 			judge:   judgeAllSubstrings("CapEff:\t" + vppUnitCapsWant),
 		},

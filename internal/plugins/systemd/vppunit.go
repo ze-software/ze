@@ -110,8 +110,15 @@ func PackageVPPSetupLayout() VPPSetupLayout {
 
 // BuildVPPUnitFile renders the unprivileged ze-vpp@.service template unit for
 // layout. It runs the launcher's `vpp bundle exec` subcommand as user ze with
-// only CAP_NET_ADMIN, CAP_NET_RAW, and CAP_IPC_LOCK, and carries no
-// EnvironmentFile or [Install] section.
+// only CAP_NET_ADMIN and CAP_NET_RAW, and carries no EnvironmentFile or
+// [Install] section.
+//
+// VPP MUST NOT get a capability that the ze unit lacks (privilege.DaemonCapabilities):
+// Linux lets a process read another one only when it holds all of its
+// capabilities. Ze reads the network namespace of VPP before it makes the Linux
+// device of a VPP port, and without that device neither BGP nor IKE has an
+// address. VPP locks its memory under LimitMEMLOCK=infinity, without
+// CAP_IPC_LOCK.
 func BuildVPPUnitFile(layout VPPSetupLayout) string {
 	runDir := layout.RunDir
 	if runDir == "" {
@@ -143,8 +150,8 @@ func BuildVPPUnitFile(layout VPPSetupLayout) string {
 	b.Str("LimitNOFILE=65536\n")
 	b.Str("LimitCORE=infinity\n")
 	b.Str("LimitMEMLOCK=infinity\n")
-	b.Str("AmbientCapabilities=CAP_NET_ADMIN CAP_NET_RAW CAP_IPC_LOCK\n")
-	b.Str("CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_RAW CAP_IPC_LOCK\n")
+	b.Str("AmbientCapabilities=CAP_NET_ADMIN CAP_NET_RAW\n")
+	b.Str("CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_RAW\n")
 	b.Str("NoNewPrivileges=true\n")
 	b.Str("ProtectSystem=true\n")
 	b.Str("ProtectHome=true\n")

@@ -26,9 +26,9 @@ const (
 	vppDirectStartUser  = "ze"
 	// vppDirectStartExe is what Linux shows for the memory file of the loader.
 	vppDirectStartExe = "/memfd:vpp (deleted)"
-	// vppDirectStartCaps is CAP_NET_ADMIN (12), CAP_NET_RAW (13) and CAP_IPC_LOCK (14),
-	// by number, because this package also compiles where Go has no names for them.
-	vppDirectStartCaps = uint64(1<<12 | 1<<13 | 1<<14)
+	// vppDirectStartCaps is CAP_NET_ADMIN (12) and CAP_NET_RAW (13), by number,
+	// because this package also compiles where Go has no names for them.
+	vppDirectStartCaps = uint64(1<<12 | 1<<13)
 	// vppDirectStartHostLibrary is the one file of the host that glibc loads by
 	// itself and the bundle lacks.
 	vppDirectStartHostLibrary = "libgcc_s.so.1"
@@ -208,7 +208,7 @@ func (r *VPPDirectStartReport) judgeRights(status string) error {
 		return fmt.Errorf("read the capabilities of VPP: %w", err)
 	}
 	if caps != vppDirectStartCaps {
-		r.fail("VPP has the capabilities %#x, want %#x: CAP_NET_ADMIN, CAP_NET_RAW and CAP_IPC_LOCK", caps, vppDirectStartCaps)
+		r.fail("VPP has the capabilities %#x, want %#x: CAP_NET_ADMIN and CAP_NET_RAW", caps, vppDirectStartCaps)
 	}
 	return nil
 }

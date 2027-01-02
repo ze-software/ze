@@ -126,11 +126,13 @@ sudo swanctl --list-conns`
 
 // vppUnitIPsecDiagnosis is what a person needs to find the cause of a failure.
 const vppUnitIPsecDiagnosis = vppUnitZeHelpers + `exec 2>&1
-echo "=== ze"; sudo journalctl -u ze.service --no-pager -o short-precise -n 80
+echo "=== ze"; sudo journalctl -u ze.service --no-pager -o short-precise | grep -vE 'SSH (auth success|exec command)' | tail -n 150
+echo "=== ze doctor"; as_ze ze cli -c "show doctor" | head -n 80
+echo "=== tunnels"; as_ze ze cli -c "show vpn ipsec"
 echo "=== VPP"; sudo journalctl -u "$unit" --no-pager -n 20; sudo tail -n 20 /var/log/ze-vpp/vpp.log
 echo "=== the peer"; sudo journalctl -u strongswan.service --no-pager -n 30
 sudo ip -n ` + testdeployment.GuestTunnelPeerNamespace + ` xfrm policy; sudo ip -n ` + testdeployment.GuestTunnelPeerNamespace + ` -s xfrm state | grep -v -E 'enc|auth|aead'
-echo "=== the guest"; systemctl --no-pager --failed; free -m; ip -br addr`
+echo "=== the guest"; ls -ld /perm /perm/ze; systemctl --no-pager --failed; free -m; ip -br addr`
 
 // vppUnitIPsec is one guest with the tunnel. NOT safe for concurrent use.
 type vppUnitIPsec struct {
@@ -380,7 +382,7 @@ import re, socket, sys
 s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
 s.settimeout(10)
 s.connect("` + vppUnitRunDir + `/cli.sock")
-s.sendall((sys.argv[1] + "\nquit\n").encode())
+s.sendall(("set terminal pager off\n" + sys.argv[1] + "\nquit\n").encode())
 chunks = []
 while True:
     d = s.recv(4096)

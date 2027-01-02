@@ -1518,7 +1518,11 @@ and runs on.
 
 ### A tunnel around a restart of Ze with systemd (`vpp-unit`)
 
-**Status, 2027-01-02:** not run yet.
+**Status, 2027-01-02:** both checks passed in the Debian 13 guest on amd64, with no clear packet,
+while VPP carried the tunnel on for the seconds without Ze. The first run found that the packaged
+Ze had no address on a port of VPP: the unit of VPP held `CAP_IPC_LOCK`, which the unit of Ze
+lacks, so Linux did not let Ze read the network namespace of VPP. The unit of VPP no longer has
+it.
 
 With systemd, VPP has a unit of its own and runs on when Ze restarts. A container has no
 systemd, so `./le test qemu vpp-unit` asks the question in a guest. For each distribution it

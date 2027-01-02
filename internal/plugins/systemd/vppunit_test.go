@@ -11,6 +11,8 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/ze-software/ze/internal/core/privilege"
 )
 
 // VALIDATES: AC-36: package setup files and `ze install systemd` setup files
@@ -70,8 +72,35 @@ func TestVPPSetupIsOneSource(t *testing.T) {
 	}
 }
 
+// VALIDATES: each capability of the VPP unit is one of the ze unit.
+// PREVENTS: a VPP that ze may not read. Ze then cannot tell that both are in one
+// network namespace, makes no Linux device for a VPP port, and BGP and IKE have
+// no address (seen with the DEB on Debian 13, 2027-01-02).
+func TestVPPUnitHoldsNoCapabilityThatZeLacks(t *testing.T) {
+	held := make(map[string]bool)
+	for _, c := range privilege.DaemonCapabilities() {
+		held[c.Name] = true
+	}
+	lists := 0
+	for line := range strings.SplitSeq(BuildVPPUnitFile(PackageVPPSetupLayout()), "\n") {
+		key, names, ok := strings.Cut(line, "=")
+		if !ok || (key != "AmbientCapabilities" && key != "CapabilityBoundingSet") {
+			continue
+		}
+		lists++
+		for name := range strings.FieldsSeq(names) {
+			if !held[name] {
+				t.Errorf("%s of ze-vpp@.service has %s, which ze.service lacks", key, name)
+			}
+		}
+	}
+	if lists != 2 {
+		t.Fatalf("read %d capability lists in the VPP unit, want 2", lists)
+	}
+}
+
 // VALIDATES: AC-37: ze-vpp@.service runs nothing inside Ze home as root, runs
-// as user ze with only CAP_NET_ADMIN CAP_NET_RAW CAP_IPC_LOCK, and carries no
+// as user ze with only CAP_NET_ADMIN CAP_NET_RAW, and carries no
 // EnvironmentFile or [Install] enablement.
 // PREVENTS: running ze-writable code as root or widening VPP capabilities.
 func TestVPPUnitRunsNothingWritableAsRoot(t *testing.T) {
@@ -87,8 +116,8 @@ func TestVPPUnitRunsNothingWritableAsRoot(t *testing.T) {
 		assertContains(t, unit, "ExecStart="+layout.LauncherPath+" vpp bundle exec --config /run/ze-vpp/startup.conf\n")
 		assertContains(t, unit, "ExecStopPost=+"+layout.CardHelperPath+" stop\n")
 		assertContains(t, unit, "Restart=no\n")
-		assertContains(t, unit, "AmbientCapabilities=CAP_NET_ADMIN CAP_NET_RAW CAP_IPC_LOCK\n")
-		assertContains(t, unit, "CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_RAW CAP_IPC_LOCK\n")
+		assertContains(t, unit, "AmbientCapabilities=CAP_NET_ADMIN CAP_NET_RAW\n")
+		assertContains(t, unit, "CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_RAW\n")
 		assertContains(t, unit, "NoNewPrivileges=true\n")
 		assertContains(t, unit, "ProtectSystem=true\n")
 		assertContains(t, unit, "LimitMEMLOCK=infinity\n")
