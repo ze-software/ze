@@ -13,12 +13,12 @@
   {
     "rid": "RFC5392-4-2",
     "polarity": "positive",
-    "unit": "internal/plugins/ospf/rfc5392_te_originate_test.go::TestInterASTEOriginatesWithoutNeighbor",
-    "unit-sha": "03361461c64aa63b",
-    "claim-sha": "fac469c42d2b46d3",
+    "unit": "internal/plugins/ospf/rfc5392_interas_silent_test.go::TestRFC5392InterASHelloFormsNoNeighbor",
+    "unit-sha": "e87abdd59403ed17",
+    "claim-sha": "59940a272214b04d",
     "route": "mutant",
-    "producer": "internal/plugins/ospf/te_originate.go::teOriginateType6",
-    "producer-sha": "ecc293becec043d4",
-    "break": "line 184: \"ic.TE.InterAS == nil\" -\u003e \"ic.TE.InterAS == nil || len(topo[name].Neighbors) == 0\""
+    "producer": "internal/plugins/ospf/config.go::parseInterface",
+    "producer-sha": "098e682a8b3219d4",
+    "break": "line 1473: \"ic.Passive = true\" -\u003e \"_ = ic.Passive\""
   }
 ]

@@ -277,11 +277,8 @@ func TestInterASTEOriginatesWithoutNeighbor(t *testing.T) {
 			link = &out[i]
 		}
 	}
-	// RFC requirement: RFC5392-4-1 positive -- inter-AS TE origination proceeds from config with
-	// no neighbor in the topology, so the inter-AS link forms no adjacency and exchanges no Hello
-	// (config-only proxy: teOriginateType6 / buildInterASTELink require no neighbor) (§4).
-	// RFC requirement: RFC5392-4-2 positive -- the inter-AS advertisement is produced purely from
-	// config with no FSM/adjacency: the LSA originates even though no interface is up (§4).
+	// The LSA originates from config although no interface is up and there is no neighbor. That
+	// the link itself sends no Hello and forms no adjacency is rfc5392_interas_silent_test.go.
 	if link == nil {
 		t.Fatalf("inter-AS Link LSA not originated from config alone (no neighbor / no adjacency)")
 	}

@@ -2,6 +2,17 @@
   {
     "rid": "RFC5036-3.5.3-1",
     "polarity": "positive",
+    "unit": "internal/plugins/ldp/rfc5036_keepalive_proposal_test.go::TestSessionKeepaliveBoundaries",
+    "unit-sha": "ba5860ec699578fc",
+    "claim-sha": "76f31b404f9c64e5",
+    "route": "mutant",
+    "producer": "internal/plugins/ldp/session.go::SendInit",
+    "producer-sha": "955382c1d81df081",
+    "break": "line 379: \"uint16(s.keepaliveTime.Seconds())\" -\u003e \"0\""
+  },
+  {
+    "rid": "RFC5036-3.5.3-1",
+    "polarity": "positive",
     "unit": "internal/plugins/ldp/rfc5036_test.go::TestRFC5036InitNonZeroKeepaliveTimeAccepted",
     "unit-sha": "c9ccbe8f8dc5d917",
     "claim-sha": "def91749fdc69e60",

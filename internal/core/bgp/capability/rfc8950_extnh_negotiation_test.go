@@ -73,6 +73,7 @@ func TestRFC8950PeerSupportDecidedPerPair(t *testing.T) {
 // Next Hop capability each leave the uncovered pair with no IPv6 next hop.
 //
 // RFC requirement: RFC8950-4-2 negative -- Ze advertising <1,1,2> and <1,128,2>: a peer listing only <1,1,2> leaves VPN-IPv4 at 0 while IPv4 unicast is 2; a peer listing <1,128,1> leaves VPN-IPv4 at 0; a peer with no Extended Next Hop capability leaves both pairs at 0.
+// RFC requirement: RFC5549-4-2 negative -- Ze advertising <1,1,2> and <1,128,2>: a peer listing only <1,1,2> leaves VPN-IPv4 at 0 while IPv4 unicast is 2; a peer listing <1,128,1> leaves VPN-IPv4 at 0; a peer with no Extended Next Hop capability leaves both pairs at 0.
 func TestRFC8950PeerWithoutThePairGetsNoIPv6NextHop(t *testing.T) {
 	t.Parallel()
 	local := extNHOpen(bothIPv4PairsOverIPv6)

@@ -1,13 +1,13 @@
 {
-  "note": "Re-judged 2026-12-21: lowered from enforced. The recent edit (enable became enabled) weakened nothing; the weakness was there before it. RFC 5392 Section 4: \"Hellos MUST NOT be exchanged over the inter-AS link, and consequently, an OSPF adjacency MUST NOT be formed.\" The negative is sound at the config seam: TestRFC5392InterASInterfaceIsPassive shows an inter-as block makes the interface passive and absent from activeInterfaces, with an intra-AS control that stays active. The positive, TestInterASTEOriginatesWithoutNeighbor, claims the link \"exchanges no Hello\" but asserts only that teOriginateType6 emits an LSA with Remote AS 65001 from an empty topology. It starts no interface and observes no Hello, so it stays green if Hellos are sent on the link, and its recorded break is in buildInterASTELink, which sends none. No tagged unit observes a Hello. No code defect found: startInterfaceLocked gives a passive interface no sender, and the untagged TestOSPFPassiveInterfaceNoHello and TestOSPFPassiveAndLoopbackRecordsDoNotOpenTransport show it silent. To raise it: start an engine with an inter-as interface beside an active one and assert the first opens no transport and sends no Hello.",
+  "note": "Independent rejudgment 2027-01-02 by reading the tree, no test and no break run by the auditor. RFC 5392 Section 4: 'Hellos MUST NOT be exchanged over the inter-AS link, and consequently, an OSPF adjacency MUST NOT be formed.' The gap of the last verdict was that no tagged test observed a Hello. TestRFC5392InterASInterfaceSendsNoHello runs an engine with an inter-AS link beside an ordinary one: in three Hello intervals the ordinary link sends three Hellos and the inter-AS link none, and it holds no socket, when the block is there at the start and when a reload adds it to a link that was sending. Its record removes the line of parseInterface that makes the link passive. The false claim on TestInterASTEOriginatesWithoutNeighbor is gone. The configuration test shows an interface without the block staying active. KNOWN REST, which run the same engine on the same parsed interface: other Instance IDs, a named network instance, and broadcast, NBMA and point-to-multipoint links, where Passive is read before the network type. An OSPFv3 configuration has no traffic-engineering block.",
   "requirement_sha": "20168becb3d64f38",
   "tests": {
     "internal/plugins/ospf/rfc5392_interas_passive_test.go::TestRFC5392InterASInterfaceIsPassive": "472d5dd0f8d55332",
-    "internal/plugins/ospf/rfc5392_te_originate_test.go::TestInterASTEOriginatesWithoutNeighbor": "bd592466d96f8b32"
+    "internal/plugins/ospf/rfc5392_interas_silent_test.go::TestRFC5392InterASInterfaceSendsNoHello": "1a9bf5cdcc55d829"
   },
   "units": {
     "internal/plugins/ospf/rfc5392_interas_passive_test.go::TestRFC5392InterASInterfaceIsPassive": "d48a9447c1540f6d",
-    "internal/plugins/ospf/rfc5392_te_originate_test.go::TestInterASTEOriginatesWithoutNeighbor": "8cb84d5e9ec6f023"
+    "internal/plugins/ospf/rfc5392_interas_silent_test.go::TestRFC5392InterASInterfaceSendsNoHello": "778ad8cccc69ccdc"
   },
-  "verdict": "weak"
+  "verdict": "enforced"
 }

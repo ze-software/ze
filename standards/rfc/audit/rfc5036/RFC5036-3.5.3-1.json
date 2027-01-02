@@ -1,13 +1,15 @@
 {
-  "note": "Independent audit 2026-12-31 (RFC 5036 Sections 3.5.3, 3.5.1.2.5, 2.5.3, 3.9): KeepAlive Time is a two-octet unsigned non-zero integer proposed by the sending LSR (1..65535) and enforced on receipt (0 triggers fatal Session Rejected/Bad KeepAlive Time 0x80000018 and close). Neither tagged test exercises Ze's sending LSR path (NewSession/SendInit/EncodeInit): breaking NewSession's non-zero clamp so Ze transmits KeepAlive Time 0 would leave TestRFC5036InitNonZeroKeepaliveTimeAccepted and TestRFC5036InitZeroKeepaliveTimeRejected green (TestSessionKeepaliveBoundaries in keepalive_test.go tests sender bounds 1s..65535s but is untagged for RFC5036-3.5.3-1). Negative TestRFC5036InitZeroKeepaliveTimeRejected isolates peer 0 -> 0x80000018 + errBadKeepaliveTime + non-operational in processMessages; positive TestRFC5036InitNonZeroKeepaliveTimeAccepted tests 30s (not boundary 1s) and treats any read error on remote.Read(probe[:]) as no Notification. Recent processMessages edits (8ce87cb00b, c1c3706702) left initMsg.KeepaliveTime == 0 and handleInit unchanged; code map omitted per ze-rfc-audit rules for non-partial/non-unimplemented verdicts.",
+  "note": "Independent rejudgment 2027-01-02 by reading the tree, no test and no break run by the auditor. RFC 5036 Section 3.5.3: 'Two octet unsigned non zero integer that indicates the number of seconds that the sending LSR proposes for the value of the KeepAlive Time.' The gap of the last verdict, the sending LSR, is closed. TestSessionKeepaliveBoundaries reads the Initialization that SendInit writes on a connection: 1 for one second, 65535 for the largest, and the default 60 for a session built with 0 or with 65536 seconds, so a zero never leaves. The record writes 0 there. SendInit is the only sender of an Initialization. On receipt a zero draws Session Rejected/Bad KeepAlive Time and the session does not come up, and a nonzero value is accepted. KNOWN REST: the way from the configuration to the session has an untagged test, TestConfiguredKeepaliveReachesInitializationMessage, and decides nothing about zero.",
   "requirement_sha": "d546589c03be24a5",
   "tests": {
+    "internal/plugins/ldp/rfc5036_keepalive_proposal_test.go::TestSessionKeepaliveBoundaries": "330d6aa74d17c8c5",
     "internal/plugins/ldp/rfc5036_test.go::TestRFC5036InitNonZeroKeepaliveTimeAccepted": "a2f25fa8e6d4c2d7",
     "internal/plugins/ldp/rfc5036_test.go::TestRFC5036InitZeroKeepaliveTimeRejected": "a2f25fa8e6d4c2d7"
   },
   "units": {
+    "internal/plugins/ldp/rfc5036_keepalive_proposal_test.go::TestSessionKeepaliveBoundaries": "60e5374b61d101d8",
     "internal/plugins/ldp/rfc5036_test.go::TestRFC5036InitNonZeroKeepaliveTimeAccepted": "795671ddd36fb5dd",
     "internal/plugins/ldp/rfc5036_test.go::TestRFC5036InitZeroKeepaliveTimeRejected": "61b026202e9244b1"
   },
-  "verdict": "weak"
+  "verdict": "enforced"
 }

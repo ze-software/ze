@@ -25,23 +25,23 @@
     "rid": "RFC9494-4.2-3",
     "polarity": "positive",
     "unit": "internal/component/bgp/plugins/gr/rfc9494_llgr_consecutive_rib_test.go::TestRFC9494ConsecutiveRestartExpiryDeletesEveryConnectionsRoutes",
-    "unit-sha": "4246e5ce08c04122",
-    "claim-sha": "a7ec15290be2b9f6",
+    "unit-sha": "1c500eea50f284d1",
+    "claim-sha": "51e645bc9d6a3097",
     "route": "mutant",
-    "producer": "internal/component/bgp/plugins/gr/gr_state.go::enterLLGRLocked",
-    "producer-sha": "78b7a591de133034",
-    "break": "line 1010: \"time.Duration(llst)\" -\u003e \"time.Duration(llst+3600)\""
+    "producer": "internal/component/bgp/plugins/gr/gr.go::newWiredStateManager",
+    "producer-sha": "32359236a5484dff",
+    "break": "line 502: \"dispatchRetained\" -\u003e \"dispatchSource\""
   },
   {
     "rid": "RFC9494-4.2-3",
     "polarity": "negative",
     "unit": "internal/component/bgp/plugins/gr/rfc9494_llgr_consecutive_rib_test.go::TestRFC9494ConsecutiveRestartExpiryDeletesEveryConnectionsRoutes",
-    "unit-sha": "4246e5ce08c04122",
-    "claim-sha": "fb2b7739b1261cae",
+    "unit-sha": "1c500eea50f284d1",
+    "claim-sha": "72c8fd6d1e4bfa02",
     "route": "mutant",
     "producer": "internal/component/bgp/plugins/gr/gr_state.go::enterLLGRLocked",
     "producer-sha": "78b7a591de133034",
-    "break": "line 1010: \"time.Duration(llst)\" -\u003e \"time.Duration(llst-1)\""
+    "break": "line 1029: \"time.Duration(llst)\" -\u003e \"time.Duration(llst-1)\""
   },
   {
     "rid": "RFC9494-4.2-3",

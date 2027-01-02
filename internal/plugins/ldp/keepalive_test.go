@@ -87,33 +87,3 @@ func TestSessionConfigForAdjCarriesPeerIdentity(t *testing.T) {
 	assert.Equal(t, adj.TransportAddr, got.PeerAddr)
 	assert.Equal(t, 15*time.Second, got.KeepaliveTime)
 }
-
-// TestSessionKeepaliveBoundaries walks the range RFC 5036 Section 3.5.3 can carry:
-// "Two octet unsigned non zero integer". One second and 65535 seconds are proposed
-// as written; a value under or over that cannot be encoded, so the session
-// proposes the default instead of a truncated number the peer would read as
-// another interval.
-func TestSessionKeepaliveBoundaries(t *testing.T) {
-	tests := []struct {
-		name       string
-		configured time.Duration
-		want       uint16
-	}{
-		{"lowest encodable", time.Second, 1},
-		{"highest encodable", keepaliveTimeMax, 65535},
-		{"below the range", 0, uint16(DefaultKeepaliveTime.Seconds())},
-		{"above the range", keepaliveTimeMax + time.Second, uint16(DefaultKeepaliveTime.Seconds())},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			local, peer := net.Pipe()
-			defer func() { _ = local.Close() }()
-			defer func() { _ = peer.Close() }()
-
-			sessCfg := sessionConfigForAdj([4]byte{10, 0, 0, 1}, tt.configured, testAdjacency())
-			sess := NewSession(local, sessCfg, newLIB(), slogutil.DiscardLogger())
-
-			assert.Equal(t, tt.want, proposedKeepalive(t, sess, peer))
-		})
-	}
-}

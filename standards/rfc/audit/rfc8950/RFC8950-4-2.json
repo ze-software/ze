@@ -1,17 +1,17 @@
 {
-  "note": "Independent re-audit against RFC 8950 Section 4 after doc-comment period cleanup in TestNegotiateExtendedNextHop and TestNegotiateExtendedNextHopMismatch. Together with TestRFC8950PeerSupportDecidedPerPair and TestRFC8950PeerWithoutThePairGetsNoIPv6NextHop, the four tagged tests prove per-AFI/SAFI Extended Next Hop negotiation across both Negotiated and EncodingCaps for <1,1,2> and <1,128,2>: returning AFIIPv6 when both peers advertise the pair, and returning AFI(0) when the peer omits the capability, advertises only the other pair (<1,1,2> without <1,128,2>), or advertises a different Next Hop AFI (<1,128,1>). Backed by verified mutant discrimination records on internal/core/bgp/capability/negotiated.go::Negotiate and negotiateExtendedNextHop.",
+  "note": "Independent rejudgment 2027-01-02 by reading the tree, no test and no break run by the auditor. RFC 8950 Section 4: a speaker 'MUST use the Capability Advertisement procedures defined in [RFC5492] with the Extended Next Hop Encoding capability to determine whether its peer supports this for the NLRI AFI/SAFI pair(s) of interest.' Only the comment of TestRFC8950PeerWithoutThePairGetsNoIPv6NextHop changed, by a tag for RFC5549-4-2; its assertions and the producer are the same. The four tagged tests give the IPv6 next hop for a pair that both sides list, through Negotiated and EncodingCaps, and refuse it for a peer with no capability, with the other pair alone or with another next-hop AFI. The records break Negotiate and negotiateExtendedNextHop.",
   "requirement_sha": "3657dea459e3c135",
   "tests": {
     "internal/core/bgp/capability/negotiated_test.go::TestNegotiateExtendedNextHop": "5581ed7ba23acdf3",
     "internal/core/bgp/capability/negotiated_test.go::TestNegotiateExtendedNextHopMismatch": "5581ed7ba23acdf3",
-    "internal/core/bgp/capability/rfc8950_extnh_negotiation_test.go::TestRFC8950PeerSupportDecidedPerPair": "1f5cd03fe73f7253",
-    "internal/core/bgp/capability/rfc8950_extnh_negotiation_test.go::TestRFC8950PeerWithoutThePairGetsNoIPv6NextHop": "1f5cd03fe73f7253"
+    "internal/core/bgp/capability/rfc8950_extnh_negotiation_test.go::TestRFC8950PeerSupportDecidedPerPair": "0272f6d62beeb507",
+    "internal/core/bgp/capability/rfc8950_extnh_negotiation_test.go::TestRFC8950PeerWithoutThePairGetsNoIPv6NextHop": "0272f6d62beeb507"
   },
   "units": {
     "internal/core/bgp/capability/negotiated_test.go::TestNegotiateExtendedNextHop": "3373d91a7f9ce598",
     "internal/core/bgp/capability/negotiated_test.go::TestNegotiateExtendedNextHopMismatch": "43e953ffb18d0650",
     "internal/core/bgp/capability/rfc8950_extnh_negotiation_test.go::TestRFC8950PeerSupportDecidedPerPair": "4931133ea11c12a3",
-    "internal/core/bgp/capability/rfc8950_extnh_negotiation_test.go::TestRFC8950PeerWithoutThePairGetsNoIPv6NextHop": "54573e05d68bbb15"
+    "internal/core/bgp/capability/rfc8950_extnh_negotiation_test.go::TestRFC8950PeerWithoutThePairGetsNoIPv6NextHop": "521c8bc8eb0ec124"
   },
   "verdict": "enforced"
 }

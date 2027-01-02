@@ -8,6 +8,8 @@ package gr
 
 import (
 	"encoding/json"
+	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -159,7 +161,10 @@ func TestRFC9494ConsecutiveRestartMarksTheLaterConnectionsRoutes(t *testing.T) {
 
 // TestRFC9494ConsecutiveRestartExpiryDeletesEveryConnectionsRoutes lets the
 // original LLST timer run out after the second restart and reads the real RIB
-// one nanosecond before the deadline and at it.
+// one nanosecond before the deadline and at it. At both instants it also reads
+// the purges the GR plugin has sent. The routes alone do not show who deleted
+// them: the RIB runs an expiry timer of its own, and the end of the cycle
+// releases every route of the peer.
 //
 // RFC 9494 Section 4.2: "If the timer for the Long-Lived Stale Time for a given
 // AFI/SAFI expires before the session is re-established, the helper MUST delete
@@ -168,20 +173,46 @@ func TestRFC9494ConsecutiveRestartMarksTheLaterConnectionsRoutes(t *testing.T) {
 // PREVENTS: the purge addressed to connection 42 alone, which matched no route
 // of connection 41 and left that connection's stale route in the RIB for ever.
 //
-// RFC requirement: RFC9494-4.2-3 positive -- at the original LLST deadline, after a consecutive restart, the stale routes of both connections 41 and 42 are deleted from the real RIB and the peer leaves the LLGR state.
-// RFC requirement: RFC9494-4.2-3 negative -- one nanosecond before that deadline all three routes are still in the real RIB at stale level 2 with LLGR_STALE.
+// RFC requirement: RFC9494-4.2-3 positive -- at the original LLST deadline, after a consecutive restart, the GR plugin sends one purge of the stale IPv4 unicast routes for connection 41 and one for connection 42, the stale routes of both are gone from the real RIB, and the peer leaves the LLGR state.
+// RFC requirement: RFC9494-4.2-3 negative -- one nanosecond before that deadline the GR plugin has sent no purge since connection 42 went down, and all three routes are still in the real RIB at stale level 2 with LLGR_STALE.
 func TestRFC9494ConsecutiveRestartExpiryDeletesEveryConnectionsRoutes(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		gp, rib, deadline := rfc9494SecondRestartDuringLLGR(t)
 
+		// Every command still reaches the RIB; the purges are also recorded.
+		var mu sync.Mutex
+		var purges []string
+		forward := gp.answerHook
+		gp.answerHook = func(command string, args ...string) json.RawMessage {
+			if command == "request bgp rib source purge-stale" {
+				mu.Lock()
+				purges = append(purges, strings.Join(args, " "))
+				mu.Unlock()
+			}
+			return forward(command, args...)
+		}
+		sentPurges := func() []string {
+			mu.Lock()
+			defer mu.Unlock()
+			return slices.Clone(purges)
+		}
+		// The timer callback takes the same lock as this read before it sends
+		// anything, so it sees the hook installed above.
+		require.True(t, gp.state.peerActive(rib.source), "the peer is retained until the deadline")
+
 		<-time.After(time.Until(deadline) - time.Nanosecond)
 		synctest.Wait()
+		assert.Empty(t, sentPurges(), "no purge before the LLST deadline")
 		for _, prefix := range llgrConsecutiveRoutes {
 			requireLLGRStale(t, rib, prefix)
 		}
 
 		<-time.After(time.Nanosecond)
 		synctest.Wait()
+		assert.ElementsMatch(t, []string{
+			"owner 701 connection 41 family ipv4/unicast",
+			"owner 701 connection 42 family ipv4/unicast",
+		}, sentPurges(), "the LLST deadline purges each connection that holds stale routes")
 		for _, prefix := range llgrConsecutiveRoutes {
 			require.Empty(t, rib.routes(prefix), prefix)
 		}

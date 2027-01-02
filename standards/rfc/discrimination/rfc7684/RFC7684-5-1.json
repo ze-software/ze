@@ -25,23 +25,23 @@
     "rid": "RFC7684-5-1",
     "polarity": "negative",
     "unit": "internal/plugins/ospf/packet/rfc7684_fuzz_test.go::FuzzOSPFExtLinkBody",
-    "unit-sha": "21e7ea4f02bb03b2",
+    "unit-sha": "777e906bb6226be8",
     "claim-sha": "2a1e64e0f864fb2c",
     "route": "mutant",
     "producer": "internal/plugins/ospf/packet/opaque_tlv.go::Next",
     "producer-sha": "813c06a96793acef",
-    "break": "line 96: \"if valStart+length\" -\u003e \"if it.val = it.data[valStart : valStart+length]; valStart+length\""
+    "break": "line 90: \"ErrTruncated\" -\u003e \"nil\""
   },
   {
     "rid": "RFC7684-5-1",
     "polarity": "negative",
     "unit": "internal/plugins/ospf/packet/rfc7684_fuzz_test.go::FuzzOSPFExtPrefixBody",
-    "unit-sha": "cf7c6dbc294a4c24",
+    "unit-sha": "49b3ac6cace5fc11",
     "claim-sha": "b2fb8827cc27a82d",
     "route": "mutant",
     "producer": "internal/plugins/ospf/packet/opaque_tlv.go::Next",
     "producer-sha": "813c06a96793acef",
-    "break": "line 96: \"if valStart+length\" -\u003e \"if it.val = it.data[valStart : valStart+length]; valStart+length\""
+    "break": "line 90: \"ErrTruncated\" -\u003e \"nil\""
   },
   {
     "rid": "RFC7684-5-1",

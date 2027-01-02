@@ -1,15 +1,17 @@
 {
-  "note": "Independent re-audit against RFC 5549 Section 4 (obsoleted and restated by RFC8950-4-2) after doc-comment period cleanup in TestExtendedNextHopRoundTrip: remains weak. None of the three tagged positive tests (TestExtendedNextHopCapability, TestExtendedNextHopRoundTrip, TestRFC8950PeerSupportDecidedPerPair) varies the peer's advertised capability: the first two exercise standalone TLV Parse/WriteTo without calling Negotiate or RFC 5492 Optional Parameter Type 2 framing (and TestExtendedNextHopRoundTrip omits checking two of the six tuple fields), while TestRFC8950PeerSupportDecidedPerPair supplies identical <1,1,2> and <1,128,2> lists for both local and remote. If internal/core/bgp/capability/negotiated.go::negotiateExtendedNextHop ignored remote and copied local tuples unconditionally, all three tagged tests would still pass (the lone mutant record only mutates SAFI to SAFIUnicast). The row's {single-polarity: positive} annotation improperly waives the peer-absence/mismatch negative that RFC8950-4-2 tests via TestRFC8950PeerWithoutThePairGetsNoIPv6NextHop and TestNegotiateExtendedNextHopMismatch.",
+  "note": "Independent rejudgment 2027-01-02 by reading the tree, no test and no break run by the auditor. RFC 5549 Section 4: a speaker that wishes to advertise an IPv6 next hop for IPv4 or VPN-IPv4 NLRI 'MUST use the Capability Advertisement procedures defined in [RFC5492] with the Extended Next Hop Encoding Capability to establish whether its peer supports this for the NLRI AFI/SAFI pair(s) of interest.' The gap of the last verdict was that no tagged test varied what the peer advertises. TestRFC8950PeerWithoutThePairGetsNoIPv6NextHop now carries the tag: a peer that lists one pair, another next-hop AFI or no capability leaves the uncovered pair without an IPv6 next hop, and its record makes negotiateExtendedNextHop read the local list in place of the remote one. The positive gives both pairs when both sides list them. The wrong {single-polarity} annotation is gone. The capability TLV is written and read by two more tagged tests, whose tags have no record. KNOWN REST: the Optional Parameter around the TLV in the OPEN has no test with this tag. What Ze then sends belongs to RFC5549-4-1 and 4-4.",
   "requirement_sha": "89fb58b534ab0411",
   "tests": {
     "internal/core/bgp/capability/capability_test.go::TestExtendedNextHopCapability": "d7a33165b0bd3b61",
     "internal/core/bgp/capability/capability_test.go::TestExtendedNextHopRoundTrip": "d7a33165b0bd3b61",
-    "internal/core/bgp/capability/rfc8950_extnh_negotiation_test.go::TestRFC8950PeerSupportDecidedPerPair": "1f5cd03fe73f7253"
+    "internal/core/bgp/capability/rfc8950_extnh_negotiation_test.go::TestRFC8950PeerSupportDecidedPerPair": "0272f6d62beeb507",
+    "internal/core/bgp/capability/rfc8950_extnh_negotiation_test.go::TestRFC8950PeerWithoutThePairGetsNoIPv6NextHop": "0272f6d62beeb507"
   },
   "units": {
     "internal/core/bgp/capability/capability_test.go::TestExtendedNextHopCapability": "9addc799b7755412",
     "internal/core/bgp/capability/capability_test.go::TestExtendedNextHopRoundTrip": "e53f283e2202624d",
-    "internal/core/bgp/capability/rfc8950_extnh_negotiation_test.go::TestRFC8950PeerSupportDecidedPerPair": "4931133ea11c12a3"
+    "internal/core/bgp/capability/rfc8950_extnh_negotiation_test.go::TestRFC8950PeerSupportDecidedPerPair": "4931133ea11c12a3",
+    "internal/core/bgp/capability/rfc8950_extnh_negotiation_test.go::TestRFC8950PeerWithoutThePairGetsNoIPv6NextHop": "521c8bc8eb0ec124"
   },
-  "verdict": "weak"
+  "verdict": "enforced"
 }

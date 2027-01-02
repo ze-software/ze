@@ -88,6 +88,11 @@ func FuzzOSPFExtPrefixBody(f *testing.F) {
 	}}}))
 	f.Add(EncodeExtPrefixLSA(ExtPrefixLSA{Ranges: []ExtPrefixRangeTLV{{Value: []byte{0x20, 0, 0, 5}}}}))
 	f.Add([]byte{0x00, 0x01, 0xff, 0xff})
+	// RFC 7684 Section 5: "where there is data remaining to be parsed but the length of the
+	// remaining data is less than the size of a TLV header". The seeds run in every test run.
+	f.Add([]byte{0x00})
+	f.Add([]byte{0x00, 0x01})
+	f.Add([]byte{0x00, 0x01, 0x00})
 	// RFC requirement: RFC7684-5-1 negative -- no Extended Prefix body crashes the decoder, and a
 	// body whose first TLV overruns it, or that is shorter than a TLV header, is refused with
 	// an error (§5).
@@ -115,6 +120,11 @@ func FuzzOSPFExtLinkBody(f *testing.F) {
 		SubTLVs: []ExtSubTLV{{Type: 2, Value: []byte{1, 2, 3, 4}}},
 	}))
 	f.Add([]byte{0x00, 0x01, 0xff, 0xff})
+	// RFC 7684 Section 5: "where there is data remaining to be parsed but the length of the
+	// remaining data is less than the size of a TLV header". The seeds run in every test run.
+	f.Add([]byte{0x00})
+	f.Add([]byte{0x00, 0x01})
+	f.Add([]byte{0x00, 0x01, 0x00})
 	// RFC requirement: RFC7684-5-1 negative -- no Extended Link body crashes the decoder, and a
 	// body whose first TLV overruns it, or that is shorter than a TLV header, is refused with
 	// an error (§5).
