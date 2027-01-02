@@ -164,7 +164,7 @@ two check headers name it) and `.golangci.yml`, re-read at `df2a90c8d6` on
 | AC-4 | A symbol reached only through a declared exemption (registry, interface dispatch, generated code) | accepted; an exemption without a reason is refused |
 | AC-5 | The old checks | `internal/le/repo/wiring.go` and `internal/le/doc/wiring/wiring.go` with `allowlist.go` are gone; no caller names them |
 | AC-6 | `./le repo check` over the tree at closure | zero reachability findings |
-| AC-7 | Each owned row | its symbol is reached from the entry point named in the row, with a test through that entry point, or it is deleted together with its tests |
+| AC-7 | Each owned row | its symbol is reached from the entry point named in the row, with a test through that entry point, or it is deleted together with its tests. **Transferred from `spec-rfc-weak-verdict-proof-gaps` (2027-01-02):** `reactorAPIAdapter.SendRoutes`, `Session.SendAnnounce`, and `rib.CommitService` have no production caller (`commitToPeer` calls `NewCommitService`, and only `SendRoutes` leads there as read). Wire each or delete it, with the two tests of `RFC4760-3-3` and `RFC4760-3-4` that drive them |
 | AC-8 | Reproduce: revert the wiring of one owned row (`fwdDedupMetricsPtr` store) | the check refuses it again |
 
 ## 🧪 TDD Test Plan

@@ -497,6 +497,12 @@ type Reactor struct {
 	addressTableFailure    atomic.Pointer[watchRefreshFailure]
 	linkScopeFailure       atomic.Pointer[watchRefreshFailure]
 	neighborRefreshFailure atomic.Pointer[watchRefreshFailure]
+	// addressTableReadMu is a leaf mutex held ONLY across reading every active
+	// network instance's interface address table and recording the pass-level
+	// addressTableFailure so neither a later successful instance nor an older
+	// concurrent pass overwrites a newer pass's failure state. Lock order:
+	// localAddressMu -> mu -> addressTableReadMu (never takes another lock).
+	addressTableReadMu sync.Mutex
 	// readLinkTablesMu is a leaf mutex held ONLY across the two kernel table
 	// reads in readLinkTables so every link-scope publisher (watch fan-out,
 	// reload, establishment) receives a monotonic sequence number in read order.
@@ -513,6 +519,11 @@ type Reactor struct {
 	// localAddressesOwed says that the last announcement was not delivered, so the
 	// next one is sent even when it says the same. All access holds localAddressMu.
 	localAddressesOwed bool
+	// localAddressesReadFailed says that the last announcement pass could not read
+	// every instance's address table, so the next addressSync.apply retries reading
+	// even when its own prefix snapshot did not change, without re-sending identical
+	// fallback addresses while reads keep failing. All access holds localAddressMu.
+	localAddressesReadFailed bool
 	// gtsmPublishMu orders the GTSM publications (publishGTSMKernelState). It is
 	// held from the read of the peer set until the gtsm component has reconciled
 	// the kernel to it, so an older set never replaces a newer one. It is taken

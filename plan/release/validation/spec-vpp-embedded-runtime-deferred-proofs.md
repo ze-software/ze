@@ -7,7 +7,7 @@
 | Priority | P2 |
 | Subsystem | vpp |
 | Release reason | VPP is a data plane of the first release beside the Linux kernel (Thomas, 2026-12-31), so the proofs of the VPP which Ze embeds are owed before it |
-| RFC gaps | - |
+| RFC gaps | RFC1332-2.1-3, RFC1332-2.1-4 |
 | Depends | - |
 | Phase | - |
 | Handoff | - |
@@ -25,6 +25,7 @@ Complete the remaining post-release verification and release-gate admission work
 2. **Container least-privilege VPP proof (former AC-22, handed off from `spec-lab-containers-least-privilege` AC-7):** Run `./le test deployment vpp-iface` and `./le test deployment vpp` inside the unprivileged Docker container grants (`NET_ADMIN`, `/dev/net/tun`, `/dev/vhost-net`, `NetSysctlWriteArguments`, no `--privileged`, no `IPC_LOCK`) on a host running Ze's kernel (Rex Claude).
 3. **Explicit non-loopback DPDK + hugepages performance baseline (former AC-27(3)):** Execute and record one explicit non-loopback `startup.conf` DPDK forwarding measurement (`dpdk { dev <pci> }`, `buffers { page-size default-hugepage }`, `statseg { page-size default-hugepage }`) on Thomas's Mac (`arm64`, known-performance host) inside a Linux QEMU guest to complement the emulated-IOMMU QEMU `vpp-unit` forwarding proof.
 4. **Counterfactual live proofs for ported VPP v26.06 patches `0107` and `0108` (former AC-28 and AC-29):** Patches `0107` (`third_party/vpp-patches-v26.06/0107-dpdk-limit-mtu-to-driver-maximum.patch`) and `0108` (`third_party/vpp-patches-v26.06/0108-linux-cp-keep-entries-after-failed-resync.patch`) are ported and compiled into VPP v26.06; build counterfactual `without-0107` (bundle) and `without-0108` (deployment image) variants, run live RED-vs-GREEN counterfactual proofs comparing unpatched (`without-*`) against patched (`baseline`) on capable QEMU/Docker hardware, and retire both owned journal rows below (`plan/journal/library-default-left-in-place.md` and `plan/journal/discarded-error-becomes-destructive.md`).
+5. **VPP PPPoE lab as RFC evidence carrier (transferred from `spec-rfc-weak-verdict-proof-gaps`, 2027-01-02; `RFC1332-2.1-3`, `RFC1332-2.1-4`):** The VPP PPPoE lab (`internal/le/test/deployment/vpppppoe/product_mru.go`) becomes an RFC evidence carrier with a scheduled run. It sends 1401 octets with Don't Fragment and 1400 octets at an MRU of 1400, and only the second arrives. `RFC1332-2.1-3` and `RFC1332-2.1-4` are then judged again.
 
 ## Subsystems changed
 

@@ -196,14 +196,15 @@ func (s *addressSync) apply() {
 		st      *instanceAddressSync
 		current map[netip.Addr]struct{}
 	}
+	byInstance, _ := s.r.readAddressTablePass(instances)
 	reads := make([]instRead, 0, len(instances))
 	anyChanged := false
 	anyRead := false
 	announce := false // A table differs, or an instance is read for the first time.
 
 	for _, inst := range instances {
-		prefixes, read := s.r.readInstanceAddresses(inst)
-		if !read {
+		prefixes, ok := byInstance[inst]
+		if !ok {
 			continue
 		}
 		anyRead = true
@@ -266,7 +267,7 @@ func (s *addressSync) apply() {
 	s.r.wakeAddressWaits()
 	// Last, because a full queue of bgp-rib holds the send up, and no listener of a
 	// new address may wait for that.
-	if announce {
+	if announce || s.r.localAddressesRetryNeeded() {
 		s.r.announceChangedAddresses()
 	}
 }
@@ -286,12 +287,14 @@ func (r *Reactor) wakeAddressWaits() {
 }
 
 // record makes the first read, on which the listeners of the start are built:
-// startAddressWatch calls it before they start, with r.mu held, so it takes no
-// lock and acts on nothing.
+// startAddressWatch calls it before they start, with r.mu held (respecting
+// mu -> addressTableReadMu), and acts on nothing.
 func (s *addressSync) record() {
-	for _, inst := range s.r.activeInstancesLocked() {
-		prefixes, read := s.r.readInstanceAddresses(inst)
-		if !read {
+	instances := s.r.activeInstancesLocked()
+	byInstance, _ := s.r.readAddressTablePass(instances)
+	for _, inst := range instances {
+		prefixes, ok := byInstance[inst]
+		if !ok {
 			continue
 		}
 		st := s.stateFor(inst)
@@ -303,17 +306,51 @@ func (s *addressSync) record() {
 	}
 }
 
-// readInstanceAddresses reads the address table for inst. It reports false, and
-// tells the operator, when the table cannot be read.
-func (r *Reactor) readInstanceAddresses(inst string) (prefixes []netip.Prefix, read bool) {
+// readAddressTablePass reads the address table of every instance in instances
+// under the leaf mutex addressTableReadMu (taking no other lock) and records
+// the pass-level failure in addressTableFailure so neither a later successful
+// instance nor an older concurrent pass can overwrite a newer pass's status.
+func (r *Reactor) readAddressTablePass(instances []string) (map[string][]netip.Prefix, error) {
+	r.addressTableReadMu.Lock()
+	defer r.addressTableReadMu.Unlock()
+
+	byInstance := make(map[string][]netip.Prefix, len(instances))
+	var passErr error
+	for _, inst := range instances {
+		prefixes, err := r.readInstanceAddresses(inst)
+		if err != nil {
+			if passErr == nil {
+				passErr = err
+			}
+			continue
+		}
+		byInstance[inst] = prefixes
+	}
+	r.recordAddressTablePass(passErr)
+	return byInstance, passErr
+}
+
+// readInstanceAddresses reads the address table for inst. It logs and returns
+// the error when the table cannot be read; readAddressTablePass records the
+// pass result with recordAddressTablePass so one successful instance cannot
+// clear another's failure.
+func (r *Reactor) readInstanceAddresses(inst string) ([]netip.Prefix, error) {
 	prefixes, err := readAddressTableInInstance(inst)
 	if err != nil {
-		r.addressTableFailure.Store(&watchRefreshFailure{err})
 		reactorLogger().Error("read the interface address table", "network-instance", metricInstanceLabel(inst), "error", err, "code", codeDoctorBGPAddressReadFailed, "fix", "ze show interface | summary")
-		return nil, false
+		return nil, err
+	}
+	return prefixes, nil
+}
+
+// recordAddressTablePass records whether the latest pass across all active
+// network instances read every instance's address table cleanly.
+func (r *Reactor) recordAddressTablePass(passErr error) {
+	if passErr != nil {
+		r.addressTableFailure.Store(&watchRefreshFailure{passErr})
+		return
 	}
 	r.addressTableFailure.Store(nil)
-	return prefixes, true
 }
 
 // addressSet answers the addresses of prefixes, host bits kept.

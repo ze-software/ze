@@ -124,7 +124,7 @@ None of these is decided.
 | Transport mode | VPP refuses it (`vppUnsupportedSA`, `vppProtectMode`). Nothing changes |
 | Route-based mode (`vti bind`) | The VPP backend refuses an interface id (`vppUnsupportedSA`). Patch `0106` does not mark a packet of a route-mode SA. When Ze gets that mode on VPP, it needs its own answer |
 | IPv6 inside an IPv4 tunnel, and the reverse | VPP keeps the entries of each family apart. Whether such a packet is decrypted at all today is not known (R-4) |
-| ICMP errors | On VPP a peer has to set `icmp-error-check false`. With the repair, an error that its SA does not name is dropped. That closes the VPP part of RFC4301-6.2-5. Path MTU discovery through such an error stops, and the guide has to say so |
+| ICMP errors | On VPP a peer has to set `icmp-error-check false`. With the repair, an error that its SA does not name is dropped. That closes the VPP part of RFC4301-6.2-5. Path MTU discovery through such an error stops, and the guide has to say so. **Transferred from `spec-rfc-weak-verdict-proof-gaps` (2027-01-02; `RFC4301-6.2-3`):** Decide whether Ze's VPP maps an outbound ICMP error to the SA of the return traffic (RFC 4301 Section 6.2). Today every peer on VPP must set `icmp-error-check false`, and the guide says so |
 | A Ze that restarts beside a running VPP | The SAs and entries of the earlier Ze stay until the new one settles them (`vpp_takeover.go`). Their traffic has to go on |
 
 ## Required Reading

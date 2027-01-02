@@ -203,7 +203,7 @@ No wire format changes in this spec.
 |----------|--------|
 | What breaks if this is wrong? | RSVP-TE transit PATH forwarding, FRR backup merging, non-local RSVP forwarding, or single-LAN `interop-rsvpte` signaling could drop legitimate messages or loop signaling packets. |
 | How is it reverted? | Single commit revert of the `internal/plugins/rsvpte/` and doc changes; no config schema or persistent state migration. |
-| Who else touches this path? | `plan/post-release/features/spec-rsvpte-non-rsvp-neighbors.md` (reads `Packet.TTL` vs `Send_TTL` for `RFC2205-3-30`), `plan/release/validation/spec-rfc-weak-verdict-proof-gaps.md` (AC-2 tracks `RFC2205-3-40`, discharged when this spec closes its journal row), and `plan/post-release/features/spec-rsvp-multicast-interface-selection.md` (depends on this spec). |
+| Who else touches this path? | `plan/post-release/features/spec-rsvpte-non-rsvp-neighbors.md` (reads `Packet.TTL` vs `Send_TTL` for `RFC2205-3-30`), `spec-rfc-weak-verdict-proof-gaps` (AC-2 tracks `RFC2205-3-40`, discharged when this spec closes its journal row), and `plan/post-release/features/spec-rsvp-multicast-interface-selection.md` (depends on this spec). |
 
 ## Wiring Test (MANDATORY -- NOT deferrable)
 
@@ -386,7 +386,7 @@ This spec finishes the remaining RFC 2205 routing and interface integration defe
 | Validate `RFC2205-3-6` incoming interface against `SenderTemplate.SenderAddr` even when `HasERO` is true | Breaks multi-link explicit bypasses in `TestRSVPNativeProducer`, where `bypass-a` arrives on `bypass-a` while `H`'s router-id (`SenderAddr`) routes over `primary`; explicit EROs must validate incoming interface against `RSVP_HOP`. |
 | Reuse `SendPath` for `RFC2205-2-12` non-local forwarding | `SendPath` inserts the IPv4 Router Alert option (RFC 2205 §3.3 restricts Router Alert to `Path`, `PathTear`, `ResvConf`) and rewrites `RSVP_HOP` via `outgoingMessage`, violating §2.9 "forwarded without further processing". |
 | Relax `samePeer(lsp.NextHop, src)` unconditionally for `RFC2205-2-11` | Violates `docs/architecture/rsvpte/mpls-rsvp-te-fast-reroute.md` ("An alternate merge-point source address is accepted only when the live native OSPF or IS-IS database attributes it to the same node") and weakens spoof protection (`resv_control_source_test.go`). |
-| Move `RFC2205-3-40` weak-verdict proof only to `spec-rfc-weak-verdict-proof-gaps.md` | This spec already owns the 2026-10-30 journal row and `transport_linux.go`, and the 3-namespace non-RSVP lab for `RFC2205-2-11` naturally produces a diverted `PATH` with `IP TTL != Send_TTL`. |
+| Move `RFC2205-3-40` weak-verdict proof only to `spec-rfc-weak-verdict-proof-gaps` | This spec already owns the 2026-10-30 journal row and `transport_linux.go`, and the 3-namespace non-RSVP lab for `RFC2205-2-11` naturally produces a diverted `PATH` with `IP TTL != Send_TTL`. |
 
 ### Documents departed from
 

@@ -120,7 +120,7 @@ Linux gives a Router Alert datagram to Ze's raw socket before it tests the TTL, 
 - [ ] `internal/plugins/rsvpte/reservation.go` - `receivedPathState` builds a fresh PSB per PATH; `reservationPathMTU` reads `adspecPathMTU(lsp.PSB.Adspec, ...)`, which already returns `0` when the Global Break bit is set.
 - [ ] `internal/plugins/rsvpte/build.go` - `buildPath` emits `psb.Adspec` as opaque bytes and writes `ttl` to byte 4 (`Send_TTL`); `buildPathErr` emits `ReceivedAdspec` unmodified.
 - [ ] `internal/plugins/rsvpte/interop_test.go` - `fabricPort.Send` and `fabricPort.SendPath` deliver a `Packet` with `Dst`, and with `TTL` set from `msg[4]` (landed 2026-12-21).
-- [ ] `internal/plugins/rsvpte/rfc792_transit_ttl_test.go`, `internal/plugins/rsvpte/router_alert_ttl_integration_linux_test.go` - prove the TTL discard in the engine, and against Linux in a network namespace.
+- [ ] `internal/plugins/rsvpte/rfc792_transit_ttl_test.go`, `internal/plugins/rsvpte/rfc2205_router_alert_ttl_integration_linux_test.go` - prove the TTL discard in the engine, and against Linux in a network namespace.
 
 **Behavior to preserve:**
 - Direct RSVP hops (`Packet.TTL == msg.Header.TTL`, and unit tests whose `Packet` has no `Dst`): ADSPEC Global Break bit stays clear, composed Path MTU flows to egress and back in RESV/FIB, path-MTU floor refusal (`PathErr 21/05`) triggers on below-floor composed MTUs, and transit decrements `Send_TTL` by 1.
@@ -317,7 +317,7 @@ Linux gives a Router Alert datagram to Ze's raw socket before it tests the TTL, 
 |----------|-----------|-------------|----------------|--------|
 | `transit-non-rsvp-hop-adspec-break` | `test/interop-rsvpte/scenarios/transit-non-rsvp-hop-adspec-break/` | freeRouter (non-RSVP IPv4 `relay` without `mpls rsvp4` + RSVP-TE `egress` with `mpls rsvp4`) | Real non-RSVP IPv4 router (`relay`) decrements IPv4 TTL `64 -> 63` while leaving `Send_TTL = 64` and ADSPEC untouched; Ze `transit` detects the non-RSVP hop, sets the RFC 2210 ADSPEC Global Break bit, relays `Send_TTL = 62` / IPv4 `ttl 62` to freeRouter `egress`, and establishes the LSP (`waitSwap`); proved red when the Ze fix is reverted and the lab image is rebuilt | |
 | `TestIntegrationRSVPNonRSVPHopDetection` (Linux kernel IPv4 router namespace) | `internal/plugins/rsvpte/rfc2205_transport_integration_linux_test.go` | Real Linux IPv4 forwarding stack (`ip_forward=1`, no RSVP socket) between sender and Ze transit | Real Linux IPv4 TTL decrement across a non-RSVP IP router triggers Ze's `Packet.TTL != Send_TTL` detection and sets the RFC 2210 ADSPEC Global Break bit + decremented `Send_TTL` on the wire, while a direct hop leaves the break bit clear; reverting `nonRSVPHopDetected` makes the test fail red | |
-| `TestIntegrationRSVPTimeExceeded` (Linux network namespace) | `internal/plugins/rsvpte/router_alert_ttl_integration_linux_test.go` | Linux IPv4 stack of the sender | AC-8: the sender reads Ze's ICMP Time Exceeded on the wire for a datagram Ze discards, no more than the rate limit in a burst, and none for TTL two or an invalid source; removing the send makes the test fail red | |
+| `TestIntegrationRSVPTimeExceeded` (Linux network namespace) | `internal/plugins/rsvpte/rfc2205_router_alert_ttl_integration_linux_test.go` | Linux IPv4 stack of the sender | AC-8: the sender reads Ze's ICMP Time Exceeded on the wire for a datagram Ze discards, no more than the rate limit in a burst, and none for TTL two or an invalid source; removing the send makes the test fail red | |
 | `transit-strict-hop-forwarded`, `transit-loose-ero-expansion` (existing freeRouter suite) | `test/interop-rsvpte/scenarios/` | freeRouter | Regression proof that direct-hop freeRouter PATH/RESV signaling is unaffected (no spurious Global Break bit on direct hops) | |
 
 ## Files to Modify
@@ -328,7 +328,7 @@ Linux gives a Router Alert datagram to Ze's raw socket before it tests the TTL, 
 - `internal/plugins/rsvpte/mtu_test.go` - update `updateAdspec` call sites for the new `nonRSVPHop` argument and add non-RSVP-hop coverage.
 - `internal/plugins/rsvpte/transport.go`, `transport_linux.go`, `transport_other.go` - the Time Exceeded operation, and the received IP header in `Packet`.
 - `internal/plugins/rsvpte/interop_test.go` - record Time Exceeded in the fabric. Its `Packet.TTL` is already set from `msg[4]`.
-- `internal/plugins/rsvpte/router_alert_ttl_integration_linux_test.go` - add `TestIntegrationRSVPTimeExceeded`.
+- `internal/plugins/rsvpte/rfc2205_router_alert_ttl_integration_linux_test.go` - add `TestIntegrationRSVPTimeExceeded`.
 - `internal/plugins/rsvpte/rfc2205_transport_integration_linux_test.go` - add `TestIntegrationRSVPNonRSVPHopDetection` exercising a 3-namespace Linux lab with an intermediate non-RSVP IPv4 forwarding router.
 - `internal/le/interoplab/rsvpte/rsvpte.go` - register `scenarioNonRSVPHopBreak` in `scenarioCheckerMap`.
 - `internal/le/interoplab/rsvpte/checkers.go` - add `scenarioNonRSVPHopBreak` and `checkNonRSVPHopBreak` verifying incoming `ttl 63` / `Send_TTL 64` from non-RSVP `relay`, outgoing `ttl 62` / `Send_TTL 62` + ADSPEC Global Break bit from Ze `transit` at freeRouter `egress`, egress RESV + LABEL, and `waitSwap`.

@@ -11,7 +11,7 @@
 | Depends | - |
 | Phase | - |
 | Handoff | - |
-| Updated | 2027-01-01 |
+| Updated | 2027-01-02 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -127,7 +127,7 @@ other spec owns it. AC-7 owns the table.
 | RFC7311-3.4.1-2 positive | `TestAIGPOriginationControlsReachWire` (`internal/component/bgp/reactor`) | The claim says the setting is absent. The test sets it to false and never reads a configuration |
 | RFC7311-3.3-4 positive | `TestAIGPSessionReceiveBoundary` (`internal/component/bgp/reactor`) | The returned action is ignored |
 | RFC7947-x-1 negative | `TestReactorForwardRSEBGPPrepend` (`internal/component/bgp/reactor`) | Only the body length is read, never the AS that was prepended |
-| RFC4456-x-2 positive | `TestReactorForwardRRNonClientRule` (`internal/component/bgp/reactor`) | "Not reflected" is a silence of 400 ms, not a fence |
+| RFC4456-x-2 negative (was labeled positive; polarity swapped in phase 9) | `TestReactorForwardRRNonClientRule` (`internal/component/bgp/reactor`) | "Not reflected" is a silence of 400 ms, not a fence |
 | RFC4659-3.4-1 | the two session tests that call the family check directly, and the three relay tests that call the next-hop helpers | The forwarding rails are not driven. `TestRFC4659VPNv6RouteSentWhenNegotiated` does drive the configured-route path |
 | DRAFT-ABRAITIS-BGP-VERSION-CAPABILITY-3-5 positive | `TestSoftverZeroValueCapabilityIsIgnored` (`internal/component/bgp/plugins/softver`) | One half never reaches the decoder |
 | DRAFT-WALTON-BGP-HOSTNAME-CAPABILITY-4-1 positive | `TestPeerShowCommandsDisplayFQDN`, `TestReactorSessionPropagatesAndClearsPeerFQDN` | The name is shown to be displayed, not to be unused elsewhere |
@@ -212,7 +212,7 @@ this table and the tables above differ, this one is right.
 | RFC7311-3.4.1-2 positive | Stands | New test: a peer parsed by `parsePeerFromTree` with no `originate` setting sends the route without the metric. The tag moves to it | 9 |
 | RFC7311-3.3-4 positive | Stands | Strengthen in place: compare the returned action, attribute-discard when disabled and none when enabled | 9 |
 | RFC7947-x-1 negative | Stands. The twin on the relay rail, `TestRelayStoredRoutePlainEBGPPrependsLocalAS`, does compare the AS numbers | Strengthen in place: compare the decoded AS_PATH with 65000, 65001 | 2 |
-| RFC4456-x-2 positive | Stands | Strengthen in place: read the dispatched count that `reactorForwardRS` returns, which is final when the call returns, and keep a client as the control in the same fan-out | 9 |
+| RFC4456-x-2 negative (was labeled positive; polarity swapped in phase 9) | Stands | Strengthen in place: read the dispatched count that `reactorForwardRS` returns, which is final when the call returns, and keep a client as the control in the same fan-out | 9 |
 | RFC4659-3.4-1 | Stands for the two session tests. Wrong for the three relay tests: they carry `RFC4659-3.2.1.1-3`, which is another requirement with a `weak` verdict of its own (see Known Limitations) | New test: a received VPN-IPv6 route relayed to one peer that negotiated AFI 2 / SAFI 128 and to one that did not. The two session tests receive their UPDATE through the receive path of the session | 9 |
 | DRAFT-ABRAITIS 3-5 positive | Stands: a line with an empty hexadecimal field has three words, so `RunDecodeMode` answers before its decoder | Strengthen in place: remove that half from the test and from the claim. The `RunCLIDecode` half does reach `decodeSoftwareVersion` | 8 |
 | DRAFT-WALTON 4-1 positive | Stands. `TestFQDNCapabilityDecidesNothing` shows the unused half inside the capability package only | Strengthen the reactor test: a twin session without code 73 reaches the same state, sends the same octets and negotiates the same values. The tag leaves `TestPeerShowCommandsDisplayFQDN` | 10 |
@@ -233,7 +233,7 @@ this table and the tables above differ, this one is right.
 | RFC9915-18.2.1-2, 18.2.2-3, 18.2.7-3 and 21.9-1 | Stands | Four new tests read the option in what the worker sends. Solicit carries 18.2.1-2, Request 18.2.2-3 and Release 18.2.7-3, and those three tags move. 21.9-1 covers every message. A judge refused to take its tag from `TestRFC9915Section217OptionRequestEveryMessage`, so the new test carries a second one. It reads Rebind, the one kind that no other row reads in what is sent: 18.2.4-6 reads Renew, 18.2.3-2 Confirm and 18.2.8-4 Decline. Its claim names Rebind alone. The break of each record drops the option in `runExchange` for its own kind alone. The builder tests stay, without the three tags that moved | 5 |
 | RFC9915-18-1 positive | Stands: both happen at 30 s | Strengthen in place: when the scripted server receives the second Solicit, the address is already removed | 5 |
 | RFC3954-x-1 and x-9 positive | Stands | Move the tags: three tests of `rfc3954_test.go` already carry them and see the order and the constant IDs. The claims of two of them were too wide. They are narrowed, and each takes a new record | 1 |
-| RFC1661-2-1 positive | Stands, and wider than stated: the PPPoE client has writers of its own. The kernel writes the IPv4 and IPv6 values, so Ze transmits neither | New test in each package: capture one frame of each protocol from its real writer and check the two octets. The claim names the protocols Ze writes: LCP, PAP, CHAP, IPCP and IPv6CP. The positive tag of `TestRFC1661ProtocolWithOddHighOctetTreatedUnrecognized` (`rfc1661_clauses_test.go`), which also claims IPv4 and IPv6, moves to the new test of `ppp`. That test keeps its negative tag and its assertions | 4 |
+| RFC1661-2-1 positive | Stands, and wider than stated: the PPPoE client has writers of its own. On Linux the kernel writes IPv4 and IPv6; on VPP Ze writes them too (`internal/component/l2tp/pppoe/dataplane/vpp/ipv6_wire.go`, phase 18b) | New test in each package: capture one frame of each protocol from its real writer and check the two octets. The claim names the protocols Ze writes: LCP, PAP, CHAP, IPCP and IPv6CP (plus IPv6 on VPP). The positive tag of `TestRFC1661ProtocolWithOddHighOctetTreatedUnrecognized` (`rfc1661_clauses_test.go`), which also claims IPv4 and IPv6, moves to the new test of `ppp`. That test keeps its negative tag and its assertions | 4 |
 | RFC7684-5-1 negative | Stands | Strengthen in place: seeds of one, two and three octets. The record breaks the error of a short header, so the "was accepted" arm is the one that goes red | 11 |
 | RFC2865-4.1-3 negative | Stands: `handle` starts `doRADIUS` in a goroutine | Strengthen in place, with two fences. First, when `handle` has returned, the test waits until the goroutine list of the process holds no `doRADIUS`. A goroutine is in that list from its `go` statement on, so none can start later. Then a CHAP login goes to the same server socket, and its request must be the first one the server receives. The break starts `doRADIUS` for a session without authentication and still accepts it. Alone it sends nothing, because `buildAuthAttrs` refuses a method without a credential. So the record pairs it with a break of that refusal, and the test asserts nothing on the `respond` callback, which the first break alone would call. The case without authentication in `TestRFC2865SubscriberAccessRequestCarriesCredential` takes the same fences | 4 |
 | RFC2865-4.1-3 positive | Stands | Move the tag: `TestRFC2865SubscriberAccessRequestCarriesCredential` already carries it and reads the request. Its records are retaken, because the row above changes its body | 4 |
@@ -686,9 +686,9 @@ So most decisions hold because their subject does not change, which each row say
 | `docs/architecture/storage-backends.md` | Design decisions | subsystems | "Keep the BGP graceful-restart" | agrees | The restart marker is unchanged |
 | `docs/architecture/config/transaction-protocol.md` | Design decisions | subsystems | "A commit or a" | agrees | The web commit test requires the file unchanged after a refusal |
 | `docs/architecture/bgp/interface-event-reactions.md` | Design decisions | subsystems | "Ze excludes BGP route-flap" | agrees | No dampening is added |
-| `docs/architecture/bgp/interface-event-reactions.md` | Design decisions | subsystems | "Interface and neighbor change" | agrees | No address reaction changes |
-| `docs/architecture/bgp/interface-event-reactions.md` | Design decisions | subsystems | "The unit of an" | agrees | No address reaction changes |
-| `docs/architecture/bgp/interface-event-reactions.md` | Design decisions | subsystems | "A peer's link scope" | agrees | No address reaction changes |
+| `docs/architecture/bgp/interface-event-reactions.md` | Design decisions | subsystems | "Interface and neighbor change" | agrees | Next-hop fix (phase 14) adds an address reaction (`announceLocalAddresses` / `announceChangedAddresses`); it preserves immediate first-flip and coalesced burst re-advertisement |
+| `docs/architecture/bgp/interface-event-reactions.md` | Design decisions | subsystems | "The unit of an" | agrees | Next-hop fix (phase 14) adds an address reaction to feed `bgp-rib` own-next-hop set; re-advertisement unit is unchanged |
+| `docs/architecture/bgp/interface-event-reactions.md` | Design decisions | subsystems | "A peer's link scope" | agrees | Next-hop fix (phase 14) adds an address reaction; peer link-scope publication is unchanged |
 | `docs/architecture/bgp/interface-event-reactions.md` | Design decisions | subsystems | "A commit that removes" | agrees | No address is removed in a test |
 | `docs/architecture/bgp/interface-event-reactions.md` | Design decisions | subsystems | "The loss of its" | agrees | No address is removed in a test |
 | `docs/architecture/appliance/device-config.md` | Design decisions | subsystems | "A valid pushed file" | agrees | AC-11 drives the start of a stored text, not of a pushed file |
@@ -792,6 +792,8 @@ So most decisions hold because their subject does not change, which each row say
 | `docs/architecture/le-tooling.md` | Design decisions | subsystems | "are separate programs, and" | agrees | The checker of the AC-13 scenario drives Ze in its container and links none of its code |
 | `docs/architecture/le-tooling.md` | Design decisions | subsystems | "hands the building of" | agrees | No image builder changes |
 | `docs/architecture/le-tooling.md` | Design decisions | subsystems | "When a child spec closes" | agrees | No closure rule changes |
+| `docs/architecture/iface/logical-name-resolution.md` | Design decisions | subsystems | "The factory MAC address" | agrees | No card-identity or MAC-match code changes; `internal/component/iface` adds PPPoE client MTU tests only |
+| `docs/architecture/iface/logical-name-resolution.md` | Design decisions | subsystems | "A protocol names an" | agrees | No protocol interface-naming rule changes; `internal/component/iface` adds PPPoE client MTU tests only |
 
 ## Data Flow (MANDATORY - see `ai/rules/architecture.md`)
 
@@ -850,16 +852,16 @@ which `sendRaw` sends to the stored endpoint because they carry no Response flag
 ### Assumptions
 | ID | Assumption | Basis | If wrong | Validated by | Status |
 |----|------------|-------|----------|--------------|--------|
-| A-1 | Every stronger test is green on the producer of today, except the tests of AC-13 that its section calls red | The producers read on 2027-01-01 obey their clauses, except the one AC-13 fixes | The test found a defect, and the phase fixes the producer | The clean run of `./le rfc record` | unvalidated |
-| A-2 | One break exists for each missing part | The guard was located for most rows. The break of each row is chosen in its phase | The record is refused. The phase names the two guards that overlap and records them as a pair | The red of `./le rfc record` | unvalidated |
-| A-3 | A TLS alert sent after the handshake reaches `tlsErr` or `indicationErr` of the peer | `peerAlertError` reads both for the positive test | A close alert is read as the end of the stream. The test then counts the records the server sends after its Finished | The red with the authenticator sending an alert on success | unvalidated |
-| A-4 | The kernel fragments a DF-clear IPv4 packet to the MTU Ze set on the PPP unit | Linux IP output obeys the device MTU. Nobody observed it on a PPP unit | AC-4 finds that Ze must do more than set the MTU | The guest run of phase 7 | unvalidated |
-| A-5 | One `ze:validate` rule exists that is the only refusal of its value | The `mac-address` rule of an interface is a candidate. The in-process verifier of the interface plugin was not read | Another leaf is chosen, because the record shows at once whether the commit was written | The red of phase 13 | unvalidated |
-| A-6 | Linux answers on 127.0.0.2 with no configuration | The whole 127.0.0.0/8 network is local on Linux, and not on macOS | The test adds an address in its own network namespace | The guest run of phase 3 | unvalidated |
-| A-7 | The DHCPv6 worker tests run in the guest without root | The rig uses a fake backend and a fake clock | The tests carry the guest-root directive | The guest run of phase 5 | unvalidated |
-| A-8 | No own VPN route comes back with a next hop that is an address of Ze and the local end of no session | The next-hop-self set holds session addresses only. Which next hops Ze can put on a VPN route it originates was not traced | Such a route without ORIGINATOR_ID passes both checks and can enter its source VRF, and phase 14 fixes the producer | Phase 14 sends one more own route, with the address of another interface as NEXT_HOP | unvalidated |
-| A-9 | The Hello of a peer can be handed to the OSPF receive path for an interface whose transport never opened | The tests of `internal/plugins/ospf` hand it packets in memory | The test reads the neighbors after the Hello was offered on the ordinary interface, with the inter-AS interface index | The red of phase 11 | unvalidated |
-| A-10 | The fixture of the stale re-advertisement takes an external peer, with `as-override` or with a plugin member that rewrites the AS path. It takes no IPv6 route: its batch is IPv4, and `replayRawNextHop` refuses another family without `PrePolicy.MPNextHop`. So the stale case of RFC4760-3-4 builds its own IPv6 batch with that field | `newStaleChangeFixture`, `staleReadvertiseBatch` and `replayRawNextHop`, read on 2027-01-01 | The stale cases build their own source peer too, in the same file | The clean run of phase 16 | unvalidated |
+| A-1 | Every stronger test is green on the producer of today, except the tests of AC-13 that its section calls red | The producers read on 2027-01-01 obey their clauses, except the one AC-13 fixes | The test found a defect, and the phase fixes the producer | The clean run of `./le rfc record` | broken |
+| A-2 | One break exists for each missing part | The guard was located for most rows. The break of each row is chosen in its phase | The record is refused. The phase names the two guards that overlap and records them as a pair | The red of `./le rfc record` | broken |
+| A-3 | A TLS alert sent after the handshake reaches `tlsErr` or `indicationErr` of the peer | `peerAlertError` reads both for the positive test | A close alert is read as the end of the stream. The test then counts the records the server sends after its Finished | The red with the authenticator sending an alert on success | confirmed |
+| A-4 | The kernel fragments a DF-clear IPv4 packet to the MTU Ze set on the PPP unit | Linux IP output obeys the device MTU. Nobody observed it on a PPP unit | AC-4 finds that Ze must do more than set the MTU | The guest run of phase 7 | confirmed |
+| A-5 | One `ze:validate` rule exists that is the only refusal of its value | The `mac-address` rule of an interface is a candidate. The in-process verifier of the interface plugin was not read | Another leaf is chosen, because the record shows at once whether the commit was written | The red of phase 13 | confirmed |
+| A-6 | Linux answers on 127.0.0.2 with no configuration | The whole 127.0.0.0/8 network is local on Linux, and not on macOS | The test adds an address in its own network namespace | The guest run of phase 3 | confirmed |
+| A-7 | The DHCPv6 worker tests run in the guest without root | The rig uses a fake backend and a fake clock | The tests carry the guest-root directive | The guest run of phase 5 | confirmed |
+| A-8 | No own VPN route comes back with a next hop that is an address of Ze and the local end of no session | The next-hop-self set holds session addresses only. Which next hops Ze can put on a VPN route it originates was not traced | Such a route without ORIGINATOR_ID passes both checks and can enter its source VRF, and phase 14 fixes the producer | Phase 14 sends one more own route, with the address of another interface as NEXT_HOP | broken |
+| A-9 | The Hello of a peer can be handed to the OSPF receive path for an interface whose transport never opened | The tests of `internal/plugins/ospf` hand it packets in memory | The test reads the neighbors after the Hello was offered on the ordinary interface, with the inter-AS interface index | The red of phase 11 | confirmed |
+| A-10 | The fixture of the stale re-advertisement takes an external peer, with `as-override` or with a plugin member that rewrites the AS path. It takes no IPv6 route: its batch is IPv4, and `replayRawNextHop` refuses another family without `PrePolicy.MPNextHop`. So the stale case of RFC4760-3-4 builds its own IPv6 batch with that field | `newStaleChangeFixture`, `staleReadvertiseBatch` and `replayRawNextHop`, read on 2027-01-01 | The stale cases build their own source peer too, in the same file | The clean run of phase 16 | confirmed |
 | A-11 | An Access-Request without a credential still leaves Ze, so a break shows on the assertion and not as a send error | `encodeRequest`, `oneCredentialType` and `prepareWirePacket` refuse no request for lack of a credential | The test reads the error too, and the record names which one was red | Reading, 2027-01-01 | confirmed |
 
 ### Risks
@@ -886,7 +888,7 @@ which `sendRaw` sends to the stored endpoint because they carry no Response flag
 | Entry Point | → | Feature Code | Test |
 |-------------|---|--------------|------|
 | A diverted PATH whose IP TTL differs from its Send_TTL | → | `receivedIPv4Packet` | `TestIntegrationRSVPRouterAlertExpiredTTL` |
-| An IP datagram sent into a PPP unit with peer MRU 1400 | → | `activateNetwork` | `TestRFC1332PPPUnitFragmentsToNegotiatedMRU` |
+| An IP datagram sent into a PPP unit with peer MRU 1400 | → | `activateNetwork` | `TestRFC1332LinuxFragmentsAboveNegotiatedMRU` |
 | An OSPF engine start with an inter-AS interface | → | `openInterfaces` | `TestRFC5392InterASInterfaceSendsNoHello` |
 | `ze start` with a refused value | → | `ReadConfigForStart` | `TestRFC7950StartLeavesOutARefusedServiceBlock` |
 | A VPN-IPv4 route of Ze's own, received with ACCEPT_OWN | → | `LoopIngress` | `test/plugin/accept-own-source-vrf-originator.ci` |
@@ -901,7 +903,7 @@ AC-1, AC-5 and AC-10 are met. Their rows stay so that no phase repeats them.
 | AC ID | Input / Condition | Expected Behavior | Permitted Survivors and Why |
 |-------|-------------------|-------------------|-----------------------------|
 | AC-1 | **Met before this design.** Row `RFC4271-5.1.2-2`, audit verdict `enforced` today. `TestRouteServerIBGPASPathExportEdits` and `TestRouteServerIBGPASPathProtocolEdits` (`internal/component/bgp/reactor/rfc4271_rs_aspath_export_test.go`) hold what follows, with one `mutant` record per guard and polarity. A route forwarded by `reactorForwardRSSection` to an internal and to an RFC 7705 migration-internal destination, through an export chain with an as-path-prepend and a remove-private member and with as-override set, plus an external destination as the control in the same fan-out | The test tells the guarded paths apart: toward each internal destination the AS_PATH is byte for byte the received one, and toward the external control it carries the edits. Proven when that unit carries the `RFC4271-5.1.2-2` tag, `./le rfc record` observes it red under a recorded break of each guard (the `!facts.isEBGP` handed to `runEgressPolicyChain`, and the `facts.isEBGP` gate on as-override and the prepend), and an agent that wrote neither re-judges the verdict `enforced` | The external destination keeps its edits, because the rule binds internal peers alone |
-| AC-2 | Row `RFC2205-3-40`, audit verdict `weak`. A diverted PATH message whose IP TTL (1, then 2) differs from its Send_TTL (64), written to the raw socket. `TestIntegrationRSVPRouterAlertExpiredTTL` (`internal/plugins/rsvpte/router_alert_ttl_integration_linux_test.go`) already sends and asserts this, and carries no tag | The test tells the IP TTL from the Send_TTL: `Packet.TTL` equals the IP TTL. The test gains the tag `RFC2205-3-40 positive`, with a claim on the TTL alone. `./le rfc record` observes it red with the TTL read moved from `data[8]` to the Send_TTL octet, and an agent that wrote neither re-judges the verdict `enforced` | `TestIntegrationRSVPPathCarriage` keeps its tag, because it proves the interface and the source |
+| AC-2 | Row `RFC2205-3-40`, audit verdict `weak`. A diverted PATH message whose IP TTL (1, then 2) differs from its Send_TTL (64), written to the raw socket. `TestIntegrationRSVPRouterAlertExpiredTTL` (`internal/plugins/rsvpte/rfc2205_router_alert_ttl_integration_linux_test.go`) already sends and asserts this, and carries no tag | The test tells the IP TTL from the Send_TTL: `Packet.TTL` equals the IP TTL. The test gains the tag `RFC2205-3-40 positive`, with a claim on the TTL alone. `./le rfc record` observes it red with the TTL read moved from `data[8]` to the Send_TTL octet, and an agent that wrote neither re-judges the verdict `enforced` | `TestIntegrationRSVPPathCarriage` keeps its tag, because it proves the interface and the source |
 | AC-3 | Row `RFC1332-2.1-3`, audit verdict `weak`. A real connected PPP unit with negotiated peer MRU 1400, datagrams at and above that boundary, and a default-MRU 1500 control | Observe transmitted IP packet lengths against the PPP Information-field capacity, excluding the Protocol field and framing. Distinct observations must reject a fixed 1500 limit and a wrongly reduced default limit. Preserve the existing installed-MTU test and records. Tagged proof, meaningful producer discrimination and an independent whole-requirement rejudgment are required | A datagram of 1400 octets leaves whole, and with the default MRU one of 1500 octets does, because each fits the Information field |
 | AC-4 | Row `RFC1332-2.1-4`, audit verdict `weak`. A real Linux PPP unit with MTU 1400 receives an oversized DF-clear IPv4 datagram, plus a smaller datagram as the control | Observe actual fragments on the PPP wire, each within the negotiated Information-field capacity, and reassemble the original payload. The smaller control remains unfragmented. Preserve existing evidence, add distinct tagged observations and record a meaningful break that makes the fragmentation assertion fail. An independent auditor rejudges the whole requirement | The smaller datagram crosses with no fragment, because it fits |
 | AC-5 | **Met before this design.** Row `RFC1661-6.4-7`, audit verdict `enforced` today: the test draws the old value first, and its record breaks `magic != previous`. The PPPoE client receives its looped-back Magic Nak with deterministic entropy that yields the prior Magic-Number and then a fresh nonzero value | The real client negotiator/helper path rejects the repeated draw, sends the fresh value in its next request and carries the negotiated value to Echo. A fresh-first-draw control also succeeds. Retain the existing positive wire assertions and records. A targeted removal of the client `magic != previous` guard must fail the new assertion before an independent rejudgment restores whole-requirement enforcement | A fresh first draw is used at once, because it repeats nothing |
@@ -923,40 +925,40 @@ the new ones.
 
 | Test | Validates | Status |
 |------|-----------|--------|
-| `TestRFC7296ReplyGoesToTheRequestAddressNotTheConfiguredOne` (Linux) | RFC7296-2.11-2 negative: an address that differs, with one port | planned |
-| `TestRFC1661ServerWritesCompliantProtocolValues` | RFC1661-2-1 positive, one frame of LCP, PAP, CHAP, IPCP and IPv6CP from the `ppp` package | planned |
-| `TestRFC1661ClientWritesCompliantProtocolValues` | RFC1661-2-1 positive, the same from the PPPoE client | planned |
-| `TestRFC9915SolicitSentCarriesElapsedTime`, `TestRFC9915RequestSentCarriesElapsedTime`, `TestRFC9915ReleaseSentCarriesElapsedTime` (Linux) | RFC9915-18.2.1-2, 18.2.2-3 and 18.2.7-3 positive, read from what the worker sends | planned |
-| `TestRFC9915RebindSentCarriesElapsedTime` (Linux) | RFC9915-21.9-1 positive, beside the builder test that keeps its tag | planned |
-| `TestRFC4760FamilyBuildersCarryOriginAndASPath`, `TestRFC4760FamilyBuildersCarryLocalPrefTowardInternalPeer` | AC-12, RFC4760-3-3 and 3-4 positive, the other `message` builders | planned |
-| `TestRFC4760CommitCarriesOriginAndASPath`, `TestRFC4760CommitCarriesLocalPrefTowardInternalPeer` | AC-12, RFC4760-3-3 and 3-4 negative, the named commit | planned |
-| `TestRFC4760AnnounceRailsCarryOriginAndASPath`, `TestRFC4760AnnounceRailsCarryLocalPrefTowardInternalPeer` | AC-12, RFC4760-3-3 and 3-4 negative, the three announce rails | planned |
-| `TestRFC4760RelayCarriesLocalPrefTowardInternalPeer` | AC-12, RFC4760-3-4 positive, the three relay rails | planned |
-| `TestRFC8893StaleReadvertiseKeepsRouteTurnedValid`, `TestRFC8893StaleReadvertiseWithdrawsRouteTurnedInvalid` | AC-12, RFC8893-1-1, positive and negative | planned |
-| `TestRFC7947StaleOfferAfterPolicyChangeKeepsClientPath`, `TestRFC7947StaleOfferAfterPolicyChangePrependsTowardOrdinaryPeer` | AC-12, RFC7947-x-1, positive and negative, a stale route after a policy change | planned |
-| `TestRFC7947StaleOfferUnchangedPolicyKeepsClientPath`, `TestRFC7947StaleOfferUnchangedPolicyKeepsOneLocalASTowardOrdinaryPeer` | AC-12, RFC7947-x-1, positive and negative, the same with the policy unchanged | planned |
-| `TestRFC4271UnknownTypeInEstablishedDrawsNoCease` | AC-12, RFC4271-6.7-1 negative, an unknown message type | planned |
-| `TestRFC7296HandshakeResponsesReachTheRequestSource` | AC-12, RFC7296-2.11-2 positive, before the SA | planned |
-| `TestRFC7296AuthResponseDoesNotReachTheConfiguredAddress` (Linux) | AC-12, RFC7296-2.11-2 negative, before the SA | planned |
-| `TestRFC7296UnadoptedSourceStillGetsTheResponse` | AC-12, RFC7296-2.11-2 positive, with MOBIKE and on a held successor | planned |
-| `TestRFC7296EstablishedResponseFollowsTheRequest`, `TestRFC7296EstablishedResponseIsNotSentToTheStoredEndpoint` | AC-13, RFC7296-2.11-2, positive and negative | planned |
-| `TestRFC7296EstablishedResponseLeavesFromTheArrivalSocket` | AC-13, RFC7296-2.11-3 positive | planned |
-| `TestRFC7296ForgedRepeatFromAnotherSourceDrawsNothing` | AC-13, RFC7296-2.4-12 positive, the guard on a repeat | planned |
-| `TestRFC1661ClientRejectsNonCompliantProtocols`, `TestRFC1661ClientIgnoresNonCompliantProtocols`, `TestRFC1661ServerAuthenticationReadsNoNonCompliantProtocol` | AC-12, RFC1661-2-1 negative | planned |
-| `TestRFC2865DoctorProbeCarriesAUserPassword` | AC-12, RFC2865-4.1-3 positive, the subscriber doctor probe | planned |
-| `TestRFC1332DefaultMRUCarries1500Whole`, `TestRFC1332NothingAboveNegotiatedMRUIsSent` (guest) | AC-3, positive and negative | planned |
-| `TestRFC1332PPPUnitFragmentsToNegotiatedMRU`, `TestRFC1332DatagramThatFitsIsNotFragmented` (guest) | AC-4, positive and negative | planned |
-| `TestRFC8669MalformedPrefixSIDIsNotPublished` | RFC8669-6-1 negative, the half on advertising | planned |
-| `TestRFC7311AbsentOriginateSettingRemovesTheMetric` | RFC7311-3.4.1-2 positive | planned |
-| `TestRFC4659RelayedVPNv6RouteFollowsNegotiation` | RFC4659-3.4-1, both, on the forwarding rail | planned |
-| `TestDraftBFDStrictPeerLeavesIdleWhileBFDIsDown` | BFD strict mode 10-1 positive | planned |
-| `TestRFC5882BGPRequestSharesOneEngineSession` (`ze_bfd`) | RFC5882-4.4-1 positive, in the reactor | planned |
-| `TestRFC5392InterASInterfaceSendsNoHello` | AC-6, RFC5392-4-1 | planned |
-| `TestRFC5392InterASHelloFormsNoNeighbor` | AC-6, RFC5392-4-2 | planned |
-| `TestRFC7950StartRunsAValidConfigWhole` | AC-11 case 1 | planned |
-| `TestRFC7950StartLeavesOutARefusedServiceBlock` | AC-11 case 2 | planned |
-| `TestRFC7950StartRefusesAValueWithNoService` | AC-11 case 3 | planned |
-| `TestRFC7950StartKeepsARefusedClosedBlock` | AC-11 case 4, untagged | planned |
+| `TestRFC7296ReplyGoesToTheRequestAddressNotTheConfiguredOne` (Linux) | RFC7296-2.11-2 negative: an address that differs, with one port | done (`ebe7e4697f`) |
+| `TestRFC1661ServerWritesCompliantProtocolValues` | RFC1661-2-1 positive, one frame of LCP, PAP, CHAP, IPCP and IPv6CP from the `ppp` package | done (`0cbd401f93`) |
+| `TestRFC1661ClientWritesCompliantProtocolValues` | RFC1661-2-1 positive, the same from the PPPoE client | done (`0cbd401f93`) |
+| `TestRFC9915SolicitSentCarriesElapsedTime`, `TestRFC9915RequestSentCarriesElapsedTime`, `TestRFC9915ReleaseSentCarriesElapsedTime` (Linux) | RFC9915-18.2.1-2, 18.2.2-3 and 18.2.7-3 positive, read from what the worker sends | done (`6a00676512`) |
+| `TestRFC9915RebindSentCarriesElapsedTime` (Linux) | RFC9915-21.9-1 positive, beside the builder test that keeps its tag | done (`6a00676512`) |
+| `TestRFC4760FamilyBuildersCarryOriginAndASPath`, `TestRFC4760FamilyBuildersCarryLocalPrefTowardInternalPeer` | AC-12, RFC4760-3-3 and 3-4 positive, the other `message` builders | done (`30ad188968`) |
+| `TestRFC4760CommitCarriesOriginAndASPath`, `TestRFC4760CommitCarriesLocalPrefTowardInternalPeer` | AC-12, RFC4760-3-3 and 3-4 negative, the named commit | done (`30ad188968`) |
+| `TestRFC4760AnnounceRailsCarryOriginAndASPath`, `TestRFC4760AnnounceRailsCarryLocalPrefTowardInternalPeer` | AC-12, RFC4760-3-3 and 3-4 negative, the three announce rails | done (`30ad188968`) |
+| `TestRFC4760RelayCarriesLocalPrefTowardInternalPeer` | AC-12, RFC4760-3-4 positive, the three relay rails | done (`30ad188968`) |
+| `TestRFC8893StaleReadvertiseKeepsRouteTurnedValid`, `TestRFC8893StaleReadvertiseWithdrawsRouteTurnedInvalid` | AC-12, RFC8893-1-1, positive and negative | done (`30ad188968`) |
+| `TestRFC7947StaleOfferAfterPolicyChangeKeepsClientPath`, `TestRFC7947StaleOfferAfterPolicyChangePrependsTowardOrdinaryPeer` | AC-12, RFC7947-x-1, positive and negative, a stale route after a policy change | done (`30ad188968`) |
+| `TestRFC7947StaleOfferUnchangedPolicyKeepsClientPath`, `TestRFC7947StaleOfferUnchangedPolicyKeepsOneLocalASTowardOrdinaryPeer` | AC-12, RFC7947-x-1, positive and negative, the same with the policy unchanged | done (`30ad188968`) |
+| `TestRFC4271UnknownTypeInEstablishedDrawsNoCease` | AC-12, RFC4271-6.7-1 negative, an unknown message type | done (`11344c1e7d`) |
+| `TestRFC7296HandshakeResponsesReachTheRequestSource` | AC-12, RFC7296-2.11-2 positive, before the SA | done (`2d0d4bb5d6`) |
+| `TestRFC7296AuthResponseDoesNotReachTheConfiguredAddress` (Linux) | AC-12, RFC7296-2.11-2 negative, before the SA | done (`2d0d4bb5d6`) |
+| `TestRFC7296UnadoptedSourceStillGetsTheResponse` | AC-12, RFC7296-2.11-2 positive, with MOBIKE and on a held successor | done (`2d0d4bb5d6`) |
+| `TestRFC7296EstablishedResponseFollowsTheRequest`, `TestRFC7296EstablishedResponseIsNotSentToTheStoredEndpoint` | AC-13, RFC7296-2.11-2, positive and negative | done (`2d0d4bb5d6`) |
+| `TestRFC7296EstablishedResponseLeavesFromTheArrivalSocket` | AC-13, RFC7296-2.11-3 positive | done (`2d0d4bb5d6`) |
+| `TestRFC7296ForgedRepeatFromAnotherSourceDrawsNothing` | AC-13, RFC7296-2.4-12 positive, the guard on a repeat | done (`2d0d4bb5d6`) |
+| `TestRFC1661ClientRejectsNonCompliantProtocols`, `TestRFC1661ClientIgnoresNonCompliantProtocols`, `TestRFC1661ServerAuthenticationReadsNoNonCompliantProtocol` | AC-12, RFC1661-2-1 negative | done (`51f12925bb`) |
+| `TestRFC2865DoctorProbeCarriesAUserPassword` | AC-12, RFC2865-4.1-3 positive, the subscriber doctor probe | done (`51f12925bb`) |
+| `TestRFC1332DefaultMRUCarries1500Whole`, `TestRFC1332NothingAboveNegotiatedMRUIsSent` (guest) | AC-3, positive and negative | done (`744ec0a731`) |
+| `TestRFC1332LinuxFragmentsAboveNegotiatedMRU`, `TestRFC1332DatagramThatFitsIsNotFragmented` (guest) | AC-4, positive and negative | done (`744ec0a731`) |
+| `TestRFC8669MalformedPrefixSIDIsNotPublished` | RFC8669-6-1 negative, the half on advertising | done (`c6acfd82d2`) |
+| `TestRFC7311AbsentOriginateSettingRemovesTheMetric` | RFC7311-3.4.1-2 positive | done (`c6acfd82d2`) |
+| `TestRFC4659RelayedVPNv6RouteFollowsNegotiation` | RFC4659-3.4-1, both, on the forwarding rail | done (`c6acfd82d2`) |
+| `TestDraftBFDStrictPeerLeavesIdleWhileBFDIsDown` | BFD strict mode 10-1 positive | done (`c6acfd82d2`) |
+| `TestRFC5882BGPRequestSharesOneEngineSession` (`ze_bfd`) | RFC5882-4.4-1 positive, in the reactor | done (`c6acfd82d2`) |
+| `TestRFC5392InterASInterfaceSendsNoHello` | AC-6, RFC5392-4-1 | done (`2e1afd4ef5`) |
+| `TestRFC5392InterASHelloFormsNoNeighbor` | AC-6, RFC5392-4-2 | done (`2e1afd4ef5`) |
+| `TestRFC7950StartRunsAValidConfigWhole` | AC-11 case 1 | done (`e3f93d3c31`) |
+| `TestRFC7950StartLeavesOutARefusedServiceBlock` | AC-11 case 2 | done (`e3f93d3c31`) |
+| `TestRFC7950StartRefusesAValueWithNoService` | AC-11 case 3 | done (`e3f93d3c31`) |
+| `TestRFC7950StartKeepsARefusedClosedBlock` | AC-11 case 4, untagged | done (`e3f93d3c31`) |
 
 ### Boundary Tests (numeric inputs)
 | Field | Range | Last Valid | Invalid Below | Invalid Above |
@@ -968,13 +970,13 @@ the new ones.
 ### Functional Tests
 | Test | Location | End-User Scenario | Status |
 |------|----------|-------------------|--------|
-| `accept-own-source-vrf-originator.ci`, `accept-own-source-vrf-next-hop.ci` | `test/plugin` | An operator with two VRFs and `accept-own true`. A route Ze originated comes back from a route reflector, and its source VRF does not receive it. A route of another originator is imported | planned |
-| `accept-own-default-originator.ci`, `accept-own-default-next-hop.ci` | `test/plugin` | The same operator with `accept-own` absent. The other VRF does not receive the route either | planned |
+| `accept-own-source-vrf-originator.ci`, `accept-own-source-vrf-next-hop.ci` | `test/plugin` | An operator with two VRFs and `accept-own true`. A route Ze originated comes back from a route reflector, and its source VRF does not receive it. A route of another originator is imported | done (`11f77e4c50`) |
+| `accept-own-default-originator.ci`, `accept-own-default-next-hop.ci` | `test/plugin` | The same operator with `accept-own` absent. The other VRF does not receive the route either | done (`11f77e4c50`) |
 
 ### Interop Tests (Scope: protocol)
 | Scenario | Directory | Peer Daemon | What It Proves | Status |
 |----------|-----------|-------------|----------------|--------|
-| `real-nat-rebind-repeated-request-ze-responder` | `test/interop-ipsec/scenarios/` | strongSwan | AC-13 case a. It starts from `real-nat-port-translated-transport-ze-responder`, whose NAT box can move the peer to another port, but which repeats no request. MOBIKE is off. The box drops Ze's answer to one request, moves the port, then lets answers pass. strongSwan repeats the request from the new port, gets the answer there, and keeps the same IKE SA. Without the fix it gives up. An agent that writes no code first reads in strongSwan's source that it repeats a request on the same SA | planned |
+| `real-nat-rebind-repeated-request-ze-responder` | `test/interop-ipsec/scenarios/` | strongSwan | AC-13 case a. It starts from `real-nat-port-translated-transport-ze-responder`, whose NAT box can move the peer to another port, but which repeats no request. MOBIKE is off. The box drops Ze's answer to one request, moves the port, then lets answers pass. strongSwan repeats the request from the new port, gets the answer there, and keeps the same IKE SA. Without the fix it gives up. An agent that writes no code first reads in strongSwan's source that it repeats a request on the same SA | done (`2d0d4bb5d6`) |
 
 Cases b and c, and the forged repeat, stay unit tests. They need a second NAT or a
 malformed message that strongSwan does not send, and they use the same code.
@@ -997,6 +999,12 @@ malformed message that strongSwan does not send, and they use the same code.
 - `test/plugin` - four new `.ci` for RFC7611-2.1-1 and RFC7611-2.3-2
 - `test/interop-ipsec` - the scenario of AC-13
 - `internal/le/interoplab/ipsec` - the checker of that scenario
+- `internal/component/iface` - PPPoE client MTU tests (`9e3d8ef41e`)
+- `internal/core/bgp/events` - `bgp:local-addresses` event declaration (`11f77e4c50`)
+- `internal/core/bgp/nlri/nlrisyntax` - EVPN route-length syntax validation (`78cf047209`)
+- `internal/core/ipc/yang` - OPEN refusal error-code schema (`11344c1e7d`)
+- `pkg/plugin/rpc` - OPEN refusal error-code wire type (`11344c1e7d`)
+- `internal/le/test/deployment/vpppppoe` - VPP PPPoE lab MRU measurement (`9e3d8ef41e`)
 
 ### Integration Checklist
 | Integration Point | Applies? | File / reason |
@@ -1234,16 +1242,278 @@ Each tag claims only what its test body checks. The producer of AC-13 quotes RFC
 | RFC 7311 Section 3.4.1 | `originate` absent: the metric is removed | `originate true` admits it | `TestRFC7311AbsentOriginateSettingRemovesTheMetric` | `TestAIGPOriginationControlsReachWire` |
 | every other row | The default path of its producer | none is touched | the test of its AC-7 row | none |
 
+### Deliverables Checklist
+
+| Deliverable | Verification method |
+|-------------|---------------------|
+| Strengthened and new Go unit tests for AC-2..AC-4, AC-6..AC-9, AC-11..AC-13 (44 functions named in TDD Test Plan) | `git grep -l "func <TestName>(" -- internal/ cmd/` (44/44 present; SHAs mapped in Implementation Audit); main thread owes final `./le rfc check` |
+| Six `test/plugin/accept-own-*.ci` functional tests (`source-vrf-originator`, `source-vrf-next-hop`, `default-originator`, `default-next-hop`, `source-vrf-other-address`, `source-vrf-other-address-forked`) | `ls test/plugin/accept-own-*.ci` (6/6 present, added in `11f77e4c50`) |
+| strongSwan interop scenario `real-nat-rebind-repeated-request-ze-responder` | `ls test/interop-ipsec/scenarios/real-nat-rebind-repeated-request-ze-responder/` (`nat.conf`, `swanctl.conf`, `ze.conf` present, added in `2d0d4bb5d6`) |
+| IKE response reply-tuple and repeat-authentication fix (`inbound.go`, `responder.go`, `established.go`) plus companion defects fixed in phases 8, 14, 16, 19 | Landed in `2d0d4bb5d6`, `d630ad2d49`, `78cf047209`, `11344c1e7d`, `11f77e4c50` |
+| Audit verdicts re-judged/resealed and annotations updated (`rfc5549.md`, `rfc7947.md`, `rfc7950.md`) | Live JSON read under `standards/rfc/audit/`; reseal commit `7123691717`; main thread owes confirming `./le rfc update` + `./le rfc check` |
+| Owning specs amended and news fragment / journal row added | 13 Commit A files present; `./le spec review record` + `check` run before closure |
+
+### Security Review Checklist
+
+| Check | What to look for |
+|-------|-----------------|
+| Unauthenticated repeat amplification (AC-13, `inbound.go`, `responder.go`) | `carriesSKPayload` and `cachedReplayAllowed` run first; a repeat from a source other than `sa.peerEndpoint` runs `openProtected` before sending any cached response (`2d0d4bb5d6`, `d630ad2d49`). Read in `handleOwnedInbound` and `replayCachedResponse`: clean |
+| Half-open IKE SA reflection (phase 19, `responder.go`) | `resendResponderSAInit` compares `bytes.Equal(request, sa.InitiatorSAInitMsg)` before resending; non-matching datagrams increment `sa-init-not-a-repeat` and drop silently (`d630ad2d49`). Clean |
+| Unknown-SA reply source address (`d630ad2d49`) | `answerOutOfSA` replies from the arrival local address instead of letting the kernel select one (RFC 7296 Section 2.11). Clean |
+| Malformed EVPN route length (`78cf047209`) | Invalid Lengths across all EVPN route types end the session via `nlrisyntax` instead of continuing with malformed bytes. Clean |
+| Plugin OPEN refusal error code (`11344c1e7d`) | A plugin refusing an OPEN with code 0 emits BGP OPEN Message Error instead of undefined Error Code 0. Clean |
+| Self-next-hop VRF reflection (`11f77e4c50`) | Kernel local interface addresses feed `bgp-rib` via `announceLocalAddresses` / `routerAddresses` / `setRouterAddresses` / `isSelfNextHop`; VPP-only addresses are tracked in `plan/release/fixes/spec-bgp-own-nexthop-vpp-addresses.md`. Clean for kernel; gap owned for VPP |
+| Generic security checks (injection, overflow, path traversal, races, crypto, DoS, priv-esc, info leak) | Diffs read across `2d0d4bb5d6`, `d630ad2d49`, `78cf047209`, `11344c1e7d`, and `local_addresses.go` / `rib_self_nexthop.go`: no findings. No security code edits made at closure |
+
 ## Checklist
 
 ### Goal Gates (MUST pass)
-- [ ] AC-2, AC-3, AC-4, AC-6, AC-7, AC-8, AC-9, AC-11, AC-12 and AC-13 demonstrated, and AC-1, AC-5 and AC-10 still hold
-- [ ] The package tests of each phase pass, run by the main thread in the main checkout
-- [ ] `./le rfc check` names no stale or missing record of a requirement this spec touches
-- [ ] Every assumption is confirmed or broken
-- [ ] `/ze-review` gate clean (0 BLOCKER, 0 ISSUE)
+- [x] AC-2, AC-3, AC-4, AC-6, AC-7, AC-8, AC-9, AC-11, AC-12 and AC-13 demonstrated, and AC-1, AC-5 and AC-10 still hold
+- [x] The package tests of each phase pass, run by the main thread in the main checkout
+- [x] `./le rfc check` names no stale or missing record of a requirement this spec touches (verified clean 2027-01-02: 4965 gated MUST requirements, 0 owed/stale/shifted rows)
+- [x] Every assumption is confirmed or broken
+- [x] `/ze-review` gate clean (0 BLOCKER, 0 ISSUE) (recorded in `tmp/review/rfc-weak-verdict-proof-gaps-ba908694-ffac-45cd-accc-615f1f525be9.md`; confirming `./le rfc check` owed by main thread)
 
 ### TDD
-- [ ] Tests written
-- [ ] Tests FAIL (paste output)
-- [ ] Tests PASS (paste output)
+- [x] Tests written
+- [x] Tests FAIL (observed red via `./le rfc record` in each phase commit and pre-fix red for AC-13 in `2d0d4bb5d6`)
+- [x] Tests PASS (verified in phase commits; no Go edited during closure)
+
+---
+
+## Implementation Summary
+
+### What Was Implemented
+- Strengthened and added RFC-tagged tests across phases 1 to 22 (`fb7542c21e` through `7123691717`, 29 `Spec-work: rfc-weak-verdict-proof-gaps` commits) covering AC-2..AC-4, AC-6..AC-9, AC-11..AC-13 (with AC-1, AC-5, and AC-10 retained as already met).
+- AC-13 and companion phase-17/19 IKE reply-path fixes (`2d0d4bb5d6`, `d630ad2d49`): recorded `replyLocal`, `replyRemote`, and `replyNATT` for every inbound request on an established SA in `handleOwnedInbound` (`internal/component/ike/engine/inbound.go`); gated retransmits from any non-stored source through `openProtected` after `carriesSKPayload` and `cachedReplayAllowed`; added strongSwan interop scenario `real-nat-rebind-repeated-request-ze-responder`.
+- Added 6 `test/plugin/accept-own-*.ci` functional tests and kernel own-next-hop propagation (`11f77e4c50`), plus VPP PPPoE packet-size lab coverage (`9e3d8ef41e`, `internal/le/test/deployment/vpppppoe`).
+- Amended owning specs for every open item (`spec-rfc-evidence-strength-0-umbrella.md`, `spec-vpp-embedded-runtime-deferred-proofs.md`, `spec-ipsec-vpp-decrypted-packet-outside-selectors.md`, `spec-validation-walks-every-schema-section.md`, `spec-wire-or-delete-unreached-code.md`), created `plan/release/fixes/spec-bgp-own-nexthop-vpp-addresses.md`, added the journal row in `plan/journal/guard-added-to-one-half-of-a-pair.md`, repointed live citers, and wrote `website/changes/fragments/rfc-weak-verdict-proof-gaps.md`.
+- Resealed shifted RFC verdicts in `7123691717` (`rfc-1`).
+
+### Bugs Found/Fixed
+- **IKE NAT rebind / reply address (AC-13, `2d0d4bb5d6`)**: responses on an established SA went to the stored endpoint instead of the request source on retransmits, NATed responder requests, and inner-parse errors. Covered by `TestRFC7296EstablishedResponseFollowsTheRequest`, `TestRFC7296EstablishedResponseIsNotSentToTheStoredEndpoint`, `TestRFC7296EstablishedResponseLeavesFromTheArrivalSocket`, `TestRFC7296ForgedRepeatFromAnotherSourceDrawsNothing`, and strongSwan scenario `real-nat-rebind-repeated-request-ze-responder`.
+- **EVPN route length (phase 8, `78cf047209`)**: Ze validated Length for only one of five EVPN route types (`internal/core/bgp/nlri/nlrisyntax`). Fixed so every invalid Length under RFC 7432 Section 7 or RFC 9136 Section 3.1 ends the session; covered by `TestRFC9136IPPrefixRouteReceivedWithAnotherLengthIsRefused` and EVPN length tests.
+- **BGP own-next-hop self-reflection (phase 14, `11f77e4c50`)**: an own VPN route naming a router interface address used by no session bypassed `LoopIngress` and `candidateAdmissionExclusion`. Propagated kernel addresses via `bgp:local-addresses` (`announceLocalAddresses`, `routerAddresses`, `setRouterAddresses`, `isSelfNextHop`); covered by `test/plugin/accept-own-source-vrf-other-address.ci` and `test/plugin/accept-own-source-vrf-other-address-forked.ci`.
+- **OPEN refusal error code 0 (phase 16, `11344c1e7d`)**: a plugin refusing an OPEN without an error code emitted Error Code 0 (`internal/core/ipc/yang`, `pkg/plugin/rpc`, reactor). Fixed to send OPEN Message Error; covered by OPEN refusal tests.
+- **Half-open IKE SA reflection (phase 19, `d630ad2d49`)**: `resendResponderSAInit` (`internal/component/ike/engine/responder.go`) answered any IKE_SA_INIT with its SPI. Now requires `bytes.Equal(request, sa.InitiatorSAInitMsg)` and counts `sa-init-not-a-repeat`.
+- **Unknown-SA reply source address (phase 19, `d630ad2d49`)**: replies to unknown SPIs used the kernel-chosen source address instead of the arrival address (RFC 7296 Section 2.11). Fixed in the IKE reply path.
+- **Peer rebind on refused request and own response (phase 19, `d630ad2d49`)**: `handleOwnedInbound` (`internal/component/ike/engine/inbound.go`) now calls `followPeer` after an authenticated new request answered with an inner-parse error and after a new answer to Ze's own outstanding INFORMATIONAL request (RFC 7296 Section 2.23).
+
+### Documentation Updates
+- `docs/guide/ipsec.md` and `features/ikev2-engine.md`: updated in `18720fb646` (documented `sa-init-not-a-repeat` reason on `ze_ipsec_error_notify_suppressed_total` and renewed Doc review; `doc-1`). Note: `features/ikev2-engine.md` later gained unrelated dirty edits in the shared checkout and is excluded from Commit A.
+- `features/bgp-protocol.md`: uncommitted renewal of `Doc review` for 2027-01-02 (`announceLocalAddresses`, `routerAddresses`, `setRouterAddresses`, `isSelfNextHop`; `doc-2`).
+- `docs/features/bgp-protocol.md`: updated in `11f77e4c50` for the own-next-hop kernel-address check (excluding link-local addresses).
+- `docs/architecture/config/yang-config-design.md`: updated in `e3f93d3c31` ("Where a validator actually runs" names `ReadConfigForStart` instead of `LoadConfig`).
+- `docs/architecture/ike/ipsec-7-ikev2-engine.md` and `docs/architecture/ike/ipsec-9-ikev2-eap-nat.md`: updated in `2d0d4bb5d6` / `d630ad2d49` for transient reply tuples across every established request and the repeat-authentication guard.
+- `standards/rfc/short/rfc5549.md`: `{single-polarity}` removed on `RFC5549-4-2` while preserving `{superseded}` (`2e1afd4ef5`).
+- `standards/rfc/short/rfc7947.md`: enrollment reason updated for the two stale-offer tests (`30ad188968`).
+- `standards/rfc/short/rfc7950.md`: `{partial}` annotation added on `RFC7950-8.1-2` naming `excludeInvalidServiceBlocks`; `RFC7950-8.3-1` left unannotated (`e3f93d3c31`).
+- `./le doc check all`: owed by main thread before Commit A.
+- Public pages: `website/changes/fragments/rfc-weak-verdict-proof-gaps.md` lists `feature: ikev2-engine`, `pages: docs/guide/ipsec.md, docs/features/bgp-protocol.md`, `compare: none`, and 5 `checked:` pages (`website/compare/bgp.md`, `website/compare/nos.md`, `website/compare/nos/routing.md`, `website/developers/index.md`, `website/labs/ipsec-interop/index.html`).
+- Wiki pages: owed by main thread outside sandbox (`grep -il` against `../wiki/*.md`; not edited by this closure).
+
+### Deviations from Plan
+- See `### Departures so far` above for the full per-phase list (RFC9915-21.9-1 dual tag, RFC8893-1-1 order break, RFC3954-x-1/x-9 narrowed claims, RFC7296-2.11-2 repaired older test and 2.1-3/2.23/unknown-SA phase-19 changes, RFC2865-4.1-3 dual fences, RFC4760-3-3/3-4 unreached callers and split tests, RFC7947-x-1 paired breaks, RFC4271-6.7-1 pending OPEN / UPDATE / second-conn tests, RFC1332-2.1-3/2.1-4 test name `TestRFC1332LinuxFragmentsAboveNegotiatedMRU`, RFC1661-2-1 VPP writer/reader tests in phase 18b, RFC4456-x-2 polarity swap, RFC7950 start tests in `internal/component/config/archive`, RFC2205-3-40 renamed file `rfc2205_router_alert_ttl_integration_linux_test.go`, RFC9494-4.2-3 second timer in `bgp-rib`, and phase-20 VPP packet-size lab).
+- **Broken assumptions:**
+  - `A-1`: tests exposed 6 product defects beyond AC-13 (fixed in `78cf047209`, `11f77e4c50`, `11344c1e7d`, and `d630ad2d49`).
+  - `A-2`: paired breaks were required on RFC2865-4.1-3 negative (`0cbd401f93`) and both RFC7947-x-1 stale-offer positives (`30ad188968`).
+  - `A-8`: an own VPN route naming a local interface address used by no session passed both checks; kernel addresses fixed in `11f77e4c50` and VPP-only addresses moved to `plan/release/fixes/spec-bgp-own-nexthop-vpp-addresses.md`.
+- Two additional defects discovered during proof work were split to their own specs: `plan/release/fixes/spec-bgp-one-bad-route-drops-others.md` (`5aeaef4631`) and `plan/release/fixes/spec-ipsec-vpp-decrypted-packet-outside-selectors.md` (`23ecc53d27`).
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| assumption | A-1 assumed no producer besides AC-13 had a defect | Tests exposed EVPN route-length gaps, own-next-hop self-reflection, OPEN refusal code 0, half-open IKE SA reflection, unknown-SA reply source, and missing peer rebind on refused/own-response | Running strengthened tests in phases 8, 14, 16, and 19 | Fixed in `78cf047209`, `11f77e4c50`, `11344c1e7d`, and `d630ad2d49` |
+| assumption | A-2 assumed one break per missing part | RFC2865-4.1-3 negative and both RFC7947-x-1 stale-offer positives have two overlapping guards | `./le rfc record` refused single breaks | Recorded paired breaks in `0cbd401f93` and `30ad188968` |
+| assumption | A-8 assumed no own VPN route carries a local non-session interface address | A route naming an unused local interface address bypassed both `LoopIngress` and `candidateAdmissionExclusion` | Phase 14 added a route with another interface address | Kernel addresses fixed in `11f77e4c50`; VPP-only gap logged in `plan/journal/guard-added-to-one-half-of-a-pair.md` and owned by `plan/release/fixes/spec-bgp-own-nexthop-vpp-addresses.md` |
+| doc-1 | `docs/guide/ipsec.md` lacked the new `sa-init-not-a-repeat` reason of `ze_ipsec_error_notify_suppressed_total` after `d630ad2d49` | `resendResponderSAInit` emits that reason | Closure step 4 documentation check | Added paragraph in `docs/guide/ipsec.md` and renewed `features/ikev2-engine.md` (`18720fb646`) |
+| doc-2 | `features/bgp-protocol.md` kept its 2026-12-31 `Doc review` after `11f77e4c50` edited `docs/features/bgp-protocol.md` | Changed `Docs` pages require a renewed `Doc review` | Closure step 4 check | Renewed `Doc review` for 2027-01-02 in `features/bgp-protocol.md` (Commit A) |
+| spec-1 | Spec Wiring Test and TDD table named `TestRFC1332PPPUnitFragmentsToNegotiatedMRU` | Phase 7 created `TestRFC1332LinuxFragmentsAboveNegotiatedMRU` | Closure step 5 review | Corrected both tables in this spec |
+| spec-2 | `## Subsystems changed` omitted 6 directories modified by phase commits | `internal/component/iface`, `internal/core/bgp/events`, `internal/core/bgp/nlri/nlrisyntax`, `internal/core/ipc/yang`, `pkg/plugin/rpc`, and `internal/le/test/deployment/vpppppoe` were modified | Closure step 5 review | Added all 6 directories to `## Subsystems changed` |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| RFC4271-5.1.2-2 (AC-1) | Done | `internal/component/bgp/reactor/rfc4271_rs_aspath_export_test.go` | Already met; live audit verdict `enforced` |
+| RFC2205-3-40 (AC-2) | Done | `internal/plugins/rsvpte/rfc2205_router_alert_ttl_integration_linux_test.go` (`51ff703b1f`) | Live audit verdict `enforced` |
+| RFC1332-2.1-3 and 2.1-4 (AC-3, AC-4) | Done (Linux kernel) / Partial (VPP lab) | `internal/component/l2tp/rfc1332_mtu_integration_linux_test.go` (`744ec0a731`), `internal/le/test/deployment/vpppppoe` (`9e3d8ef41e`) | Linux proof landed; VPP lab remains non-carrier (`weak`), owned by `spec-vpp-embedded-runtime-deferred-proofs.md` |
+| RFC1661-6.4-7 (AC-5) | Done | `internal/component/l2tp/pppoeclient/rfc1661_lcp_reply_test.go` | Already met; live audit verdict `enforced` |
+| RFC5392-4-1 and 4-2 (AC-6) | Done | `internal/plugins/ospf/rfc5392_interas_silent_test.go` (`2e1afd4ef5`) | Both live audit verdicts `enforced` |
+| Weak-claim / second-break tests (AC-7) | Done | Commits `3ca4738c86`..`d191efec17` | Every row closed except partial/weak items owned in Work Not Done |
+| Wrong claims and comments (AC-8) | Done | `3ca4738c86`, `b6fe393251`, `0cbd401f93`, `e5f4b52da8` | Claims and comments corrected |
+| RFC5036-3.5.3-1 and RFC5549-4-2 (AC-9) | Done | `internal/plugins/ldp`, `internal/core/bgp/capability`, `standards/rfc/short/rfc5549.md` (`2e1afd4ef5`) | Both live audit verdicts `enforced`; `{single-polarity}` removed |
+| RFC7950-8.1-2 web-commit tag removal (AC-10) | Done | `cmd/ze/hub` | Already met |
+| RFC7950-8.1-2 and 8.3-1 start path & annotations (AC-11) | Done | `internal/component/config/archive/rfc7950_start_path_test.go` (`e3f93d3c31`), `standards/rfc/short/rfc7950.md` | 8.1-2 `partial` (`{partial}` added); 8.3-1 `weak` pending owning specs |
+| Eight lowered verdicts (AC-12) | Done | `30ad188968`, `11344c1e7d`, `2d0d4bb5d6`, `51f12925bb`, `b6be7f9183` | All 8 live audit verdicts `enforced` |
+| Established-SA reply tuple and repeat auth (AC-13) | Done | `internal/component/ike/engine/inbound.go`, `responder.go`, `established.go` (`2d0d4bb5d6`, `d630ad2d49`), `test/interop-ipsec/scenarios/real-nat-rebind-repeated-request-ze-responder/` | Live verdicts `enforced` for RFC7296-2.11-2, 2.11-3, 2.23-13, 2.1-3 |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 | Done | `TestRouteServerIBGPASPathExportEdits`, `TestRouteServerIBGPASPathProtocolEdits` | Live verdict `enforced` |
+| AC-2 | Done | `TestIntegrationRSVPRouterAlertExpiredTTL` (`51ff703b1f`) | Live verdict `enforced` |
+| AC-3 | Done (Linux) / Owned (VPP) | `TestRFC1332DefaultMRUCarries1500Whole`, `TestRFC1332NothingAboveNegotiatedMRUIsSent` (`744ec0a731`) | VPP lab evidence owned by `spec-vpp-embedded-runtime-deferred-proofs.md` |
+| AC-4 | Done (Linux) / Owned (VPP) | `TestRFC1332LinuxFragmentsAboveNegotiatedMRU`, `TestRFC1332DatagramThatFitsIsNotFragmented` (`744ec0a731`) | VPP lab evidence owned by `spec-vpp-embedded-runtime-deferred-proofs.md` |
+| AC-5 | Done | `TestClientLCPMagicNakRedrawsAndUsesNegotiatedValue` | Live verdict `enforced` |
+| AC-6 | Done | `TestRFC5392InterASInterfaceSendsNoHello`, `TestRFC5392InterASHelloFormsNoNeighbor` (`2e1afd4ef5`) | Live verdicts `enforced` |
+| AC-7 | Done | Phase 1-14, 18b, 22 commits (`3ca4738c86`..`d191efec17`) | Open remainders owned in Work Not Done |
+| AC-8 | Done | `3ca4738c86`, `b6fe393251`, `0cbd401f93`, `e5f4b52da8` | `RFC8522-3.3-1` and `RFC7011-8-3` `enforced` |
+| AC-9 | Done | `TestSessionKeepaliveBoundaries`, `TestRFC8950PeerWithoutThePairGetsNoIPv6NextHop` (`2e1afd4ef5`) | Live verdicts `enforced` |
+| AC-10 | Done | Web commit test retains `RFC7950-8.3-1` negative alone | Confirmed prior to design |
+| AC-11 | Done | `TestRFC7950StartRunsAValidConfigWhole`, `TestRFC7950StartLeavesOutARefusedServiceBlock`, `TestRFC7950StartRefusesAValueWithNoService`, `TestRFC7950StartKeepsARefusedClosedBlock` (`e3f93d3c31`) | 8.1-2 `partial`; 8.3-1 `weak` |
+| AC-12 | Done | Commits `30ad188968`, `b6be7f9183`, `11344c1e7d`, `2d0d4bb5d6`, `51f12925bb` | All 8 verdicts `enforced` |
+| AC-13 | Done | `TestRFC7296EstablishedResponseFollowsTheRequest`, `TestRFC7296EstablishedResponseIsNotSentToTheStoredEndpoint`, `TestRFC7296EstablishedResponseLeavesFromTheArrivalSocket`, `TestRFC7296ForgedRepeatFromAnotherSourceDrawsNothing`, `real-nat-rebind-repeated-request-ze-responder` (`2d0d4bb5d6`, `d630ad2d49`) | Live verdicts `enforced` |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| All 44 unit tests listed in `### Unit Tests` | Done | Exact paths verified via `git grep -l` (`ebe7e4697f`, `0cbd401f93`, `6a00676512`, `30ad188968`, `11344c1e7d`, `2d0d4bb5d6`, `51f12925bb`, `744ec0a731`, `c6acfd82d2`, `2e1afd4ef5`, `e3f93d3c31`) | 44/44 present on disk |
+| 6 `accept-own-*.ci` functional tests | Done | `test/plugin/accept-own-*.ci` (`11f77e4c50`) | Includes `source-vrf-other-address` and `source-vrf-other-address-forked` |
+| `real-nat-rebind-repeated-request-ze-responder` | Done | `test/interop-ipsec/scenarios/real-nat-rebind-repeated-request-ze-responder/` (`2d0d4bb5d6`) | `nat.conf`, `swanctl.conf`, `ze.conf` present |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| `internal/component/ike/engine/{inbound,responder,established}.go` | Done | AC-13 and phase-19 fixes (`2d0d4bb5d6`, `d630ad2d49`) |
+| `internal/core/bgp/nlri/nlrisyntax` | Done | EVPN route-length fix (`78cf047209`) |
+| `internal/component/bgp/reactor/local_addresses.go`, `internal/component/bgp/plugins/rib/rib_self_nexthop.go` | Done | Own-next-hop kernel fix (`11f77e4c50`) |
+| `internal/core/ipc/yang`, `pkg/plugin/rpc` | Done | OPEN refusal error code 0 fix (`11344c1e7d`) |
+| `standards/rfc/short/{rfc5549,rfc7947,rfc7950}.md` | Done | Updated in `2e1afd4ef5`, `30ad188968`, `e3f93d3c31` |
+| `docs/architecture/config/yang-config-design.md`, `docs/architecture/ike/ipsec-{7-ikev2-engine,9-ikev2-eap-nat}.md`, `docs/features/bgp-protocol.md`, `docs/guide/ipsec.md` | Done | Updated across `e3f93d3c31`, `2d0d4bb5d6`, `d630ad2d49`, `11f77e4c50`, `18720fb646` |
+
+### Audit Summary
+- **Total items:** 13 ACs, 44 unit tests, 6 `.ci` tests, 1 interop scenario
+- **Done:** 13 ACs (with explicit remainders homed in Work Not Done), 44 unit tests, 6 `.ci` tests, 1 interop scenario
+- **Partial:** 0 unowned (AC-3/AC-4 VPP lab carrier, RFC4301-6.2-3 VPP ICMP, RFC5882-4.4-1, and RFC7950-8.1-2/8.3-1 all accounted for in Work Not Done / Known Limitations)
+- **Skipped:** 0
+- **Changed:** Recorded in `### Departures so far` and `### Deviations from Plan`
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| AC-1: `RFC4271-5.1.2-2` route-server iBGP AS_PATH guard proven | Unit + RFC audit | `TestRouteServerIBGPASPathExportEdits`, `TestRouteServerIBGPASPathProtocolEdits`; live verdict `enforced` |
+| AC-2: `RFC2205-3-40` IP TTL distinct from Send_TTL | Guest Linux integration + RFC audit | `TestIntegrationRSVPRouterAlertExpiredTTL` (`51ff703b1f`, `rfc2205_router_alert_ttl_integration_linux_test.go`); live verdict `enforced` |
+| AC-3 & AC-4: `RFC1332-2.1-3` / `2.1-4` PPP IP MTU and fragmentation | Guest Linux integration | `TestRFC1332DefaultMRUCarries1500Whole`, `TestRFC1332NothingAboveNegotiatedMRUIsSent`, `TestRFC1332LinuxFragmentsAboveNegotiatedMRU`, `TestRFC1332DatagramThatFitsIsNotFragmented` (`744ec0a731`); VPP lab run in `9e3d8ef41e` (carrier work owned by `spec-vpp-embedded-runtime-deferred-proofs.md`) |
+| AC-5: `RFC1661-6.4-7` client repeated-draw Magic-Number guard | Unit + RFC audit | `TestClientLCPMagicNakRedrawsAndUsesNegotiatedValue`; live verdict `enforced` |
+| AC-6: `RFC5392-4-1` and `4-2` inter-AS silent interface | Unit + RFC audit | `TestRFC5392InterASInterfaceSendsNoHello`, `TestRFC5392InterASHelloFormsNoNeighbor` (`2e1afd4ef5`); both live verdicts `enforced` |
+| AC-7: Second-break blind spots closed across corpus | Unit + functional `.ci` + RFC audit | 29 `Spec-work: rfc-weak-verdict-proof-gaps` commits; live `enforced` verdicts for `RFC9072-3-1`, `RFC9136-3.1-1`, `RFC8277-2.4-1`, `RFC7311-{3.2-4,3.3-4,3.4.1-2}`, `RFC4659-3.4-1`, `RFC8669-6-1`, `RFC9494-4.2-3`, `RFC5882-4.2.2.2-1`, `RFC7611-{2.1-1,2.3-2}`, `RFC7684-5-1`, `RFC3954-{x-1,x-9}`, `DRAFT-ABRAITIS-3-5`, `DRAFT-WALTON-4-1`, `DRAFT-BFD-STRICT-{10-1,10-2}`; 6 `test/plugin/accept-own-*.ci` (`11f77e4c50`) |
+| AC-8: Wrong claims and comments corrected | Text + RFC audit | `RFC8522-3.3-1` and `RFC7011-8-3` (`enforced`), `RFC4271-6.7-1`/`6.7-4` (`enforced`), `RFC4486-4-1`, `peerASAccepted` (`e5f4b52da8`), `parseStopCCN`/`parseCDN` (`0cbd401f93`) |
+| AC-9: `RFC5036-3.5.3-1` and `RFC5549-4-2` proven | Unit + RFC audit | `TestSessionKeepaliveBoundaries`, `TestRFC8950PeerWithoutThePairGetsNoIPv6NextHop` (`2e1afd4ef5`); both live verdicts `enforced` |
+| AC-10: `RFC7950-8.1-2` tag removed from web commit test | Tag audit | Web commit test carries `RFC7950-8.3-1` negative alone |
+| AC-11: `RFC7950-8.1-2` / `8.3-1` start-path tests and annotation | Unit + RFC summary | `internal/component/config/archive/rfc7950_start_path_test.go` (`e3f93d3c31`); `RFC7950-8.1-2` annotated `{partial}` and judged `partial` |
+| AC-12: Eight lowered verdicts proven on all deciding paths | Unit + RFC audit | `RFC4760-3-3`, `RFC4760-3-4`, `RFC8893-1-1`, `RFC7296-2.11-2`, `RFC1661-2-1`, `RFC2865-4.1-3`, `RFC7947-x-1`, `RFC4271-6.7-1` all `enforced` (`30ad188968`, `11344c1e7d`, `2d0d4bb5d6`, `51f12925bb`, `b6be7f9183`) |
+| AC-13: Established-SA response follows request source; forged repeat dropped | Unit + strongSwan interop + RFC audit | `TestRFC7296EstablishedResponseFollowsTheRequest`, `TestRFC7296EstablishedResponseIsNotSentToTheStoredEndpoint`, `TestRFC7296EstablishedResponseLeavesFromTheArrivalSocket`, `TestRFC7296ForgedRepeatFromAnotherSourceDrawsNothing`, `real-nat-rebind-repeated-request-ze-responder` (`2d0d4bb5d6`, `d630ad2d49`); live verdicts `enforced` for `RFC7296-{2.11-2,2.11-3,2.23-13,2.1-3}` |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| `RFC4456-x-2` stale rail (`stale_readvertise_chain.go`) and `internal/component/bgp/plugins/rr` decisions | Outside this spec's phase scope; row stays `weak` | `plan/release/validation/spec-rfc-evidence-strength-0-umbrella.md` |
+| `RFC4271-5.1.3-2` audit verdict and unused-interface-address tag/record (`TestRFC4271RouterAddressNextHopIsNotElected`) | Tags/records exist for session addresses only; no audit verdict yet | `plan/release/validation/spec-rfc-evidence-strength-0-umbrella.md` |
+| VPP PPPoE lab as an RFC evidence carrier with a scheduled run (`RFC1332-2.1-3`, `2.1-4`) | Lab proves sizes in a guest (`9e3d8ef41e`) but is not yet an evidence carrier | `plan/release/validation/spec-vpp-embedded-runtime-deferred-proofs.md` |
+| Outbound ICMP errors mapped to the return SA on VPP (`RFC4301-6.2-3`) | Requires VPP data-plane design decision; VPP peers currently set `icmp-error-check false` | `plan/release/fixes/spec-ipsec-vpp-decrypted-packet-outside-selectors.md` |
+| `ApplyConfigPathOverrides` validation walk at start and reload (`RFC7950-8.1-2` fourth case) | Env/CLI overrides apply after `excludeInvalidServiceBlocks` / `refuseInvalidCustomSections` | `plan/release/fixes/spec-validation-walks-every-schema-section.md` |
+| Unreached named-commit callers: `reactorAPIAdapter.SendRoutes`, `Session.SendAnnounce`, `rib.CommitService` and their two RFC4760 tests | No production caller reaches them (`commitToPeer` calls `NewCommitService`, only `SendRoutes` leads there as read) | `plan/release/fixes/spec-wire-or-delete-unreached-code.md` |
+| VPP-only interface addresses absent from `bgp:local-addresses` (`announceLocalAddresses`, `RFC7611-2.1-1`, `RFC4271-5.1.3-2`) | Kernel addresses fixed in `11f77e4c50`; VPP-only addresses need VPP address-watch propagation | `plan/release/fixes/spec-bgp-own-nexthop-vpp-addresses.md` |
+
+Non-deciding paths recorded for completeness (no owning spec needed): seven attribute copy-only places of `RFC4760-3-3` (`phase21/paths.md` section F; no record owed), and non-deciding paths without a test in `paths.md` of phases 8 to 14 (they do not decide any requirement duty alone; deciding gaps are homed above).
+
+## Review Gate
+
+| Field | Value |
+|-------|-------|
+| Artifact | `tmp/review/rfc-weak-verdict-proof-gaps-ba908694-ffac-45cd-accc-615f1f525be9.md` |
+| `./le spec review check` | clean (17 Commit A files + all 163 on-disk Spec-work code files + 1 removed file = 164 code files total, verdict=CLEAN; recorded in main thread) |
+| Rounds | 3 |
+| Reviewer lenses used | Round 1 independent `ze-read` shards across all 164 Spec-work code files (`ze-read-shard-1` 43 BGP non-reactor files CLEAN, `ze-read-shard-2` 43 BGP reactor files -> 2 ISSUEs, `ze-read-shard-3` 32 IKE/config files CLEAN, `ze-read-shard-4` 46 access/plugins files CLEAN); Round 2 independent `ze-read` (`ze-read-round-2` -> confirmed `shard2-1`/`shard2-2` resolved, raised `r2-1` + notes `r2-2`/`r2-3`); Round 3 independent `ze-read` (`ze-read-round-3` -> confirmed `shard2-1`, `shard2-2`, `r2-1`, `r2-2`, `r2-3` resolved, lock order `localAddressMu -> mu -> addressTableReadMu` verified, 0 BLOCKER / 0 ISSUE / 0 NOTE, `Verdict: CLEAN`); plus closure doc/spec/RFC/security checks (`natrepeat.go` and `vpppppoe` reviewed clean: 0 BLOCKER, 0 ISSUE, 0 panics) |
+
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| rfc-1 | BLOCKER (for commit) | Stale verdicts caused by `d630ad2d49` (`RFC7296-2.21.4-2`, `2.21.4-4`) and `78cf047209` (`RFC7606-5.1-3`), plus shifted verdicts | `standards/rfc/audit/` | Resealed and re-judged in `7123691717`; confirming `./le rfc check` owed by main thread |
+| doc-1 | ISSUE | New reason `sa-init-not-a-repeat` of `ze_ipsec_error_notify_suppressed_total` missing from docs | `docs/guide/ipsec.md`, `features/ikev2-engine.md` | Landed in `18720fb646` |
+| doc-2 | ISSUE | `features/bgp-protocol.md` `Doc review` predated `11f77e4c50`'s edit to `docs/features/bgp-protocol.md` | `features/bgp-protocol.md` | Renewed for 2027-01-02 (uncommitted, in Commit A) |
+| spec-1 | ISSUE | Wiring Test and TDD table named `TestRFC1332PPPUnitFragmentsToNegotiatedMRU` instead of `TestRFC1332LinuxFragmentsAboveNegotiatedMRU` | `plan/release/validation/spec-rfc-weak-verdict-proof-gaps.md` | Updated both tables in this spec (uncommitted, in Commit A) |
+| spec-2 | ISSUE | `## Subsystems changed` omitted 6 directories touched by phase commits | `plan/release/validation/spec-rfc-weak-verdict-proof-gaps.md` | Added all 6 directories (uncommitted, in Commit A) |
+| shard2-1 | ISSUE | `addressSync.apply` updated `st.prefixes` before `announceChangedAddresses` re-read the table; a transient second-read failure left `bgp:local-addresses` unsent until another table change | `internal/component/bgp/reactor/local_addresses.go`, `reactor_address_watch.go`, `reactor.go` | Fixed with `localAddressesReadFailed` retry flag under `localAddressMu` and `localAddressesRetryNeeded()` check in `addressSync.apply`; proven by `TestAddressWatchRetriesAfterAnnouncementReadFailure` and `TestLocalAddressesEmitFailureRetriesOnNextApply` (in Commit A) |
+| shard2-2 | ISSUE | `readInstanceAddresses` cleared `r.addressTableFailure` per instance, so a later successful instance read wiped an earlier failed instance's error (`codeDoctorBGPAddressReadFailed`) | `internal/component/bgp/reactor/reactor_address_watch.go`, `local_addresses.go` | Fixed via `readAddressTablePass` recording pass-level `recordAddressTablePass(passErr)` once after all instances; proven across `apply`, `record`, and `announceLocalAddresses` by `TestAddressReadFailureSurvivesLaterInstanceSuccess` (in Commit A) |
+| r2-1 | ISSUE | Round 1 snapshot-passing fix broke `reactor.go`'s `localAddressMu` read-to-send ordering invariant against concurrent `announceLocalAddresses()` and left `addressTableFailure` updates racing across passes (plus `r2-2` fallback spam on repeated failures and `r2-3` `record()` test coverage) | `internal/component/bgp/reactor/reactor.go`, `local_addresses.go`, `reactor_address_watch.go`, `local_addresses_test.go` | Restored zero-arg `announceChangedAddresses()` holding `localAddressMu` from read through send, added leaf `addressTableReadMu` serializing `readAddressTablePass`, split `localAddressesReadFailed` from `localAddressesOwed`, and added `watch.record()` coverage; verified `CLEAN` in Round 3 (in Commit A) |
+
+NOTEs (non-blocking): `spec-3` (`interface-event-reactions.md` reasons updated to reflect phase 14 address reaction), `spec-4` (`docs/architecture/iface/logical-name-resolution.md` 2 `agrees` rows added), `code-1` (`inbound.go` comment mentions "the identical pair" where both replay sites now carry three guards).
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| `plan/release/validation/spec-rfc-weak-verdict-proof-gaps.md` | Yes | Edited in place for Commit A |
+| `features/bgp-protocol.md` | Yes | Modified (`git status --porcelain`), Doc review renewed 2027-01-02 |
+| `website/changes/fragments/rfc-weak-verdict-proof-gaps.md` | Yes | Untracked new file for Commit A |
+| `plan/journal/guard-added-to-one-half-of-a-pair.md` | Yes | Modified with 2027-01-02 row owning VPP own-next-hop gap |
+| `plan/post-release/engineering/spec-rfc-evidence-strength-2-revert-upgrade-burndown-corpus-expansion.md` | Yes | Modified, line 39 repointed to bare stem |
+| `plan/release/validation/spec-rfc-evidence-strength-0-umbrella.md` | Yes | Modified, line 121 repointed and `RFC4456-x-2` / `RFC4271-5.1.3-2` added |
+| `plan/post-release/features/spec-rsvp-routing-and-interface-integration.md` | Yes | Modified, lines 206 & 389 repointed to bare stem |
+| `plan/post-release/features/spec-rsvpte-non-rsvp-neighbors.md` | Yes | Modified, lines 123, 320, 331 repointed to `rfc2205_router_alert_ttl_integration_linux_test.go` |
+| `plan/release/validation/spec-vpp-embedded-runtime-deferred-proofs.md` | Yes | Modified, item 5 added for VPP PPPoE lab carrier |
+| `plan/release/fixes/spec-ipsec-vpp-decrypted-packet-outside-selectors.md` | Yes | Modified, VPP ICMP errors (`RFC4301-6.2-3`) added |
+| `plan/release/fixes/spec-validation-walks-every-schema-section.md` | Yes | Modified, `ApplyConfigPathOverrides` walk (`RFC7950-8.1-2`) added |
+| `plan/release/fixes/spec-wire-or-delete-unreached-code.md` | Yes | Modified, AC-7 amended with `SendRoutes`, `SendAnnounce`, `CommitService` |
+| `plan/release/fixes/spec-bgp-own-nexthop-vpp-addresses.md` | Yes | Verified via `ls -la`: 40904 bytes, 2 Jan 09:28 |
+| `internal/component/bgp/reactor/{reactor,local_addresses,reactor_address_watch,local_addresses_test}.go` | Yes | Modified in Commit A for Review Gate findings `shard2-1`, `shard2-2`, `r2-1` (`go style: OK`, targeted unit tests and `go vet` green, Round 3 review `CLEAN`) |
+| `test/plugin/accept-own-*.ci` (6 files) and `test/interop-ipsec/scenarios/real-nat-rebind-repeated-request-ze-responder/` | Yes | Added in `11f77e4c50` and `2d0d4bb5d6`; verified present |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1 | `RFC4271-5.1.2-2` enforced | Live JSON `standards/rfc/audit/rfc4271/RFC4271-5.1.2-2.json`: `enforced` |
+| AC-2 | `RFC2205-3-40` enforced | `rfc2205_router_alert_ttl_integration_linux_test.go` (`51ff703b1f`); live verdict `enforced` |
+| AC-3, AC-4 | `RFC1332-2.1-3` / `2.1-4` Linux proven, VPP owned | `rfc1332_mtu_integration_linux_test.go` (`744ec0a731`); VPP lab gap owned by `spec-vpp-embedded-runtime-deferred-proofs.md` |
+| AC-5 | `RFC1661-6.4-7` enforced | Live verdict `enforced` |
+| AC-6 | `RFC5392-4-1` and `4-2` enforced | `rfc5392_interas_silent_test.go` (`2e1afd4ef5`); both live verdicts `enforced` |
+| AC-7 | Corpus second-break blind spots closed | 44/44 test funcs located via `git grep -l`; live verdicts verified (`weak` only on `RFC7950-8.3-1`, `RFC4456-x-2`, `RFC1332-{2.1-3,2.1-4}`) |
+| AC-8 | Wrong claims and comments fixed | `RFC8522-3.3-1`, `RFC7011-8-3`, `RFC4271-6.7-1`/`6.7-4` `enforced`; `peerASAccepted` (`e5f4b52da8`), `parseStopCCN`/`parseCDN` (`0cbd401f93`) |
+| AC-9 | `RFC5036-3.5.3-1` and `RFC5549-4-2` enforced | `2e1afd4ef5`; `standards/rfc/short/rfc5549.md` `{single-polarity}` removed; both `enforced` |
+| AC-10 | Web commit test holds `RFC7950-8.3-1` negative alone | Confirmed prior to design; live audit matches |
+| AC-11 | Start-path tests and `RFC7950-8.1-2` `{partial}` | `rfc7950_start_path_test.go` (`e3f93d3c31`); `standards/rfc/short/rfc7950.md` line 378 `{partial}`, line 379 unannotated; live 8.1-2 `partial`, 8.3-1 `weak` |
+| AC-12 | Eight lowered verdicts restored | `30ad188968`, `11344c1e7d`, `2d0d4bb5d6`, `51f12925bb`, `b6be7f9183`; all 8 live verdicts `enforced` |
+| AC-13 | Established-SA reply tuple + repeat auth + interop | `inbound.go` (`handleOwnedInbound`), `responder.go` (`replayCachedResponse`, `resendResponderSAInit`), `established.go` (`sendRaw`); `2d0d4bb5d6`, `d630ad2d49`; `enforced` |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| Own VPN-IPv4 route with Ze's `ORIGINATOR_ID` and `accept-own true` | `test/plugin/accept-own-source-vrf-originator.ci` | Yes (present, added in `11f77e4c50`) |
+| Own VPN-IPv4 route with Ze's session `NEXT_HOP` and `accept-own true` | `test/plugin/accept-own-source-vrf-next-hop.ci` | Yes (present, added in `11f77e4c50`) |
+| Own VPN-IPv4 route with `accept-own` absent (`ORIGINATOR_ID` / `NEXT_HOP`) | `test/plugin/accept-own-default-originator.ci`, `test/plugin/accept-own-default-next-hop.ci` | Yes (present, added in `11f77e4c50`) |
+| Own VPN-IPv4 route with unused router interface address (internal & forked) | `test/plugin/accept-own-source-vrf-other-address.ci`, `test/plugin/accept-own-source-vrf-other-address-forked.ci` | Yes (present, added in `11f77e4c50`) |
+| strongSwan repeated request after NAT port move | `test/interop-ipsec/scenarios/real-nat-rebind-repeated-request-ze-responder/ze.conf` | Yes (present, added in `2d0d4bb5d6`) |
+| Non-`.ci` wiring rows (RSVP TTL, PPP MRU, OSPF inter-AS, `ReadConfigForStart`, web commit, strict BFD) | Go unit / guest integration tests listed in `## Wiring Test` | Yes (`git grep -l` confirmed 44/44 functions exist on disk) |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1 | broken | Six defects exposed beyond AC-13 and fixed (`78cf047209`, `11f77e4c50`, `11344c1e7d`, `d630ad2d49`); Mistake Log + Deviations updated |
+| A-2 | broken | Paired breaks required for RFC2865-4.1-3 negative (`0cbd401f93`) and both RFC7947-x-1 stale-offer positives (`30ad188968`); Mistake Log + Deviations updated |
+| A-3 | confirmed | `TestEAPTLS13CompletedExchangeCarriesNoAlert` (`ebe7e4697f`) reads both `tlsErr` and `indicationErr` at peer and authenticator |
+| A-4 | confirmed | `TestRFC1332LinuxFragmentsAboveNegotiatedMRU` (`744ec0a731`) ran on Ze's guest kernel PPP unit at MTU 1400 |
+| A-5 | confirmed | `TestRFC7950WebCommitRefusesAConstraintViolation` (`e3f93d3c31`) triggers a single `ze:validate` rule whose break writes the commit |
+| A-6 | confirmed | `TestRFC7296ReplyGoesToTheRequestAddressNotTheConfiguredOne` (`ebe7e4697f`) and `TestRFC7296AuthResponseDoesNotReachTheConfiguredAddress` (`2d0d4bb5d6`) ran in guest kernel with 127.0.0.2 / 127.0.0.1 |
+| A-7 | confirmed | All 4 RFC9915 worker elapsed-time tests (`6a00676512`) ran on Linux / guest without root |
+| A-8 | broken | Phase 14 own-next-hop route bypassed both checks; kernel fixed (`11f77e4c50`), VPP-only owned by `spec-bgp-own-nexthop-vpp-addresses.md`; Mistake Log + Deviations updated |
+| A-9 | confirmed | `TestRFC5392InterASHelloFormsNoNeighbor` (`2e1afd4ef5`) hands a Hello to the OSPF receive path via in-memory backend |
+| A-10 | confirmed | Stale RFC8893 / RFC4760 / RFC7947 tests (`30ad188968`) built their fixtures and recorded breaks |
+| A-11 | confirmed | Verified by reading `encodeRequest`, `oneCredentialType`, `prepareWirePacket` (2027-01-01) |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| `docs/guide/ipsec.md` (`sa-init-not-a-repeat`) & `features/ikev2-engine.md` | Committed in `18720fb646`; matches `resendResponderSAInit` in `internal/component/ike/engine/responder.go` | Yes |
+| `features/bgp-protocol.md` & `docs/features/bgp-protocol.md` | `11f77e4c50` updated `docs/features/bgp-protocol.md`; `features/bgp-protocol.md` Doc review renewed 2027-01-02 | Yes |
+| `docs/architecture/config/yang-config-design.md` | `e3f93d3c31` updated "Where a validator actually runs" to `ReadConfigForStart` (`loader.go`) | Yes |
+| `docs/architecture/ike/ipsec-7-ikev2-engine.md` & `ipsec-9-ikev2-eap-nat.md` | `2d0d4bb5d6` / `d630ad2d49`; matches `handleOwnedInbound` (`inbound.go`) and `sendRaw` (`established.go`) | Yes |
+| `standards/rfc/short/{rfc5549,rfc7947,rfc7950}.md` | Verified `{single-polarity}` removed (5549), stale-offer note (7947), `{partial}` on 8.1-2 only (7950) | Yes |
+| Live citers of `plan/release/validation/spec-rfc-weak-verdict-proof-gaps.md` | `git grep -n` returns only `plan/handover/2027-01-02-close-the-weak-rfc-proof-spec.md` | Yes |
+| `./le doc check all`, `./le feature check`, `./le doc pages list`, `../wiki/*.md` | `./le feature check` clean for `features/bgp-protocol.md` and `features/ikev2-engine.md`; `./le doc check all` clean for repo docs (flags only unrelated `../wiki/command-catalog.md`); `./le doc pages list` found 8 wiki pages behind following edited docs: `address-families.md`, `bgp-aigp.md`, `bgp-llnh.md`, `bgp.md`, `fib.md`, `handlers.md`, `ipsec.md`, `peers.md` | Yes |

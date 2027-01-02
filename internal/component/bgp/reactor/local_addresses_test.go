@@ -22,9 +22,10 @@ import (
 type localAddressBus struct {
 	state func() bool
 
-	mu     sync.Mutex
-	bodies []string
-	states []bool
+	mu      sync.Mutex
+	emitErr error
+	bodies  []string
+	states  []bool
 }
 
 func (b *localAddressBus) Emit(namespace, event string, payload any) (int, error) {
@@ -37,6 +38,12 @@ func (b *localAddressBus) Emit(namespace, event string, payload any) (int, error
 	body, err := json.Marshal(payload)
 	if err != nil {
 		return 0, err
+	}
+	b.mu.Lock()
+	emitErr := b.emitErr
+	b.mu.Unlock()
+	if emitErr != nil {
+		return 0, emitErr
 	}
 	state := b.state()
 	b.mu.Lock()
@@ -241,4 +248,204 @@ func TestAddressListenerOpensBeforeTheAnnouncement(t *testing.T) {
 	bus.mu.Lock()
 	defer bus.mu.Unlock()
 	assert.True(t, bus.states[len(bus.states)-1], "the listener was open when the event was sent")
+}
+
+// TestAddressWatchRetriesAfterAnnouncementReadFailure fails the announcement
+// pass read after addressSync.apply succeeds, then runs apply again with an
+// unchanged table while the announcement read still fails, and finally recovers.
+//
+// VALIDATES: a failed announcement read sets localAddressesReadFailed and
+// addressTableFailure without emitting stale fallback addresses, consecutive
+// failing reads do not spam identical fallback events, and a later apply pass
+// with an unchanged table retries and emits the new addresses on recovery.
+// PREVENTS: a dropped announcement when addressSync.apply succeeded and
+// announceChangedAddresses failed its own read, or repeated identical fallback
+// events while reads keep failing.
+// MUTATION: announceChangedAddresses ignores readErr when addresses match last
+// sent, or apply checks only announce instead of localAddressesRetryNeeded.
+func TestAddressWatchRetriesAfterAnnouncementReadFailure(t *testing.T) {
+	readErr := errors.New("announcement address table read failed")
+	var mu sync.Mutex
+	prefixes := []netip.Prefix{netip.MustParsePrefix("192.0.2.1/24")}
+	failSecondRead := false
+	readsThisApply := 0
+	savedRead := readAddressTableInInstance
+	t.Cleanup(func() { readAddressTableInInstance = savedRead })
+	readAddressTableInInstance = func(instance string) ([]netip.Prefix, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		readsThisApply++
+		if failSecondRead && readsThisApply > 1 {
+			return nil, readErr
+		}
+		out := make([]netip.Prefix, len(prefixes))
+		copy(out, prefixes)
+		return out, nil
+	}
+
+	r := newIfaceTestReactor(t)
+	bus := &localAddressBus{state: func() bool { return false }}
+	r.SetEventBus(bus)
+
+	watch := &addressSync{r: r}
+	watch.apply()
+
+	count, last := bus.sent()
+	require.Equal(t, 1, count, "initial apply should emit once")
+	require.JSONEq(t, `{"instances":[{"addresses":["192.0.2.1"]}]}`, last)
+	require.False(t, r.localAddressesRetryNeeded())
+	require.Nil(t, r.addressTableFailure.Load())
+
+	mu.Lock()
+	prefixes = []netip.Prefix{
+		netip.MustParsePrefix("192.0.2.1/24"),
+		netip.MustParsePrefix("203.0.113.1/24"),
+	}
+	failSecondRead = true
+	readsThisApply = 0
+	mu.Unlock()
+
+	watch.apply()
+
+	count, _ = bus.sent()
+	require.Equal(t, 1, count, "announcement read failure must not emit stale fallback when addresses match last sent")
+	require.True(t, r.localAddressesRetryNeeded(), "announcement read failure must mark retry needed")
+	failure := r.addressTableFailure.Load()
+	require.NotNil(t, failure, "announcement read failure must be recorded")
+	assert.ErrorIs(t, failure.cause, readErr)
+
+	mu.Lock()
+	readsThisApply = 0
+	mu.Unlock()
+
+	watch.apply()
+
+	count, _ = bus.sent()
+	require.Equal(t, 1, count, "consecutive failing reads must not spam identical fallback events")
+	require.True(t, r.localAddressesRetryNeeded())
+	failure = r.addressTableFailure.Load()
+	require.NotNil(t, failure)
+	assert.ErrorIs(t, failure.cause, readErr)
+
+	mu.Lock()
+	failSecondRead = false
+	readsThisApply = 0
+	mu.Unlock()
+
+	watch.apply()
+
+	count, last = bus.sent()
+	require.Equal(t, 2, count, "recovered read on unchanged table must retry and emit new addresses")
+	require.JSONEq(t, `{"instances":[{"addresses":["192.0.2.1","203.0.113.1"]}]}`, last)
+	assert.False(t, r.localAddressesRetryNeeded())
+	assert.Nil(t, r.addressTableFailure.Load())
+}
+
+// TestLocalAddressesEmitFailureRetriesOnNextApply fails the first emit and then
+// runs apply again with an unchanged table.
+//
+// VALIDATES: an Emit error sets localAddressesOwed and the next addressSync.apply
+// with an unchanged table retries and emits bgp:local-addresses.
+// PREVENTS: a dropped announcement staying owed forever until the table changes.
+// MUTATION: addressSync.apply skips announceChangedAddresses when announce is
+// false even though localAddressesOwed is true.
+func TestLocalAddressesEmitFailureRetriesOnNextApply(t *testing.T) {
+	table := &fakeAddressTable{}
+	table.install(t)
+	table.set([]netip.Prefix{netip.MustParsePrefix("192.0.2.1/24")})
+
+	r := newIfaceTestReactor(t)
+	bus := &localAddressBus{state: func() bool { return false }}
+	bus.mu.Lock()
+	bus.emitErr = errors.New("event bus queue full")
+	bus.mu.Unlock()
+	r.SetEventBus(bus)
+
+	watch := &addressSync{r: r}
+	watch.apply()
+
+	count, _ := bus.sent()
+	require.Equal(t, 0, count, "failed emit should record no delivered event")
+	require.True(t, r.localAddressesRetryNeeded(), "failed emit should leave addresses owed")
+
+	bus.mu.Lock()
+	bus.emitErr = nil
+	bus.mu.Unlock()
+
+	watch.apply()
+
+	count, last := bus.sent()
+	require.Equal(t, 1, count, "unchanged table should retry the owed announcement")
+	require.JSONEq(t, `{"instances":[{"addresses":["192.0.2.1"]}]}`, last)
+	assert.False(t, r.localAddressesRetryNeeded(), "successful retry should clear localAddressesOwed")
+}
+
+// TestAddressReadFailureSurvivesLaterInstanceSuccess fails the default instance
+// while blue succeeds, then recovers both.
+//
+// VALIDATES: an error on "" followed by success on "blue" leaves
+// addressTableFailure non-nil after addressSync.apply, announceLocalAddresses,
+// and addressSync.record, and a subsequent all-clean pass clears it to nil.
+// PREVENTS: a later successful instance read hiding an earlier failed instance
+// from doctor checks.
+// MUTATION: readInstanceAddresses stores nil into addressTableFailure on each
+// successful instance read.
+func TestAddressReadFailureSurvivesLaterInstanceSuccess(t *testing.T) {
+	defaultErr := errors.New("default table read failed")
+	var mu sync.Mutex
+	failDefault := true
+	savedRead := readAddressTableInInstance
+	t.Cleanup(func() { readAddressTableInInstance = savedRead })
+	readAddressTableInInstance = func(instance string) ([]netip.Prefix, error) {
+		inst := canonicalInstance(instance)
+		if inst == "blue" {
+			return []netip.Prefix{netip.MustParsePrefix("192.0.10.1/24")}, nil
+		}
+		mu.Lock()
+		shouldFail := failDefault
+		mu.Unlock()
+		if shouldFail {
+			return nil, defaultErr
+		}
+		return []netip.Prefix{netip.MustParsePrefix("192.0.2.1/24")}, nil
+	}
+
+	r := newIfaceTestReactor(t)
+	require.NoError(t, r.ConfigureInstance("blue", 1001, "", nil, &Config{}))
+	bus := &localAddressBus{state: func() bool { return false }}
+	r.SetEventBus(bus)
+
+	watch := &addressSync{r: r}
+	watch.apply()
+
+	failure := r.addressTableFailure.Load()
+	require.NotNil(t, failure, "apply should keep default failure after blue succeeds")
+	assert.ErrorIs(t, failure.cause, defaultErr)
+	assert.True(t, r.localAddressesRetryNeeded(), "partial read failure should keep retry needed")
+
+	r.announceLocalAddresses()
+
+	failure = r.addressTableFailure.Load()
+	require.NotNil(t, failure, "announceLocalAddresses should keep default failure after blue succeeds")
+	assert.ErrorIs(t, failure.cause, defaultErr)
+
+	r.mu.Lock()
+	watch.record()
+	r.mu.Unlock()
+
+	failure = r.addressTableFailure.Load()
+	require.NotNil(t, failure, "record should keep default failure after blue succeeds")
+	assert.ErrorIs(t, failure.cause, defaultErr)
+
+	mu.Lock()
+	failDefault = false
+	mu.Unlock()
+
+	watch.apply()
+
+	assert.Nil(t, r.addressTableFailure.Load(), "all-clean pass should clear addressTableFailure")
+	assert.False(t, r.localAddressesRetryNeeded(), "all-clean pass should clear retry state")
+	count, last := bus.sent()
+	require.Positive(t, count)
+	require.JSONEq(t, `{"instances":[{"addresses":["192.0.2.1"]},{"network-instance":"blue","addresses":["192.0.10.1"]}]}`, last)
 }

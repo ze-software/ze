@@ -36,7 +36,7 @@ The companion retains all other obligations and the complete historical source r
 
 | Original obligation | Implementation owner | Boundary |
 |---------------------|----------------------|----------|
-| Listed criteria: shipped-behavior/support-claim proof and shared gate/tooling work | `spec-rfc-evidence-strength-2-revert-upgrade-burndown` (closed), and `plan/release/validation/spec-rfc-weak-verdict-proof-gaps.md` for the tests it found weak | Required release population; existing code-defect owners remain responsible for fixes |
+| Listed criteria: shipped-behavior/support-claim proof and shared gate/tooling work | `spec-rfc-evidence-strength-2-revert-upgrade-burndown` (closed), and `spec-rfc-weak-verdict-proof-gaps` for the tests it found weak | Required release population; existing code-defect owners remain responsible for fixes |
 | Listed criteria: absent-capability or wider-corpus expansion only | `plan/post-release/engineering/spec-rfc-evidence-strength-2-revert-upgrade-burndown-corpus-expansion.md` | Every inherited remainder outside the release population; no automatic feature implementation |
 | Historical counts, full-programme milestones and pending owner decisions | `spec-rfc-evidence-strength-2-revert-upgrade-burndown` and `plan/post-release/engineering/spec-rfc-evidence-strength-2-revert-upgrade-burndown-corpus-expansion.md` | Account for the union without duplicate implementation; neither split alone closes the original full programme |
 

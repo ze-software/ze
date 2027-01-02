@@ -118,7 +118,7 @@ work in child 3, and both are owner decisions below.
 | # | Spec | Bucket | Priority | Status |
 |---|------|--------|----------|--------|
 | 1 | `spec-rfc-evidence-strength-1-targeted-mutant-ratchet` (closed; see `docs/contributing/rfc-conformance-gates.md`) | pre-release | 1 | closed |
-| 2 | `spec-rfc-evidence-strength-2-revert-upgrade-burndown` (closed; the 27 records left on `revert` are in `plan/records/ruling-library-and-kernel-decided-rfc-rows.md`, the weak tests in `plan/release/validation/spec-rfc-weak-verdict-proof-gaps.md`) | pre-release | 1 | closed |
+| 2 | `spec-rfc-evidence-strength-2-revert-upgrade-burndown` (closed; the 27 records left on `revert` are in `plan/records/ruling-library-and-kernel-decided-rfc-rows.md`, the weak tests in `spec-rfc-weak-verdict-proof-gaps`) | pre-release | 1 | closed |
 | 3 | `plan/release/validation/spec-rfc-evidence-strength-3-owed-musts-and-enrolment.md` | pre-release | 2 | design |
 | 4 | `plan/release/validation/spec-rfc-evidence-strength-4-prose-second-walk.md` | pre-release | 3 | design |
 | 5 | `plan/post-release/engineering/spec-rfc-evidence-strength-5-black-box-conformance.md` | plan | 4 | skeleton |
@@ -450,6 +450,9 @@ says it does with each one; it adds no design decision.
 
 - D-6 is open, and so is D-7 outside the BGP group. If the owner rules them in, each becomes its own spec in `plan/pre-release/`.
 - D-7 for the BGP group is decided, not open: the 424 tags transferred from `spec-rfc-verdict-fix-bgp` (owner ruling 2026-10-21, under D-7 above) are owned work scheduled as owed RFC coverage.
+- **Transferred from `spec-rfc-weak-verdict-proof-gaps` (2027-01-02):**
+  - RFC4456-x-2 is `weak`. A tagged case on the stale rail (`stale_readvertise_chain.go`: a non-client source, one client and one non-client destination, a changed export policy) and tags for the decisions of `internal/component/bgp/plugins/rr` close it, each with a record. An independent agent then judges it again.
+  - RFC4271-5.1.3-2 has no audit verdict. `TestRFC4271RouterAddressNextHopIsNotElected` takes its tag and a record for an address that no session uses, and an independent agent judges the row.
 
 ### Checklist
 
