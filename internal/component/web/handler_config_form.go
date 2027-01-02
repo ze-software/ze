@@ -17,6 +17,10 @@ import (
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
+// configDefaultValue is the special form value meaning "delete leaf and
+// revert to YANG default".
+const configDefaultValue = "__default__"
+
 // handleConfigSet returns a POST handler for /config/set/<yang-path>/.
 // It extracts the authenticated username from the request context, parses
 // the form body for "leaf" (field name) and "value" (new value), and calls
@@ -80,12 +84,12 @@ func HandleConfigSetWithAuthorizer(mgr *EditorManager, schema *config.Schema, re
 			return
 		}
 
-		// __default__ means "delete this leaf, revert to YANG default".
+		// configDefaultValue means "delete this leaf, revert to YANG default".
 		// Deliberately DeleteValue, not the schema-aware DeleteByPath used by
 		// /config/delete/: this is the SET endpoint and "leaf" is unchecked form
 		// input, so DeleteByPath would let `leaf=peer&value=__default__` erase a
 		// whole list here. Reverting a leaf to its default is exactly a leaf op.
-		if value == "__default__" {
+		if value == configDefaultValue {
 			if err := mgr.DeleteValue(username, path, leaf); err != nil {
 				errPath := textbuf.Join(append(path, leaf), "/")
 				if renderer != nil {
@@ -183,12 +187,12 @@ func HandleConfigSetWithAuthorizer(mgr *EditorManager, schema *config.Schema, re
 			// Re-render the field with updated value.
 			if renderer != nil {
 				effectiveValue := value
-				if value == "__default__" {
+				if value == configDefaultValue {
 					effectiveValue = ""
 				}
 				leafNode := findLeafNode(schema, path, leaf)
 				if leafNode != nil {
-					if leafNode.ConfigTemplate && value != "__default__" {
+					if leafNode.ConfigTemplate && value != configDefaultValue {
 						mgr.ReadTree(username, func(tree *config.Tree) {
 							if subtree := walkTree(tree, schema, path); subtree != nil {
 								effectiveValue, _ = subtree.Get(leaf)
