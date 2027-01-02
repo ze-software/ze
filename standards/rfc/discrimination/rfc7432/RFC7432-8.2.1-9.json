@@ -28,8 +28,8 @@
     "unit-sha": "3dfe4d65113cf7d2",
     "claim-sha": "90b5c3c6a07ecc6c",
     "route": "mutant",
-    "producer": "internal/component/bgp/message/evpn_nlri.go::validEVPNNLRILengths",
-    "producer-sha": "89ead968a579e010",
-    "break": "line 24: \"25\" -\u003e \"22\""
+    "producer": "internal/component/bgp/message/evpn_nlri.go::validEVPNRouteLength",
+    "producer-sha": "d221064b9f0f0ac2",
+    "break": "line 56: \"25\" -\u003e \"22\""
   }
 ]

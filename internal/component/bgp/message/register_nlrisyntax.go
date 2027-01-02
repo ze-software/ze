@@ -1,5 +1,5 @@
 // Design: docs/architecture/wire/nlri.md -- NLRI receive validation, the per-family syntax registry
-// RFC: standards/rfc/short/rfc9552.md -- Section 8.2.2; standards/rfc/short/rfc7432.md -- Section 7.1
+// RFC: standards/rfc/short/rfc9552.md -- Section 8.2.2; standards/rfc/short/rfc7432.md -- Sections 7.1 to 7.4; standards/rfc/short/rfc9136.md -- Section 3.1
 // Related: rfc7606_bgpls_nlri.go -- the BGP-LS Judge and Retain answers
 // Related: evpn_nlri.go -- the EVPN Retain answer
 //
@@ -30,8 +30,8 @@ func init() {
 		})
 	registerNLRISyntax(family.Family{AFI: family.AFIL2VPN, SAFI: family.SAFIEVPN},
 		nlrisyntax.Rule{
-			Citation:       "RFC 7432 Section 7.1",
-			RemovedMessage: "RFC 7432 Section 7.1: discarded Ethernet A-D NLRIs",
+			Citation:       "RFC 7432 Sections 7.1 to 7.4 and RFC 9136 Section 3.1",
+			RemovedMessage: "RFC 7432 Sections 7.1 to 7.4 and RFC 9136 Section 3.1: discarded EVPN NLRIs of a wrong length",
 		}, retainEVPNNLRI)
 }
 

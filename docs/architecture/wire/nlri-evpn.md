@@ -38,6 +38,32 @@ All EVPN NLRIs share this structure:
 
 <!-- source: internal/component/bgp/plugins/nlri/evpn/types.go -- EVPNRouteType1..EVPNRouteType5 -->
 
+### Received lengths
+
+The session checks the Length of every received route, announced or withdrawn,
+before the RIB or a relay sees it. The octets are those after the two-octet header:
+
+| Type | Accepted Length | RFC |
+|------|-----------------|-----|
+| 1 | 25 | RFC 7432 Section 7.1 |
+| 2 | 33 or 36 (no IP), 37 or 40 (IPv4), 49 or 52 (IPv6); the second of each has two labels | RFC 7432 Section 7.2 |
+| 3 | 17 (IPv4), 29 (IPv6) | RFC 7432 Section 7.3 |
+| 4 | 23 (IPv4), 35 (IPv6) | RFC 7432 Section 7.4 |
+| 5 | 34 (IPv4), 58 (IPv6) | RFC 9136 Section 3.1 |
+
+Any other length resets the session. RFC 7606 Section 5.3 makes the attribute
+incorrect when the length of an NLRI is inconsistent with the AFI/SAFI, and
+Section 3(j) requires the reset when the NLRI cannot be parsed. RFC 9136 asks for
+treat-as-withdraw for some combinations of field values, and names no reaction to a
+wrong Length. EVPN registers the check as its `nlrisyntax` Retain answer
+(`retainEVPNNLRI`), and `typedNLRIEdit` reaches it through that registry.
+
+The check reads the Length alone. A route whose Length is accepted and whose inner
+address length octet disagrees with it is not refused here.
+
+<!-- source: internal/component/bgp/message/evpn_nlri.go -- validEVPNNLRILengths, validEVPNRouteLength, retainEVPNNLRI -->
+<!-- source: internal/component/bgp/reactor/session_validation_nlritype.go -- typedNLRIEdit -->
+
 ---
 
 ## Type 1: Ethernet Auto-Discovery
@@ -62,11 +88,7 @@ All EVPN NLRIs share this structure:
 The payload length is 25 bytes; the total NLRI length is 27 bytes. The label
 field is present even when its value is zero, as required for Ethernet A-D per
 ES. It is not a variable MPLS label stack. Received low bits are preserved;
-decoding does not require a bottom-of-stack bit. The session ingress validator
-rejects a Type 1 payload of any other length before RIB installation or
-propagation (RFC 7606 Sections 3 and 5.3): EVPN registers the length check as its
-`nlrisyntax` Retain answer (`retainEVPNNLRI`), and `typedNLRIEdit` reaches it through
-that registry, so a wrong length resets the session.
+decoding does not require a bottom-of-stack bit.
 
 ### ExaBGP Offsets
 
@@ -76,8 +98,6 @@ that registry, so a wrong length resets the session.
 ```
 
 <!-- source: internal/component/bgp/plugins/nlri/evpn/types.go -- EVPNType1.WriteTo, EVPNType1.Len -->
-<!-- source: internal/component/bgp/message/evpn_nlri.go -- validEVPNNLRILengths, retainEVPNNLRI -->
-<!-- source: internal/component/bgp/reactor/session_validation_nlritype.go -- typedNLRIEdit -->
 
 ---
 

@@ -47,12 +47,23 @@
     "rid": "RFC8277-2.4-1",
     "polarity": "positive",
     "unit": "internal/component/bgp/format/rfc8277_withdraw_event_test.go::TestLabeledWithdrawalEventNeverReachesTheLabelDecoder",
-    "unit-sha": "3e6036bd6409ab6c",
+    "unit-sha": "ce72123ae4084f2a",
     "claim-sha": "5e6c20c5f8ac48ae",
     "route": "mutant",
     "producer": "internal/component/bgp/format/text_json.go::appendNLRIJSONValue",
     "producer-sha": "cd11933374e22401",
-    "break": "line 284: \"!isINET \u0026\u0026\" -\u003e \"(!isINET || withdraw) \u0026\u0026\""
+    "break": "line 284: \"if !isINET \u0026\u0026 registry.PluginForFamily(familyStr) != \\\"\\\" {\" -\u003e \"if withdraw = withdraw \u0026\u0026 !isINET; registry.PluginForFamily(familyStr) != \\\"\\\" {\""
+  },
+  {
+    "rid": "RFC8277-2.4-1",
+    "polarity": "negative",
+    "unit": "internal/component/bgp/format/rfc8277_withdraw_event_test.go::TestLabeledWithdrawalTextEventIgnoresCompatibility",
+    "unit-sha": "d94e71c31f3263b4",
+    "claim-sha": "91523bf112ba8938",
+    "route": "mutant",
+    "producer": "internal/core/bgp/nlri/nlrisplit/prefix_key.go::labelFieldEnd",
+    "producer-sha": "2307253ffa265b9b",
+    "break": "line 207: \"withdraw || bottom\" -\u003e \"withdraw \u0026\u0026 raw[1] == 0x80 || bottom\""
   },
   {
     "rid": "RFC8277-2.4-1",

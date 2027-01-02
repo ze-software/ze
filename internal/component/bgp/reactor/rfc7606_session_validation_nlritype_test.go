@@ -62,8 +62,25 @@ func registerEVPNRecognizer(t *testing.T) {
 }
 
 // evpnWireNLRI frames one EVPN NLRI: [route-type][length][body] (RFC 7432 Section 7.1).
+// A body shorter than the shortest route of types 2 to 5 is filled with zeros up to
+// it, so that a test of another rule holds no route of a wrong length. Type 1 is not
+// filled, because TestTypedNLRIEditConsultsRegistry needs a short one.
 func evpnWireNLRI(routeType byte, body ...byte) []byte {
-	return append([]byte{routeType, byte(len(body))}, body...)
+	shortest := 0
+	switch routeType {
+	case 2:
+		shortest = 33 // RFC 7432 Section 7.2: no IP address, one label
+	case 3:
+		shortest = 17 // RFC 7432 Section 7.3: IPv4 originator
+	case 4:
+		shortest = 23 // RFC 7432 Section 7.4: IPv4 originator
+	case 5:
+		shortest = 34 // RFC 9136 Section 3.1: IPv4 prefix
+	}
+	route := make([]byte, 2+max(shortest, len(body)))
+	route[0], route[1] = routeType, byte(len(route)-2)
+	copy(route[2:], body)
+	return route
 }
 
 // lsWireNLRI frames one BGP-LS NLRI: [type:2][total length:2][body] (RFC 9552 Section 5.2).

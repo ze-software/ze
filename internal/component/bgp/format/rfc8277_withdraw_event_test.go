@@ -106,10 +106,10 @@ func TestLabeledWithdrawalEventIgnoresOtherCompatibilityValues(t *testing.T) {
 	}
 }
 
-// labeledWithdrawEventFor renders the JSON event for a received UPDATE whose
-// only attribute is an MP_UNREACH_NLRI carrying withdrawn, the NLRI section of
-// one ipv4/mpls-label withdrawal, with no ADD-PATH.
-func labeledWithdrawEventFor(t *testing.T, withdrawn []byte) string {
+// labeledWithdrawEventFor renders the event, in encoding, for a received UPDATE
+// whose only attribute is an MP_UNREACH_NLRI carrying withdrawn, the NLRI
+// section of one ipv4/mpls-label withdrawal, with no ADD-PATH.
+func labeledWithdrawEventFor(t *testing.T, encoding string, withdrawn []byte) string {
 	t.Helper()
 
 	value := append([]byte{0, 1, 4}, withdrawn...) // AFI 1, SAFI 4
@@ -133,7 +133,7 @@ func labeledWithdrawEventFor(t *testing.T, withdrawn []byte) string {
 		WireUpdate: wu,
 	}
 	peer := plugin.PeerInfo{Address: netip.MustParseAddr("192.0.2.1"), PeerAS: rpc.RemoteASOf(65001)}
-	content := bgptypes.ContentConfig{Encoding: plugin.EncodingJSON, Format: plugin.FormatParsed}
+	content := bgptypes.ContentConfig{Encoding: encoding, Format: plugin.FormatParsed}
 	return string(AppendMessage(nil, &peer, &msg, content))
 }
 
@@ -144,7 +144,8 @@ func labeledWithdrawEventFor(t *testing.T, withdrawn []byte) string {
 // bytes, reads 0x0a0103 as a label entry with the S bit set and answers a route
 // rather than an error.
 //
-// VALIDATES: the del operation names 10.1.3.0/24 and carries no label.
+// VALIDATES: the event carries no label and its del operation names 10.1.3.0/24.
+// The label is checked first, so a decoder that reads one fails on the label.
 // PREVENTS: an INET handed to the plugin family decoder, which turns the
 // prefix octets into a label stack and the event into a route nobody sent.
 //
@@ -153,11 +154,32 @@ func TestLabeledWithdrawalEventNeverReachesTheLabelDecoder(t *testing.T) {
 	t.Parallel()
 
 	// [Length 24+24][Compatibility 0x800000][10 1 3].
-	event := labeledWithdrawEventFor(t, []byte{48, 0x80, 0x00, 0x00, 10, 1, 3})
+	event := labeledWithdrawEventFor(t, plugin.EncodingJSON, []byte{48, 0x80, 0x00, 0x00, 10, 1, 3})
+	if strings.Contains(event, `"labels"`) {
+		t.Fatalf("withdrawal event carries a label:\n%s", event)
+	}
 	if want := `"ipv4/mpls-label":[{"action":"del","nlri":["10.1.3.0/24"]}]`; !strings.Contains(event, want) {
 		t.Fatalf("event lacks %s:\n%s", want, event)
 	}
-	if strings.Contains(event, `"labels"`) {
-		t.Fatalf("withdrawal event carries a label:\n%s", event)
+}
+
+// TestLabeledWithdrawalTextEventIgnoresCompatibility renders the text event, the
+// second encoding a plugin can ask for, for a labeled withdrawal of 10.1.3.0/24.
+//
+// VALIDATES: the line ends with the del operation naming 10.1.3.0/24, whatever
+// the Compatibility field holds.
+// PREVENTS: a text event that names another prefix, a label or a split error
+// because the Compatibility field was read as a label stack.
+//
+// RFC requirement: RFC8277-2.4-1 negative -- the text event for an ipv4/mpls-label withdrawal of 10.1.3.0/24 whose Compatibility field is 0x000000, 0x000641 or 0x123450 ends with the same del operation naming 10.1.3.0/24 as with 0x800000.
+func TestLabeledWithdrawalTextEventIgnoresCompatibility(t *testing.T) {
+	t.Parallel()
+
+	want := " nlri ipv4/mpls-label del 10.1.3.0/24\n"
+	for _, compat := range [][3]byte{{0x80, 0x00, 0x00}, {0x00, 0x00, 0x00}, {0x00, 0x06, 0x41}, {0x12, 0x34, 0x50}} {
+		event := labeledWithdrawEventFor(t, plugin.EncodingText, []byte{48, compat[0], compat[1], compat[2], 10, 1, 3})
+		if !strings.HasSuffix(event, want) {
+			t.Fatalf("Compatibility %x: event does not end with %q:\n%s", compat, want, event)
+		}
 	}
 }

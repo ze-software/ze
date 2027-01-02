@@ -14,11 +14,22 @@
     "rid": "DRAFT-ABRAITIS-BGP-VERSION-CAPABILITY-3-5",
     "polarity": "positive",
     "unit": "internal/component/bgp/plugins/softver/draft_abraitis_bgp_version_capability_test.go::TestSoftverZeroValueCapabilityIsIgnored",
-    "unit-sha": "877c8208022e1015",
-    "claim-sha": "e27a45d3091cb150",
+    "unit-sha": "faf7f80236a0e192",
+    "claim-sha": "9fd724aede838985",
     "route": "mutant",
     "producer": "internal/component/bgp/plugins/softver/softver.go::decodeSoftwareVersion",
     "producer-sha": "71df08c9500fd2b0",
     "break": "line 524: \"return \\\"\\\", false\" -\u003e \"return \\\"\\\", true\""
+  },
+  {
+    "rid": "DRAFT-ABRAITIS-BGP-VERSION-CAPABILITY-3-5",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/plugins/softver/draft_abraitis_bgp_version_capability_test.go::TestSoftverZeroValueDecodeRequestIsIgnored",
+    "unit-sha": "c4cd7983d5fe541e",
+    "claim-sha": "704a38aa60b36aa4",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/softver/softver.go::RunDecodeMode",
+    "producer-sha": "34b9ce2696d2eef1",
+    "break": "line 416: \"writeUnknown()\" -\u003e \"writeJSON([]byte(`{\\\"name\\\":\\\"software-version\\\",\\\"version\\\":\\\"\\\"}`))\""
   }
 ]

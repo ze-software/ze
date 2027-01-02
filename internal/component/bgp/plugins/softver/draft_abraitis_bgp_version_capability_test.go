@@ -104,16 +104,23 @@ func TestSoftverWellFormedValueIsNotAnEncodingError(t *testing.T) {
 }
 
 // RFC requirement: DRAFT-ABRAITIS-BGP-VERSION-CAPABILITY-3-5 positive -- a Capability Value
-// of zero length is ignored: RunCLIDecode shows no version for it, and RunDecodeMode answers
-// "decoded unknown" rather than reporting an empty software version.
+// of zero length is ignored: RunCLIDecode shows no version for it, exits 1 and says on stderr
+// that the capability is ignored for an encoding error.
 func TestSoftverZeroValueCapabilityIsIgnored(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	code := RunCLIDecode("", false, &stdout, &stderr)
 
 	assert.Equal(t, 1, code)
 	assert.Empty(t, stdout.String(), "an ignored capability must produce no decoded version")
+	assert.Equal(t, "error: software-version capability ignored: encoding error\n", stderr.String())
+}
 
-	// invokePluginDecode (internal/component/bgp/cli/decode_plugin.go) writes
+// RFC requirement: DRAFT-ABRAITIS-BGP-VERSION-CAPABILITY-3-5 positive -- a Capability Value
+// of zero length is ignored in a decode request: RunDecodeMode answers a request whose
+// hexadecimal field is empty with "decoded unknown" and no version. The request parser gives
+// that answer, before the value decoder.
+func TestSoftverZeroValueDecodeRequestIsIgnored(t *testing.T) {
+	// capabilityDecodeRequest (internal/component/bgp/cli/decode_plugin.go) writes
 	// "decode capability <code> <hex>", so a zero-length value arrives with an
 	// empty hex field.
 	var mode bytes.Buffer

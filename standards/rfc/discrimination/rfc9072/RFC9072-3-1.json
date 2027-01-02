@@ -1,24 +1,24 @@
 [
   {
     "rid": "RFC9072-3-1",
+    "polarity": "negative",
+    "unit": "internal/component/bgp/message/rfc9072_non255_len_test.go::TestRFC9072ExtendedDetectionByNonExtOPType",
+    "unit-sha": "93ea4907ed5f0b5e",
+    "claim-sha": "47c2ca795c3b94fc",
+    "route": "mutant",
+    "producer": "internal/component/bgp/message/open.go::UnpackOpen",
+    "producer-sha": "c96f0cbff011b5ff",
+    "break": "line 248: \"data[10] == ExtendedParamMarker\" -\u003e \"(optLen == 255 || data[10] == ExtendedParamMarker)\""
+  },
+  {
+    "rid": "RFC9072-3-1",
     "polarity": "positive",
     "unit": "internal/component/bgp/message/rfc9072_non255_len_test.go::TestRFC9072ExtendedDetectionByNonExtOPType",
-    "unit-sha": "9752e1b96f9a31c3",
+    "unit-sha": "93ea4907ed5f0b5e",
     "claim-sha": "64560837248036a1",
     "route": "mutant",
     "producer": "internal/component/bgp/message/open.go::UnpackOpen",
     "producer-sha": "c96f0cbff011b5ff",
     "break": "line 248: \"optLen != 0\" -\u003e \"optLen == 255\""
-  },
-  {
-    "rid": "RFC9072-3-1",
-    "polarity": "negative",
-    "unit": "internal/component/bgp/message/rfc9072_non255_len_test.go::TestRFC9072ExtendedDetectionByNonExtOPType",
-    "unit-sha": "9752e1b96f9a31c3",
-    "claim-sha": "65dbd2ce049b7808",
-    "route": "mutant",
-    "producer": "internal/component/bgp/message/open.go::UnpackOpen",
-    "producer-sha": "c96f0cbff011b5ff",
-    "break": "line 230: \"int(data[9])\" -\u003e \"min(int(data[9]), len(data)-10)\""
   }
 ]

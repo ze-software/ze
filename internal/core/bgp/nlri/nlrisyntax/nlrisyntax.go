@@ -7,8 +7,8 @@
 //
 // RFC 7606 Section 5.3 judges the NLRI framing of the families whose NLRI is a
 // plain prefix list. Some typed families carry their own syntax rules in their own
-// specification: RFC 9552 Section 8.2.2 for BGP-LS, RFC 7432 Section 7.1 for the
-// fixed Ethernet A-D length, RFC 9830 Section 5 for SR Policy. Each such family
+// specification: RFC 9552 Section 8.2.2 for BGP-LS, RFC 7432 Section 7 and RFC 9136
+// Section 3.1 for the EVPN route lengths, RFC 9830 Section 5 for SR Policy. Each such family
 // registers one Rule here, from the package that owns its layout, and the receive
 // path reads the Rule by family. No receive-path file names a family.
 //

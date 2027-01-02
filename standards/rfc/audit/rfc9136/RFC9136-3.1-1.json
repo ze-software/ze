@@ -1,21 +1,27 @@
 {
-  "note": "Re-judged 2026-10-02 (BGP c31 judge). RFC 9136 Section 3.1: \"The Length field of the BGP EVPN NLRI for an EVPN IP Prefix route MUST be either 34 (if IPv4 addresses are carried) or 58 (if IPv6 addresses are carried).\" Send: evpn rfc9136_length_test.go::TestRFC9136IPPrefixRouteSentWithLength34Or58 (EncodeNLRIHex type5, IPv4 with and without label -> 05 22 + 34 octets, IPv6 -> 05 3A + 58) and ::TestRFC9136IPPrefixRouteNeverSentWithAnotherLength (two labels refused, nothing encoded). Receive: ::TestRFC9136IPPrefixRouteReceivedWithAnotherLengthIsRefused (Length 33/35/57/59 -> ErrorIs ErrEVPNInvalidAddress) beside the HEAD 34/58 decode positives. The InProcessRouteEncoder path (encode.go EncodeRoute) builds type 5 with exactly one label and shares (*EVPNType5).WriteTo, so the same Length holds there by construction; it is not driven by these units. Judge overlay: the parse guard reduced to `len(data) < 34` turns only the receive negative red. Records on buildEVPNFromParams (+/-) and parseEVPNType5 (-).",
+  "note": "Independent rejudgment 2027-01-02 by reading the tree, no test and no break run by the auditor. RFC 9136 Section 3.1: 'The Length field of the BGP EVPN NLRI for an EVPN IP Prefix route MUST be either 34 (if IPv4 addresses are carried) or 58 (if IPv6 addresses are carried).' A defect was there and is fixed: the session took a route type 5 of any Length. validEVPNRouteLength (message/evpn_nlri.go) now refuses it, and Session.enforceRFC7606 answers a session reset for 33, 35, 57 and 59, announced and withdrawn, and takes 34 and 58 unchanged. RFC 7606 Sections 5.3 and 3(j) ask for that reaction, and RFC 9136 names none of its own. Received elsewhere: ParseEVPN and DecodeNLRIHex refuse the four lengths, with the same route at 34 or 58 as control. Sent: EncodeNLRIHex, EncodeRoute and the configured route write 34 or 58, with and without a label, and two labels are refused. Each of these has a record. KNOWN REST: an NLRI that an operator gives as raw octets is sent as written, which is an explicit override; and a route whose Length is right and whose inner prefix length disagrees with it, which this row does not name.",
   "requirement_sha": "4046509169a59356",
   "tests": {
-    "internal/component/bgp/plugins/nlri/evpn/rfc9136_length_test.go::TestRFC9136IPPrefixRouteNeverSentWithAnotherLength": "c5763befe78ef7f1",
-    "internal/component/bgp/plugins/nlri/evpn/rfc9136_length_test.go::TestRFC9136IPPrefixRouteReceivedWithAnotherLengthIsRefused": "c5763befe78ef7f1",
-    "internal/component/bgp/plugins/nlri/evpn/rfc9136_length_test.go::TestRFC9136IPPrefixRouteSentWithLength34Or58": "c5763befe78ef7f1",
+    "internal/component/bgp/plugins/nlri/evpn/rfc9136_length_test.go::TestRFC9136IPPrefixRouteCommandAndConfigSentWithLength34Or58": "bb35a7674ea0cb55",
+    "internal/component/bgp/plugins/nlri/evpn/rfc9136_length_test.go::TestRFC9136IPPrefixRouteNeverSentWithAnotherLength": "bb35a7674ea0cb55",
+    "internal/component/bgp/plugins/nlri/evpn/rfc9136_length_test.go::TestRFC9136IPPrefixRouteReceivedWithAnotherLengthIsRefused": "bb35a7674ea0cb55",
+    "internal/component/bgp/plugins/nlri/evpn/rfc9136_length_test.go::TestRFC9136IPPrefixRouteSentWithLength34Or58": "bb35a7674ea0cb55",
+    "internal/component/bgp/plugins/nlri/evpn/rfc9136_length_test.go::TestRFC9136IPPrefixRouteWithAnotherLengthIsReportedUnparsed": "bb35a7674ea0cb55",
     "internal/component/bgp/plugins/nlri/evpn/types_test.go::TestEVPNType5IPv4": "9064f27b3962feb7",
     "internal/component/bgp/plugins/nlri/evpn/types_test.go::TestEVPNType5IPv6": "9064f27b3962feb7",
-    "internal/component/bgp/plugins/nlri/evpn/types_test.go::TestEVPNType5InvalidLength": "9064f27b3962feb7"
+    "internal/component/bgp/plugins/nlri/evpn/types_test.go::TestEVPNType5InvalidLength": "9064f27b3962feb7",
+    "internal/component/bgp/reactor/rfc9136_session_validation_evpn_test.go::TestRFC9136SessionRefusesAnotherIPPrefixLength": "6b5a5349dd6c5136"
   },
   "units": {
+    "internal/component/bgp/plugins/nlri/evpn/rfc9136_length_test.go::TestRFC9136IPPrefixRouteCommandAndConfigSentWithLength34Or58": "e6f72a89dc9e2f55",
     "internal/component/bgp/plugins/nlri/evpn/rfc9136_length_test.go::TestRFC9136IPPrefixRouteNeverSentWithAnotherLength": "e85a5a2266c1e17d",
-    "internal/component/bgp/plugins/nlri/evpn/rfc9136_length_test.go::TestRFC9136IPPrefixRouteReceivedWithAnotherLengthIsRefused": "05db58366eba9599",
+    "internal/component/bgp/plugins/nlri/evpn/rfc9136_length_test.go::TestRFC9136IPPrefixRouteReceivedWithAnotherLengthIsRefused": "6965a494628b9dd0",
     "internal/component/bgp/plugins/nlri/evpn/rfc9136_length_test.go::TestRFC9136IPPrefixRouteSentWithLength34Or58": "11eb2026c200ea1d",
+    "internal/component/bgp/plugins/nlri/evpn/rfc9136_length_test.go::TestRFC9136IPPrefixRouteWithAnotherLengthIsReportedUnparsed": "1eb299dc3884252c",
     "internal/component/bgp/plugins/nlri/evpn/types_test.go::TestEVPNType5IPv4": "12e198bea112ad09",
     "internal/component/bgp/plugins/nlri/evpn/types_test.go::TestEVPNType5IPv6": "60cbb0884ac0e457",
-    "internal/component/bgp/plugins/nlri/evpn/types_test.go::TestEVPNType5InvalidLength": "35b5c224ba322436"
+    "internal/component/bgp/plugins/nlri/evpn/types_test.go::TestEVPNType5InvalidLength": "35b5c224ba322436",
+    "internal/component/bgp/reactor/rfc9136_session_validation_evpn_test.go::TestRFC9136SessionRefusesAnotherIPPrefixLength": "5f23c5c5f97a8be9"
   },
   "verdict": "enforced"
 }

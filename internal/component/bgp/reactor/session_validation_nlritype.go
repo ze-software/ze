@@ -371,7 +371,8 @@ func (s *Session) typedNLRIEdit(
 	// The family's registered syntax rule runs on the survivors of the Section 5.4 filter,
 	// so the two rulings compose in one direction only. RFC 9552 Section 8.2.2 (BGP-LS) and
 	// RFC 9830 Section 5 (SR Policy) remove a malformed NLRI the walk can skip past; RFC 7432
-	// Section 7.1 (EVPN) removes none and reports a wrong Ethernet A-D length unwalkable.
+	// Section 7 and RFC 9136 Section 3.1 (EVPN) remove none and report a wrong route length
+	// unwalkable.
 	//
 	// A framing failure here means the same thing it means above, and takes the same route:
 	// the boundaries between NLRIs are unknowable, so no removal decision is possible, and
@@ -381,7 +382,7 @@ func (s *Session) typedNLRIEdit(
 		var framed bool
 		kept, malformed, framed = syntax.Retain(kept, addPath)
 		if !framed {
-			sessionLogger().Warn("NLRI syntax rule: the MP NLRI section cannot be walked",
+			sessionLogger().Warn("NLRI syntax rule: an MP NLRI overruns the attribute or has a length that its format does not allow",
 				"code", codeDoctorBGPMalformedFromPeer, "fix", peerShowFix(s.settings.Address.String()),
 				"peer", s.settings.Address, "family", fam, "attr", code, "rule", syntax.Citation)
 			return edits, false

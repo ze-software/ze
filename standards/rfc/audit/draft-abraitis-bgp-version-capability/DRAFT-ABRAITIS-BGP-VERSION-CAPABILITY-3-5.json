@@ -1,13 +1,15 @@
 {
-  "note": "Forbidden: acting on or displaying a zero-length capability. TestSoftverZeroValueCapabilityIsIgnored asserts RunCLIDecode of an empty value exits 1 with empty stdout, red if decodeSoftwareVersion accepted it and a version were shown. Its RunDecodeMode arm feeds the empty hex field invokePluginDecode writes for a zero-length value and asserts decoded unknown with no version; that arm is refused by the request parser before the decoder, so the CLI arm carries the discrimination. Negative: TestSoftverWellFormedCapabilityIsNotIgnored, the bare value zebgp is decoded and shown on both surfaces.",
+  "note": "Independent rejudgment 2027-01-02 by reading the tree, no test and no break run by the auditor. draft-abraitis-bgp-version-capability-18 Section 3: 'A value of zero SHALL be treated as an encoding error and the Capability MUST be ignored.' decodeSoftwareVersion is the one reader of the value. For an empty value RunCLIDecode exits 1, prints no version and says on stderr that the capability is ignored for an encoding error; the record makes the decoder accept it. RunDecodeMode answers a request with an empty field by 'decoded unknown', which its request parser decides; that now has a test and a record of its own. The negative: a well-formed value is shown on both. KNOWN REST, which name the capability and read no version: capabilityToZeJSON (bgp/cli/decode_open.go) shows it as unknown with empty octets, formatCapability lists code 75 as unknown-75, and the session keeps code 75 as Unknown and reads its value nowhere.",
   "requirement_sha": "1ed4f42bff26c85e",
   "tests": {
-    "internal/component/bgp/plugins/softver/draft_abraitis_bgp_version_capability_test.go::TestSoftverWellFormedCapabilityIsNotIgnored": "ca438f02124419fa",
-    "internal/component/bgp/plugins/softver/draft_abraitis_bgp_version_capability_test.go::TestSoftverZeroValueCapabilityIsIgnored": "ca438f02124419fa"
+    "internal/component/bgp/plugins/softver/draft_abraitis_bgp_version_capability_test.go::TestSoftverWellFormedCapabilityIsNotIgnored": "d724b604dacceabb",
+    "internal/component/bgp/plugins/softver/draft_abraitis_bgp_version_capability_test.go::TestSoftverZeroValueCapabilityIsIgnored": "d724b604dacceabb",
+    "internal/component/bgp/plugins/softver/draft_abraitis_bgp_version_capability_test.go::TestSoftverZeroValueDecodeRequestIsIgnored": "d724b604dacceabb"
   },
   "units": {
     "internal/component/bgp/plugins/softver/draft_abraitis_bgp_version_capability_test.go::TestSoftverWellFormedCapabilityIsNotIgnored": "51cce8794fb58657",
-    "internal/component/bgp/plugins/softver/draft_abraitis_bgp_version_capability_test.go::TestSoftverZeroValueCapabilityIsIgnored": "221d6bd22eda9114"
+    "internal/component/bgp/plugins/softver/draft_abraitis_bgp_version_capability_test.go::TestSoftverZeroValueCapabilityIsIgnored": "4f58519eae62ef79",
+    "internal/component/bgp/plugins/softver/draft_abraitis_bgp_version_capability_test.go::TestSoftverZeroValueDecodeRequestIsIgnored": "79602b4ef1e4a291"
   },
   "verdict": "enforced"
 }

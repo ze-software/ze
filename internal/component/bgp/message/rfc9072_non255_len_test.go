@@ -53,8 +53,9 @@ import (
 // (1, 4, 42, 254) and first Optional Parameter type code 255 is accepted without
 // error and decoded using RFC 9072 extended format.
 // RFC requirement: RFC9072-3-1 negative -- an OPEN with Non-Ext OP Len == 255
-// and first Optional Parameter type code 2 (not 255) is NOT decoded as extended
-// and fails with ErrShortRead when fewer than 255 parameter octets follow.
+// and first Optional Parameter type code 2 (not 255) is NOT decoded as extended:
+// octets 02 00 01 02 after that length, which the extended format would accept,
+// fail with ErrShortRead because fewer than 255 parameter octets follow.
 func TestRFC9072ExtendedDetectionByNonExtOPType(t *testing.T) {
 	t.Parallel()
 
@@ -107,8 +108,17 @@ func TestRFC9072ExtendedDetectionByNonExtOPType(t *testing.T) {
 	require.Equal(t, classicParams, openClassic.OptionalParams)
 
 	// Negative 3: Non-Ext OP Len == 255 with first type 0x02 (not 255) is classic, so short body fails.
+	// Read as extended, 00 01 is a length of one and 02 is that one octet, so the
+	// extended format accepts this body and only the type octet keeps it classic.
+	// The same octets with type 255 prove that.
+	extended255 := append([]byte{}, rfc9072OpenFixed...)
+	extended255 = append(extended255, 0xFF, 0xFF, 0x00, 0x01, 0x02)
+	openExtended255, err := UnpackOpen(extended255)
+	require.NoError(t, err)
+	require.True(t, openExtended255.ExtendedParams)
+	require.Equal(t, []byte{0x02}, openExtended255.OptionalParams)
 	shortClassic255 := append([]byte{}, rfc9072OpenFixed...)
-	shortClassic255 = append(shortClassic255, 0xFF, 0x02, 0x02, 0x01, 0x02)
+	shortClassic255 = append(shortClassic255, 0xFF, 0x02, 0x00, 0x01, 0x02)
 	_, err = UnpackOpen(shortClassic255)
-	require.ErrorIs(t, err, ErrShortRead)
+	require.ErrorIs(t, err, ErrShortRead, "Non-Ext OP Len 255 with type 2 must decode as classic")
 }

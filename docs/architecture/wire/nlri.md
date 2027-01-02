@@ -646,7 +646,7 @@ A rule has two answers, each optional:
 | Family | Rule | Judge | Retain |
 |--------|------|-------|--------|
 | `bgp-ls/bgp-ls`, `bgp-ls/bgp-ls-vpn` | RFC 9552 Section 8.2.2 (`nlri-bgpls.md`) | session reset when the NLRI lengths do not sum to the attribute | removes each skipable malformed Link-State NLRI ('NLRI discard') |
-| `l2vpn/evpn` | RFC 7432 Section 7.1 (`nlri-evpn.md`) | none | removes nothing; an Ethernet A-D NLRI whose length is not 25 makes the section unwalkable |
+| `l2vpn/evpn` | RFC 7432 Sections 7.1 to 7.4, RFC 9136 Section 3.1 (`nlri-evpn.md`, "Received lengths") | none | removes nothing; a route whose Length its type does not have makes the section unwalkable |
 | `ipv4/sr-policy`, `ipv6/sr-policy` | RFC 9830 Section 5 | see below | removes each NLRI of the wrong length |
 
 SR Policy (SAFI 73). RFC 9830 Section 2.1 fixes the NLRI Length per AFI: "When

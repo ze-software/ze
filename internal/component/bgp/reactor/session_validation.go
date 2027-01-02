@@ -147,13 +147,14 @@ func (s *Session) applyRFC7606(wu *wireu.WireUpdate, validation *rfc7606Validati
 		switch outcome {
 		case typedNLRIUnparseable:
 			// RFC 7606 Section 5.3 makes an MP attribute incorrect when the last NLRI in it
-			// overruns the attribute, and Section 3(j) requires session reset when the NLRI
-			// field cannot be parsed, because treat-as-withdraw needs it parsed. Same verdict
+			// overruns the attribute or the length of one is wrong for its format, and Section
+			// 3(j) requires session reset when the NLRI field cannot be parsed, because
+			// treat-as-withdraw needs it parsed. Same verdict
 			// the validator already reaches for an IPv4 or IPv6 unicast MP NLRI; typed
 			// families reach it here because their framing walk is the family's splitter.
 			// The NOTIFICATION is the validator's too: RFC 4760 Section 7.
 			return s.rfc7606ResetNotification(receivedWU,
-				"RFC 7606 Section 5.3: MP NLRI overruns the attribute; Section 3(j) requires session reset",
+				"RFC 7606 Section 5.3: an MP NLRI overruns the attribute or has a length that its format does not allow; Section 3(j) requires session reset",
 				message.MPAttributeErrorNotification(unparseable), "")
 		case typedNLRIEmptied:
 			validation.onlyTypedDiscard = true
