@@ -46,6 +46,13 @@ The long record of the old session, with every detail, is
 
    Finish what is missing, have a fresh `ze-design-judge` check only the fixes, run
    `./le rfc check`, and commit.
+   **The route-based spec: read `ST/spec-route-based-rework-2027-01-02.md` before anything else.** All
+   points of the judge are in its text, but the repair grew to four commits and about 32 files,
+   because Ze would guess which interface is the LAN. It still leaks where an uplink has no default
+   route (a BGP router with a full table) and during a failover. Recommended instead: the operator
+   names the networks, by the local prefix of the `traffic-selector` or a leaf `local-network`.
+   Question 5 below decides it, so do not build or judge the guessing form first. The new RFC row
+   5.2-12 reverses an earlier ruling (R15, 2026-09-29): somebody who did not write it confirms it.
 2. **Build the repair of route-based tunnels (P0, release).** Under the default
    `unmatched discard` no answer reaches a host of the LAN. The way is measured
    (`ST/mark-measured-2027-01-02.log`): the inbound SA marks what it decrypts, and one OUT entry for
@@ -106,7 +113,7 @@ The long record of the old session, with every detail, is
 | 2 | Should tunnel traffic stay blocked after Ze stops, `systemctl restart ze` and package upgrades included? It reverses his decision of October | Yes |
 | 3 | Names `down-action` (`discard` or `reroute`) and `remote-network`, default `discard`, for a route-based tunnel that is down | Yes |
 | 4 | `local-address auto` with no address yet: the commit goes through and only that tunnel waits. Tell session 14573 the answer | Yes |
-| 5 | A second router behind the LAN: a leaf `local-network` beside `vti bind` | Yes. Blocks only phase 3 of the route-based spec |
+| 5 | How does Ze know which networks are behind it, for a route-based tunnel under `unmatched discard`? (a) The operator names them: the local prefix of the `traffic-selector`, or, when that is every address, a leaf such as `local-network [ 10.2.0.0/16 ]` beside `vti bind`. (b) Ze guesses from its interfaces and routes | (a). It is smaller, it cannot take an uplink for a LAN, and a network behind a second router works too. Blocks point 2 |
 
 Files that only he can delete, because agents may not remove them. The first and the fourth make
 tests of the daemon fail for everyone:
