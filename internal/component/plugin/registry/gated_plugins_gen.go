@@ -268,5 +268,6 @@ var gatedAddedNodes = map[string][][]string{
 	"system/authentication/tacacs":           {{"ze_tacacs"}},
 	"system/authentication/tacacs-profile":   {{"ze_tacacs"}},
 	"system/authentication/user/public-keys": {{"ze_ssh"}},
+	"system/ssh":                             {{"ze_ssh"}},
 	"traffic/usage":                          {{"ze_trafficusage"}},
 }
