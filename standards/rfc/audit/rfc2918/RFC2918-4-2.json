@@ -12,7 +12,7 @@
     "internal/component/bgp/reactor/rfc2918_unadvertised_family_test.go::TestRFC2918RouteRefreshForAnUnadvertisedFamilyIsIgnored": "6c4bc2c90a2af4ec",
     "internal/component/bgp/reactor/rfc2918_unadvertised_family_test.go::TestRFC2918RouteRefreshForAnUnadvertisedFamilyIsIgnored#2": "6c4bc2c90a2af4ec",
     "internal/component/bgp/reactor/session_handlers_test.go::TestHandleRouteRefresh_NonNegotiatedFamily": "31075046745d98d8",
-    "internal/component/bgp/reactor/session_test.go::TestRouteRefreshValidLengthDelivered": "288eabb36df42b98"
+    "internal/component/bgp/reactor/session_test.go::TestRouteRefreshValidLengthDelivered": "7650c3c70a55a43f"
   },
   "units": {
     "internal/component/bgp/reactor/rfc2918_unadvertised_family_test.go::TestRFC2918RouteRefreshForAnUnadvertisedFamilyIsIgnored": "ce756f9f0cd02c01",

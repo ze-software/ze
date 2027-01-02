@@ -7655,6 +7655,13 @@ To reject:
 #7 ok {"accept":false,"notify-code":2,"notify-subcode":6,"reason":"unacceptable hold time"}
 ```
 
+A refusal with no `notify-code`, or with 0, is sent to the peer as OPEN Message Error
+(2) with subcode 0, and its `notify-subcode` is ignored. A code that the plugin names
+is sent as it is, with its subcode. Name Cease (6) only when a valid OPEN is refused by
+policy: RFC 4271 Section 6.7 forbids it for an OPEN that is itself in error.
+<!-- source: internal/component/bgp/server/validate.go -- openRefusal -->
+<!-- test: internal/component/bgp/reactor/rfc4271_open_refusal_code_test.go TestRFC4271OpenRefusalWithoutACodeIsAnOpenMessageError, TestOpenRefusalKeepsTheCodeThePluginNames -->
+
 ---
 
 ## Peer readiness

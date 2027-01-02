@@ -409,6 +409,15 @@ p.OnValidateOpen(func(input *sdk.ValidateOpenInput) *sdk.ValidateOpenOutput {
 })
 ```
 
+When a refusal leaves `NotifyCode` out, or sets it to 0, Ze sends OPEN Message Error
+(2) with subcode 0, and ignores `NotifySubcode`. A code that you set is sent as it
+is, with its subcode.
+
+Name code 6 (Cease) with subcode 5 (Connection Rejected, RFC 4486) only for a refusal
+by policy, when the OPEN itself is correct. Never name it for an error in the OPEN:
+RFC 4271 Section 6.7 forbids a Cease there, and Ze cannot tell the two apart.
+<!-- source: internal/component/bgp/server/validate.go -- openRefusal -->
+
 **ValidateOpenInput fields:**
 <!-- source: pkg/plugin/rpc/types.go -- ValidateOpenInput -->
 

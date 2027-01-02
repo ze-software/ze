@@ -1,19 +1,19 @@
 {
-  "note": "Every Section 6.1 error class is now driven through a running Peer's real read path in OpenSent and each answer is asserted as exactly one NOTIFICATION with Error Code 1 before EOF: marker all zeros / one 0xFE octet (1/1), Length 18 and 0 (1/2), Length 4097 and the OPEN 28 / UPDATE 22 / KEEPALIVE 20 / NOTIFICATION 20 per-type minima (1/2), Type 99 (1/3). Negatives: a well-formed OPEN in OpenSent, and a KEEPALIVE of 19 plus an UPDATE of 23 in Established, draw no NOTIFICATION and keep the connection. Records observed red: notifyHeaderErr, ValidateLengthWithMax, handleUnknownType (positives); handleOpen, handleUpdate (negatives). Re-read 2026-10-01 (c10 judge): the only change under this verdict is a tag comment line for another id (RFC4271-6.7-1 / RFC4271-Security-1 added, RFC4271-9.1.2.1-1 removed) in the unit's doc comment; every assertion is byte-identical, so the judgement stands.",
+  "note": "Independent rejudgment 2027-01-02 by reading the tree, no test and no break run by the auditor. RFC 4271 Section 6.1: 'All errors detected while processing the Message Header MUST be indicated by sending the NOTIFICATION message with the Error Code Message Header Error.' No defect found. TestRFC4271MessageHeaderBadLengthIsReported gained a tag comment for RFC4271-6.7-1 alone; its assertions are unchanged. Proven on a running Peer, whose read loop is readAndProcessCoalesced: a bad marker, Length 18 and 0, Length 4097, the minimum of each message type and Type 99 each draw exactly one NOTIFICATION with Error Code 1 before the connection closes, and valid headers draw none. MISSING, and not seen by the earlier verdict: readFrame (session_read.go), the reader of every second inbound connection (incomingCandidate.readFrame) and of the main one with coalescing off. It has its own call to notifyHeaderErr and its own NOTIFICATION for a bad length. Without that call, or with another Error Code there, every test tagged for this row stays green. Smallest test: after Ze's OPEN on a second inbound connection (handlePendingCollision), send a header with a bad marker, and one with Length 4097, and read one NOTIFICATION with Error Code 1 and EOF for each. This row's positive tag on TestRFC8654OverLengthUpdateFollowsRFC4271ErrorHandling would close the length half alone.",
   "requirement_sha": "8bf1bed74edcdf0b",
   "tests": {
-    "internal/component/bgp/reactor/rfc4271_header_error_peer_test.go::TestRFC4271MessageHeaderAtTheBoundsIsAccepted": "480f2a3661193c21",
-    "internal/component/bgp/reactor/rfc4271_header_error_peer_test.go::TestRFC4271MessageHeaderBadLengthIsReported": "480f2a3661193c21",
-    "internal/component/bgp/reactor/rfc4271_header_error_peer_test.go::TestRFC4271MessageHeaderErrorIsReported": "480f2a3661193c21",
-    "internal/component/bgp/reactor/rfc4271_header_error_peer_test.go::TestRFC4271UnknownMessageTypeIsReported": "480f2a3661193c21",
+    "internal/component/bgp/reactor/rfc4271_header_error_peer_test.go::TestRFC4271MessageHeaderAtTheBoundsIsAccepted": "f4eb87ed215ed53e",
+    "internal/component/bgp/reactor/rfc4271_header_error_peer_test.go::TestRFC4271MessageHeaderBadLengthIsReported": "f4eb87ed215ed53e",
+    "internal/component/bgp/reactor/rfc4271_header_error_peer_test.go::TestRFC4271MessageHeaderErrorIsReported": "f4eb87ed215ed53e",
+    "internal/component/bgp/reactor/rfc4271_header_error_peer_test.go::TestRFC4271UnknownMessageTypeIsReported": "f4eb87ed215ed53e",
     "internal/component/bgp/reactor/rfc4271_opensent_error_peer_test.go::TestRFC4271OpenSentWellFormedOpenKeepsTheConnection": "e1ab594254365884"
   },
   "units": {
     "internal/component/bgp/reactor/rfc4271_header_error_peer_test.go::TestRFC4271MessageHeaderAtTheBoundsIsAccepted": "164149dbbe2bb723",
-    "internal/component/bgp/reactor/rfc4271_header_error_peer_test.go::TestRFC4271MessageHeaderBadLengthIsReported": "b40715daad43f7f2",
+    "internal/component/bgp/reactor/rfc4271_header_error_peer_test.go::TestRFC4271MessageHeaderBadLengthIsReported": "b42729aad9526fd7",
     "internal/component/bgp/reactor/rfc4271_header_error_peer_test.go::TestRFC4271MessageHeaderErrorIsReported": "9bc76112384a3dc9",
     "internal/component/bgp/reactor/rfc4271_header_error_peer_test.go::TestRFC4271UnknownMessageTypeIsReported": "792ce391bb1cccf3",
     "internal/component/bgp/reactor/rfc4271_opensent_error_peer_test.go::TestRFC4271OpenSentWellFormedOpenKeepsTheConnection": "401634b530ec6eaa"
   },
-  "verdict": "enforced"
+  "verdict": "weak"
 }

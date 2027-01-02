@@ -27,6 +27,10 @@ import (
 // RFC requirement: RFC8654-5-4 positive -- an improper (over-length) message is handled per
 // RFC 4271: the NOTIFICATION is Message Header Error, Bad Message Length, Data the erroneous
 // Length field 4097, and the connection closes after it.
+// RFC requirement: RFC4271-6.7-1 negative -- on readFrame, the read of a second
+// inbound connection, and of the main one with coalescing off, a header Length of 4097 on
+// an Established session without Extended Message is answered by one NOTIFICATION, and the
+// connection closes after it: its Error Code is Message Header Error (1), not Cease.
 func TestRFC8654OverLengthUpdateFollowsRFC4271ErrorHandling(t *testing.T) {
 	session, client, cleanup := setupEstablishedSessionRFC2918RouteRefresh(t)
 	defer cleanup()

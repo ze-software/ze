@@ -10,7 +10,7 @@
     "internal/component/bgp/reactor/rfc7606_session_validation_dupmp_test.go::TestRFC7606Section3gDuplicateMPUnreachBeatsAnAbandonedWalk": "b0af61484ba719ff",
     "internal/component/bgp/reactor/rfc7606_session_validation_dupmp_unreach_test.go::TestRFC7606Section3gDuplicateMPUnreachResetsWithRoutesPresent": "7f822d7e94b2d457",
     "internal/component/bgp/reactor/session_dupmp_unreach_wire_test.go::TestSessionRFC7606DuplicateMPUnreachNotificationOnTheWire": "cb28874d2f548201",
-    "internal/component/bgp/reactor/session_test.go::TestSessionRFC7606SessionResetNotification": "288eabb36df42b98"
+    "internal/component/bgp/reactor/session_test.go::TestSessionRFC7606SessionResetNotification": "7650c3c70a55a43f"
   },
   "units": {
     "internal/component/bgp/message/rfc7606_repeated_incorrect_mp_test.go::TestRFC7606RepeatedIncorrectMPAttribute": "52eed38275eae16b",

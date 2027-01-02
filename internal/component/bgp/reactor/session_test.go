@@ -1902,6 +1902,10 @@ func TestSessionRFC7606SessionResetNotification(t *testing.T) {
 // VALIDATES: Non-negotiated MP_REACH_NLRI sends NOTIFICATION, closes the session,
 // and is not delivered to plugins.
 // PREVENTS: Plugins seeing routes for families that were not negotiated in OPEN.
+//
+// RFC requirement: RFC4271-6.7-1 negative -- when Ze ends an Established session that
+// negotiated only IPv4 unicast for an UPDATE whose MP_REACH_NLRI carries IPv6 unicast, the
+// NOTIFICATION it sends first has Error Code UPDATE Message Error (3), not Cease.
 func TestSessionNonNegotiatedMPFamilyNotification(t *testing.T) {
 	session, client, callbackCount, cleanup := setupEstablishedSessionEBGP(t)
 	defer cleanup()

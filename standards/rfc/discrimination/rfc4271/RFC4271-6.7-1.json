@@ -46,6 +46,17 @@
   {
     "rid": "RFC4271-6.7-1",
     "polarity": "negative",
+    "unit": "internal/component/bgp/reactor/rfc4271_header_error_peer_test.go::TestRFC4271MessageHeaderBadLengthIsReported",
+    "unit-sha": "74f6647c9c5acb89",
+    "claim-sha": "1c24496342de5554",
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/session_coalesce.go::readAndProcessCoalesced",
+    "producer-sha": "efb9c2796b2ae859",
+    "break": "line 100: \"message.NotifyMessageHeader\" -\u003e \"message.NotifyCease\""
+  },
+  {
+    "rid": "RFC4271-6.7-1",
+    "polarity": "negative",
     "unit": "internal/component/bgp/reactor/rfc4271_header_error_peer_test.go::TestRFC4271MessageHeaderErrorIsReported",
     "unit-sha": "aa6e7555421f1cb2",
     "claim-sha": "1f7e39d6207323e2",
@@ -53,6 +64,28 @@
     "producer": "internal/component/bgp/reactor/session_read.go::notifyHeaderErr",
     "producer-sha": "ae809d392da3b39f",
     "break": "line 387: \"s.logNotifyErr(conn, message.NotifyMessageHeader, message.NotifyHeaderBadLength, header[16:18])\" -\u003e \"s.logNotifyErr(conn, message.NotifyCease, message.NotifyHeaderBadLength, header[16:18])\""
+  },
+  {
+    "rid": "RFC4271-6.7-1",
+    "polarity": "negative",
+    "unit": "internal/component/bgp/reactor/rfc4271_header_error_peer_test.go::TestRFC4271UnknownTypeInEstablishedDrawsNoCease",
+    "unit-sha": "fd7b52a20b7e8ec4",
+    "claim-sha": "91d30b4c2b7b233d",
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/session_handlers.go::handleUnknownType",
+    "producer-sha": "1a416f01efc6aa10",
+    "break": "line 44: \"message.NotifyMessageHeader\" -\u003e \"message.NotifyCease\""
+  },
+  {
+    "rid": "RFC4271-6.7-1",
+    "polarity": "negative",
+    "unit": "internal/component/bgp/reactor/rfc4271_open_errors_all_classes_proof_test.go::TestRFC4271PendingAllOPENValidationClassesSendOpenMessageError",
+    "unit-sha": "7e7f61fcc702d73a",
+    "claim-sha": "e0068d685871090f",
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/session.go::logNotifyErr",
+    "producer-sha": "a5ddf5ceb36d025b",
+    "break": "line 1632: \"s.sendNotification(conn, code, subcode, data)\" -\u003e \"s.sendNotification(conn, message.NotifyCease, subcode, data)\""
   },
   {
     "rid": "RFC4271-6.7-1",
@@ -79,6 +112,28 @@
   {
     "rid": "RFC4271-6.7-1",
     "polarity": "negative",
+    "unit": "internal/component/bgp/reactor/rfc7313_error_scope_test.go::TestRouteRefreshBadLengthWithoutCapability70",
+    "unit-sha": "fce87182474b32b0",
+    "claim-sha": "7bea302258f82fc2",
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/session_handlers.go::refuseRouteRefreshBadLength",
+    "producer-sha": "c3e6309de8d7b150",
+    "break": "line 727: \"message.NotifyMessageHeader\" -\u003e \"message.NotifyCease\""
+  },
+  {
+    "rid": "RFC4271-6.7-1",
+    "polarity": "negative",
+    "unit": "internal/component/bgp/reactor/rfc8654_bad_length_session_test.go::TestRFC8654OverLengthUpdateFollowsRFC4271ErrorHandling",
+    "unit-sha": "e505f6a0e2320bce",
+    "claim-sha": "787f68fc1153fc02",
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/session_read.go::readFrame",
+    "producer-sha": "fa3ccb097283dad1",
+    "break": "line 119: \"message.NotifyMessageHeader\" -\u003e \"message.NotifyCease\""
+  },
+  {
+    "rid": "RFC4271-6.7-1",
+    "polarity": "negative",
     "unit": "internal/component/bgp/reactor/session_bfd_strict_test.go::TestSessionBFDStrictSecondOpenIsAnFSMErrorOnTheWire",
     "unit-sha": "8a3a72595adb2e68",
     "claim-sha": "9215fc4795a8e6f5",
@@ -97,5 +152,16 @@
     "producer": "internal/component/bgp/reactor/session_prefix.go::buildPrefixNotification",
     "producer-sha": "8eb9d5f941a7abff",
     "break": "line 991: \"message.NotifyCease\" -\u003e \"message.NotifyUpdateMessage\""
+  },
+  {
+    "rid": "RFC4271-6.7-1",
+    "polarity": "negative",
+    "unit": "internal/component/bgp/reactor/session_test.go::TestSessionNonNegotiatedMPFamilyNotification",
+    "unit-sha": "0800d0625445494d",
+    "claim-sha": "b81f99f69d3be1d4",
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/session_read.go::processValidatedMessage",
+    "producer-sha": "503fd43b6191696b",
+    "break": "line 614: \"message.NotifyUpdateMessage\" -\u003e \"message.NotifyCease\""
   }
 ]

@@ -1,19 +1,19 @@
 {
-  "note": "Re-judged 2026-10-01 (BGP c11 judge) after the negative's NOTIFICATION subtest moved from OpenSent to OpenConfirm (OpenSent now answers Event 25 with 5/0 per Section 8.2.2, so 'no NOTIFICATION at all' is only true in OpenConfirm); the 21-octet bound under test is unchanged. Positives prove every Section 6.1 Length condition with exactly one NOTIFICATION 1/2 whose Data is the received Length octets, then EOF: Length 18 and 0, 4097, OPEN 28, UPDATE 22, KEEPALIVE 20, NOTIFICATION 20. Negatives: KEEPALIVE 19 and UPDATE 23 and UPDATE 4096 in Established draw no NOTIFICATION; OPEN 29 in OpenSent draws none; a 21-octet Cease in OpenConfirm draws none and closes. Records observed red: ValidateLengthWithMax (re-recorded for the moved subtest), notifyHeaderErr, handleUpdate, handleOpen.",
+  "note": "Independent rejudgment 2027-01-02 by reading the tree, no test and no break run by the auditor. RFC 4271 Section 6.1 lists the bad lengths and says: 'then the Error Subcode MUST be set to Bad Message Length. The Data field MUST contain the erroneous Length field.' No defect found. TestRFC4271MessageHeaderBadLengthIsReported gained a tag comment for RFC4271-6.7-1 alone. Proven on a running Peer, whose read loop is readAndProcessCoalesced: each condition of the list draws exactly one NOTIFICATION 1/2 whose Data is the received Length, and each bound itself is accepted (19, 21, 23, 29 and 4096). The length rules are in ValidateLengthWithMax and ParseHeader, which both readers share. MISSING, and not seen by the earlier verdict: readFrame (session_read.go), the reader of every second inbound connection and of the main one with coalescing off. It writes the subcode and the Data of its own NOTIFICATION, and has its own call to notifyHeaderErr for a Length below 19. Another subcode or an empty Data there leaves every test tagged for this row green. Two tests of other rows read 1/2 and the Length from readFrame for Length 4097: TestRFC8654OverLengthUpdateFollowsRFC4271ErrorHandling and TestRFC8654ReceiveLimitFollowsLocalOPEN. TestHandlePendingCollisionOversizedLength drives the second connection and does not check what it drains. Smallest closure: this row's positive tag on the first of them, with a record that breaks the Data in readFrame, and a header of Length 18 on a second inbound connection, which must draw 1/2 with Data 00 12.",
   "requirement_sha": "8222155ddc1cdd7d",
   "tests": {
     "internal/component/bgp/reactor/rfc4271_header_bounds_peer_test.go::TestRFC4271MessageHeaderAtTheUpperBoundsIsAccepted": "22d87ffac268e24e",
-    "internal/component/bgp/reactor/rfc4271_header_error_peer_test.go::TestRFC4271MessageHeaderAtTheBoundsIsAccepted": "480f2a3661193c21",
-    "internal/component/bgp/reactor/rfc4271_header_error_peer_test.go::TestRFC4271MessageHeaderBadLengthIsReported": "480f2a3661193c21",
-    "internal/component/bgp/reactor/rfc4271_header_error_peer_test.go::TestRFC4271MessageHeaderErrorIsReported": "480f2a3661193c21",
+    "internal/component/bgp/reactor/rfc4271_header_error_peer_test.go::TestRFC4271MessageHeaderAtTheBoundsIsAccepted": "f4eb87ed215ed53e",
+    "internal/component/bgp/reactor/rfc4271_header_error_peer_test.go::TestRFC4271MessageHeaderBadLengthIsReported": "f4eb87ed215ed53e",
+    "internal/component/bgp/reactor/rfc4271_header_error_peer_test.go::TestRFC4271MessageHeaderErrorIsReported": "f4eb87ed215ed53e",
     "internal/component/bgp/reactor/rfc4271_opensent_error_peer_test.go::TestRFC4271OpenSentWellFormedOpenKeepsTheConnection": "e1ab594254365884"
   },
   "units": {
     "internal/component/bgp/reactor/rfc4271_header_bounds_peer_test.go::TestRFC4271MessageHeaderAtTheUpperBoundsIsAccepted": "2af3035c52293def",
     "internal/component/bgp/reactor/rfc4271_header_error_peer_test.go::TestRFC4271MessageHeaderAtTheBoundsIsAccepted": "164149dbbe2bb723",
-    "internal/component/bgp/reactor/rfc4271_header_error_peer_test.go::TestRFC4271MessageHeaderBadLengthIsReported": "b40715daad43f7f2",
+    "internal/component/bgp/reactor/rfc4271_header_error_peer_test.go::TestRFC4271MessageHeaderBadLengthIsReported": "b42729aad9526fd7",
     "internal/component/bgp/reactor/rfc4271_header_error_peer_test.go::TestRFC4271MessageHeaderErrorIsReported": "9bc76112384a3dc9",
     "internal/component/bgp/reactor/rfc4271_opensent_error_peer_test.go::TestRFC4271OpenSentWellFormedOpenKeepsTheConnection": "401634b530ec6eaa"
   },
-  "verdict": "enforced"
+  "verdict": "weak"
 }

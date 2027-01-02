@@ -1423,12 +1423,12 @@ to the single document the record path would have carried.";
             }
             leaf notify-code {
                 type uint8;
-                description "BGP NOTIFICATION error code sent to the peer when accept is false.";
+                description "BGP NOTIFICATION error code sent to the peer when accept is false. When it is absent or 0, Ze sends OPEN Message Error (2) with subcode 0.";
                 ze:help "BGP NOTIFICATION error code on rejection.";
             }
             leaf notify-subcode {
                 type uint8;
-                description "BGP NOTIFICATION error subcode sent to the peer when accept is false.";
+                description "BGP NOTIFICATION error subcode sent to the peer when accept is false. It is ignored when notify-code is absent or 0.";
                 ze:help "BGP NOTIFICATION error subcode on rejection.";
             }
             leaf reason {

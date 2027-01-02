@@ -311,6 +311,17 @@ func TestRFC4271AllOPENValidationClassesSendOpenMessageError(t *testing.T) {
 // Code 2 with exact subcode and Data on the pending socket, closes that
 // connection, clears pending admission, and leaves the incumbent OpenConfirm
 // session intact.
+// RFC requirement: RFC4271-6.7-1 negative -- on a second inbound connection,
+// whose valid OPEN would draw Cease 6/7
+// (TestRFC4271ValidOPENControlsAdvanceWithoutOpenMessageError), each of these
+// OPEN errors draws one NOTIFICATION with Error Code OPEN Message Error (2),
+// not Cease, and the connection closes: an unsupported version, a Hold Time of
+// 1 or 2, AS 0, a peer AS mismatch, an unsupported or malformed optional
+// parameter, a zero or internal-self BGP Identifier, and a refusal by a plugin
+// that names OPEN Message Error. So do a missing required family, capability or
+// ADD-PATH family and a refused capability or ADD-PATH family. Refusing those is
+// Ze's own choice, and Ze then reports it as RFC 5492 Section 3 says, with
+// Unsupported Capability (2/7).
 func TestRFC4271PendingAllOPENValidationClassesSendOpenMessageError(t *testing.T) {
 	for _, tc := range openErrorMatrixCases() {
 		t.Run(tc.name, func(t *testing.T) {
@@ -654,21 +665,28 @@ func buildMatchingPeerOpen(settings *PeerSettings, routerID uint32) *message.Ope
 
 func installRoleRejectPlugin(t *testing.T, r *Reactor) {
 	t.Helper()
+	installOpenAnswerPlugin(t, r, sdk.ValidateOpenOutput{
+		NotifyCode:    uint8(message.NotifyOpenMessage),
+		NotifySubcode: message.NotifyOpenRoleMismatch,
+		Reason:        "pending role mismatch",
+	})
+}
+
+// installOpenAnswerPlugin starts a plugin that gives answer to every OPEN, and
+// makes r ask it.
+func installOpenAnswerPlugin(t *testing.T, r *Reactor, answer sdk.ValidateOpenOutput) {
+	t.Helper()
 	snapshot := registry.Snapshot()
 	t.Cleanup(func() { registry.Restore(snapshot) })
-	const name = "rfc4271-open-role-reject-test"
+	const name = "rfc4271-open-answer-test"
 	require.NoError(t, registry.Register(registry.Registration{
 		Name:        name,
-		Description: "RFC 4271 Section 6.2 role mismatch test validator",
+		Description: "RFC 4271 Section 6.2 OPEN test validator",
 		RunEngine: func(conn net.Conn) int {
 			p := sdk.NewWithConn(name, conn)
 			defer p.Close() //nolint:errcheck // test cleanup
 			p.OnValidateOpen(func(*sdk.ValidateOpenInput) *sdk.ValidateOpenOutput {
-				return &sdk.ValidateOpenOutput{
-					NotifyCode:    uint8(message.NotifyOpenMessage),
-					NotifySubcode: message.NotifyOpenRoleMismatch,
-					Reason:        "pending role mismatch",
-				}
+				return &answer
 			})
 			if err := p.Run(t.Context(), &sdk.Registration{}); err != nil {
 				return 1

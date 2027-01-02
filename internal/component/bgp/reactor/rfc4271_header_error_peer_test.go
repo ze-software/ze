@@ -127,6 +127,7 @@ func requireOneHeaderError(t *testing.T, n *openSentNeighbor, msg []byte, subcod
 //
 // RFC requirement: RFC4271-6.1-1 positive -- a header Length above 4096 and a Length below the minimum of OPEN, UPDATE, KEEPALIVE (not 19) and NOTIFICATION are each answered by exactly one NOTIFICATION with Error Code 1 (Message Header Error) before the connection closes.
 // RFC requirement: RFC4271-6.1-3 positive -- a header Length of 4097, an OPEN of 28, an UPDATE of 22, a KEEPALIVE of 20 and a NOTIFICATION of 20 octets are each answered by exactly one NOTIFICATION 1/2 (Bad Message Length) whose Data is the received Length field.
+// RFC requirement: RFC4271-6.7-1 negative -- on the coalesced read, which a running Peer uses by default, and in OpenSent, a header Length of 4097, an OPEN of 28, an UPDATE of 22, a KEEPALIVE of 20 and a NOTIFICATION of 20 octets are each answered by exactly one NOTIFICATION, and its Error Code is 1 (Message Header Error), never Cease.
 func TestRFC4271MessageHeaderBadLengthIsReported(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
@@ -159,6 +160,21 @@ func TestRFC4271MessageHeaderBadLengthIsReported(t *testing.T) {
 // RFC requirement: RFC4271-6.1-4 positive -- a header whose Type field is 99 is answered by exactly one NOTIFICATION 1/3 (Bad Message Type) whose Data is the erroneous Type octet 0x63.
 func TestRFC4271UnknownMessageTypeIsReported(t *testing.T) {
 	n := startOpenSentNeighbor(t)
+	requireOneHeaderError(t, n, headerOf(message.HeaderLen, 99), 3, []byte{99})
+}
+
+// TestRFC4271UnknownTypeInEstablishedDrawsNoCease drives a running Peer to
+// Established, then sends a well-framed 19-octet header whose Type is 99.
+//
+// VALIDATES: a running session answers an unknown Type as the message header error
+// it is: exactly one NOTIFICATION 1/3 whose Data is the one Type octet, and then the
+// connection is dropped.
+// PREVENTS: an Established session that ends with Cease, which tells the neighbor
+// that Ze chose to stop and hides the error the neighbor made.
+//
+// RFC requirement: RFC4271-6.7-1 negative -- a header whose Type field is 99, on a running Peer in Established, is answered by exactly one NOTIFICATION, and its Error Code is 1 (Message Header Error), never Cease.
+func TestRFC4271UnknownTypeInEstablishedDrawsNoCease(t *testing.T) {
+	n := startEstablishedNeighbor(t)
 	requireOneHeaderError(t, n, headerOf(message.HeaderLen, 99), 3, []byte{99})
 }
 

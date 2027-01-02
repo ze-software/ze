@@ -1,29 +1,41 @@
 {
-  "note": "Independent rejudgment 2027-01-01 against RFC 4271 Section 6.7: \"However, the Cease NOTIFICATION message MUST NOT be used when a fatal error indicated by this section does exist.\" No defect found: every site that answers a Section 6 error sends Code 1 to 5, and each site that sends Cease acts on a local decision (stop, collision, configuration change, prefix limit, filter-family tear-down, internal panic). The changed positive, TestPrefixExceedTeardown, is sound: its UPDATE now carries ORIGIN, AS_PATH and NEXT_HOP, so no Section 6 error exists in it. Proven by tagged tests: notifyHeaderErr, the OPEN version check, rfc7606ResetNotification, the Hold Timer expiry, and notifyFSMMessageError. MISSING: these sites choose their Error Code themselves, run by default, and are reached by no test tagged for this row: the per-type and maximum length check (readAndProcessCoalesced, session_coalesce.go, the default read loop, and its twin readAndProcessMessage); handleUnknownType and refuseRouteRefreshBadLength (session_handlers.go); every OPEN refusal but the version one: hold time and required families (validateOpenLocked), rejectOpenPeerAS, validateOpenIdentifier, runOpenValidator, rejectOpenCapabilityError, validateCapabilityModes, validateAddPathFamilyModes; and the UPDATE for a family not negotiated (processMessage, session_read.go). A neighbor with a wrong AS number would read Cease there and every tagged test stays green. Tests under other rows already read the exact code on these sites, so the gap is the tag and its record: TestRFC4271MessageHeaderBadLengthIsReported, TestRFC4271UnknownMessageTypeIsReported, TestRFC4271AllOPENValidationClassesSendOpenMessageError, TestSessionNonNegotiatedMPFamilyNotification, TestRouteRefreshBadLengthWithoutCapability70. Source audit; no test run by the auditor.",
+  "note": "Independent rejudgment 2027-01-02 by reading the tree, no test and no break run by the auditor. RFC 4271 Section 6.7: 'However, the Cease NOTIFICATION message MUST NOT be used when a fatal error indicated by this section does exist.' No defect found: each site that answers a Section 6 error sends Code 1 to 5, and each Cease follows a local decision. The gaps of the earlier verdict are closed, and each new record breaks the Error Code of the site it names: readAndProcessCoalesced, readFrame, handleUnknownType, refuseRouteRefreshBadLength, every OPEN refusal on a second connection, which runs the same admitOpen as the first, and the family not negotiated in processValidatedMessage. Header errors, hold timer expiry and FSM errors were proven before. MISSING: two sites that write their own Error Code for an UPDATE error, run by default, and are reached by no test tagged for this row. rfc7606NLRISyntaxAction (session_validation.go) builds the NOTIFICATION for a syntactically wrong NLRI or Withdrawn Routes field (3/10), and ValidateUpdateRFC7606 (message/rfc7606.go) builds the one for an unrecognized well-known attribute (3/2). The tagged UPDATE tests send a malformed or a repeated MP_REACH_NLRI, whose code comes from MPAttributeErrorNotification and rfc7606SessionReset. Cease in place of NotifyUpdateMessage at either missing site leaves every tagged test green. Smallest closure: tag TestSessionRFC4271RetainedUpdateNotifications (rfc4271_session_core4271_test.go), which already reads the exact code of both, and record a break at each site, in two tests if each needs its own record.",
   "requirement_sha": "0d1d2cb48444318c",
   "tests": {
     "internal/component/bgp/reactor/rfc4271_established_teardown_peer_test.go::TestRFC4271EstablishedUpdateErrorReleasesTheConnection": "21d1d90d68c4aef0",
     "internal/component/bgp/reactor/rfc4271_fsm_error_peer_test.go::TestRFC4271OpenConfirmUpdateIsAnFSMError": "c887bf31eac874ac",
     "internal/component/bgp/reactor/rfc4271_fsm_error_peer_test.go::TestRFC4271OpenSentUnexpectedMessageIsAnFSMError": "c887bf31eac874ac",
     "internal/component/bgp/reactor/rfc4271_fsm_teardown_peer_test.go::TestRFC4271EstablishedHoldTimerExpiryRunsTheEvent10List": "f6d64bd3518413d1",
-    "internal/component/bgp/reactor/rfc4271_header_error_peer_test.go::TestRFC4271MessageHeaderErrorIsReported": "480f2a3661193c21",
+    "internal/component/bgp/reactor/rfc4271_header_error_peer_test.go::TestRFC4271MessageHeaderBadLengthIsReported": "f4eb87ed215ed53e",
+    "internal/component/bgp/reactor/rfc4271_header_error_peer_test.go::TestRFC4271MessageHeaderErrorIsReported": "f4eb87ed215ed53e",
+    "internal/component/bgp/reactor/rfc4271_header_error_peer_test.go::TestRFC4271UnknownTypeInEstablishedDrawsNoCease": "f4eb87ed215ed53e",
+    "internal/component/bgp/reactor/rfc4271_open_errors_all_classes_proof_test.go::TestRFC4271PendingAllOPENValidationClassesSendOpenMessageError": "986fefce38cf2a1d",
     "internal/component/bgp/reactor/rfc4271_opensent_error_peer_test.go::TestRFC4271OpenSentErrorReleasesTheConnection": "e1ab594254365884",
     "internal/component/bgp/reactor/rfc4271_prefix_limit_cease_peer_test.go::TestRFC4271PrefixLimitTeardownSendsCease": "72015425029b77f9",
     "internal/component/bgp/reactor/rfc4271_test.go::TestRFC4271UpdateErrorReportedAsUpdateMessageError": "9d4701bba220c41f",
+    "internal/component/bgp/reactor/rfc7313_error_scope_test.go::TestRouteRefreshBadLengthWithoutCapability70": "83ee38acb93868ca",
+    "internal/component/bgp/reactor/rfc8654_bad_length_session_test.go::TestRFC8654OverLengthUpdateFollowsRFC4271ErrorHandling": "9b23701411b9b4e3",
     "internal/component/bgp/reactor/session_bfd_strict_test.go::TestSessionBFDStrictSecondOpenIsAnFSMErrorOnTheWire": "d32b8f241edee5cc",
-    "internal/component/bgp/reactor/session_prefix_test.go::TestPrefixExceedTeardown": "845c33bfdc6d0ff8"
+    "internal/component/bgp/reactor/session_prefix_test.go::TestPrefixExceedTeardown": "845c33bfdc6d0ff8",
+    "internal/component/bgp/reactor/session_test.go::TestSessionNonNegotiatedMPFamilyNotification": "7650c3c70a55a43f"
   },
   "units": {
     "internal/component/bgp/reactor/rfc4271_established_teardown_peer_test.go::TestRFC4271EstablishedUpdateErrorReleasesTheConnection": "0feb9a83208798c9",
     "internal/component/bgp/reactor/rfc4271_fsm_error_peer_test.go::TestRFC4271OpenConfirmUpdateIsAnFSMError": "64b028ff9de9f2ee",
     "internal/component/bgp/reactor/rfc4271_fsm_error_peer_test.go::TestRFC4271OpenSentUnexpectedMessageIsAnFSMError": "231c882a40a181d3",
     "internal/component/bgp/reactor/rfc4271_fsm_teardown_peer_test.go::TestRFC4271EstablishedHoldTimerExpiryRunsTheEvent10List": "51b56c66410541f9",
+    "internal/component/bgp/reactor/rfc4271_header_error_peer_test.go::TestRFC4271MessageHeaderBadLengthIsReported": "b42729aad9526fd7",
     "internal/component/bgp/reactor/rfc4271_header_error_peer_test.go::TestRFC4271MessageHeaderErrorIsReported": "9bc76112384a3dc9",
+    "internal/component/bgp/reactor/rfc4271_header_error_peer_test.go::TestRFC4271UnknownTypeInEstablishedDrawsNoCease": "3fbdc71e7665c543",
+    "internal/component/bgp/reactor/rfc4271_open_errors_all_classes_proof_test.go::TestRFC4271PendingAllOPENValidationClassesSendOpenMessageError": "cd7fb38c19276a77",
     "internal/component/bgp/reactor/rfc4271_opensent_error_peer_test.go::TestRFC4271OpenSentErrorReleasesTheConnection": "853449b49fd69683",
     "internal/component/bgp/reactor/rfc4271_prefix_limit_cease_peer_test.go::TestRFC4271PrefixLimitTeardownSendsCease": "08394b42a3ee39a7",
     "internal/component/bgp/reactor/rfc4271_test.go::TestRFC4271UpdateErrorReportedAsUpdateMessageError": "6972ef49d998a051",
+    "internal/component/bgp/reactor/rfc7313_error_scope_test.go::TestRouteRefreshBadLengthWithoutCapability70": "4a4b1ca300f6df25",
+    "internal/component/bgp/reactor/rfc8654_bad_length_session_test.go::TestRFC8654OverLengthUpdateFollowsRFC4271ErrorHandling": "9b47f33b1290634c",
     "internal/component/bgp/reactor/session_bfd_strict_test.go::TestSessionBFDStrictSecondOpenIsAnFSMErrorOnTheWire": "b29ba6fed1414d29",
-    "internal/component/bgp/reactor/session_prefix_test.go::TestPrefixExceedTeardown": "8205dd2009470929"
+    "internal/component/bgp/reactor/session_prefix_test.go::TestPrefixExceedTeardown": "8205dd2009470929",
+    "internal/component/bgp/reactor/session_test.go::TestSessionNonNegotiatedMPFamilyNotification": "e3160979405890ac"
   },
   "verdict": "weak"
 }

@@ -348,15 +348,32 @@ func askOpenValidators(ctx context.Context, procs []*process.Process, input *rpc
 		delete(pending, proc.Name())
 
 		if !output.Accept {
-			return &OpenValidationError{
-				NotifyCode:    output.NotifyCode,
-				NotifySubcode: output.NotifySubcode,
-				Reason:        output.Reason,
-			}
+			return openRefusal(output)
 		}
 	}
 
 	return nil
+}
+
+// openRefusal is the error for an answer that refuses an OPEN. A plugin that names
+// an Error Code keeps it and its subcode, Cease included: a refusal by policy is
+// the plugin's decision. A subcode without a code is not sent, because each Error
+// Code numbers its own subcodes, so alone it names nothing.
+func openRefusal(output *rpc.ValidateOpenOutput) *OpenValidationError {
+	refusal := &OpenValidationError{
+		NotifyCode:    output.NotifyCode,
+		NotifySubcode: output.NotifySubcode,
+		Reason:        output.Reason,
+	}
+	if output.NotifyCode == 0 {
+		// RFC 4271 Section 6.2: "All errors detected while processing the OPEN message
+		// MUST be indicated by sending the NOTIFICATION message with the Error Code
+		// OPEN Message Error."
+		refusal.NotifyCode = uint8(message.NotifyOpenMessage)
+		// RFC 4271 Section 6: "If no Error Subcode is specified, then a zero MUST be used."
+		refusal.NotifySubcode = 0
+	}
+	return refusal
 }
 
 // unansweredOpenValidation reports the plugins that held per-peer OPEN policy for this

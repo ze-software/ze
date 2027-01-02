@@ -2660,7 +2660,9 @@ func (input *ValidateOpenInput) UnmarshalJSON(data []byte) error {
 
 // ValidateOpenOutput is the output for ze-plugin-callback:validate-open.
 // A plugin returns Accept=true to allow the session, or Accept=false with
-// NOTIFICATION code/subcode to reject it.
+// NOTIFICATION code/subcode to reject it. A rejection whose NotifyCode is zero or
+// absent is sent as OPEN Message Error (2) with subcode 0, and its NotifySubcode
+// is ignored.
 type ValidateOpenOutput struct {
 	Accept        bool   `json:"accept"`
 	NotifyCode    uint8  `json:"notify-code,omitempty"`

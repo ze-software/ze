@@ -122,7 +122,11 @@ func headerLengthField(bodyLen int) []byte {
 // The answer is RFC 4271 Section 6.1 Bad Message Length. This test carries NO
 // RFC4271-6.1-3 tag: that requirement is about an erroneous header Length field, and
 // buildRouteRefreshMsg always writes a self-consistent header Length of 19+len(body), so
-// no case here reaches it. Its {gap} in rfc/short/rfc4271.md is genuine.
+// no case here reaches it. Its tests are in rfc4271_header_error_peer_test.go and
+// rfc4271_header_bounds_peer_test.go.
+// RFC requirement: RFC4271-6.7-1 negative -- RFC 4271 Section 6.1 does not list
+// ROUTE-REFRESH. Ze treats a body of 0, 1, 2, 3 or 5 octets, from a peer that did not send
+// capability 70, as a Message Header Error, and then answers with Error Code 1, not Cease.
 func TestRouteRefreshBadLengthWithoutCapability70(t *testing.T) {
 	bodies := []struct {
 		name string
