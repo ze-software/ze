@@ -17,6 +17,17 @@ server default {
 	}
 
 	authorize {
+		# Record wire NAS-IP-Address before preprocess, because rlm_preprocess
+		# synthesizes NAS-IP-Address from Packet-Src-IP-Address when omitted.
+		update request {
+			&Tmp-String-3 := "none"
+		}
+		if (&NAS-IP-Address) {
+			update request {
+				&Tmp-String-3 := "%{NAS-IP-Address}"
+			}
+		}
+
 		preprocess
 
 		# Tmp-String-0 and Tmp-String-1 record that a credential was PRESENT.

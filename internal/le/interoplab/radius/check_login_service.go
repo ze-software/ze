@@ -41,8 +41,15 @@ func checkLoginServiceRefused(ctx context.Context, lab *scenarioLab) error {
 
 	// Assertion 2: positive control on Web using unrestricted localop proves
 	// the web HTTPS listener is ready and accepts credentials.
+	upsBefore, err := lab.currentServerUpCount(ctx)
+	if err != nil {
+		return fmt.Errorf("assertion 2: %w", err)
+	}
 	if err := lab.waitWebStatus(ctx, localUser, localPassword, 200); err != nil {
 		return fmt.Errorf("assertion 2: unrestricted localop failed on Web: %w", err)
+	}
+	if err := lab.waitRADIUSServerUp(ctx, upsBefore+1); err != nil {
+		return fmt.Errorf("assertion 2: %w", err)
 	}
 
 	// Assertion 3: radiusop is admitted on its included door (SSH) through

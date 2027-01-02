@@ -85,6 +85,10 @@ const (
 	catCommand    = "cat"
 
 	zeLogLines = 2000
+
+	aaaServerDownMessage = "AAA server is down"
+	aaaServerUpMessage   = "AAA server is up: it answered, so Ze uses it again"
+	serverUpPollInterval = 250 * time.Millisecond
 )
 
 // scenarioLab is the typed handle each checker drives. It holds no Docker
@@ -354,6 +358,10 @@ func (l *scenarioLab) explainUnexpectedLogin(ctx context.Context, username, outp
 // saw the request, ze timed out and fell through, and the SSH listener with the
 // local bcrypt backend behind it accepts a correct credential.
 func (l *scenarioLab) assertLocalControl(ctx context.Context, shape credentialShape) error {
+	upsBefore, err := l.currentServerUpCount(ctx)
+	if err != nil {
+		return fmt.Errorf("assertion 1: %w", err)
+	}
 	result, err := l.login(ctx, localUser, localPassword, allowedCommand)
 	if err != nil {
 		return fmt.Errorf("assertion 1: %w", err)
@@ -366,6 +374,11 @@ func (l *scenarioLab) assertLocalControl(ctx context.Context, shape credentialSh
 		return fmt.Errorf("assertion 1: %w", err)
 	}
 	if err := l.assertServerRecord(ctx, wantRecord(verdictSilent, localUser, shape)); err != nil {
+		return fmt.Errorf("assertion 1: %w", err)
+	}
+	// FreeRADIUS stays silent for localUser so Ze marks it down and runs
+	// ze-server-check; wait for the server to recover before calling radiusop.
+	if err := l.waitRADIUSServerUp(ctx, upsBefore+1); err != nil {
 		return fmt.Errorf("assertion 1: %w", err)
 	}
 	return nil
@@ -394,6 +407,10 @@ func (l *scenarioLab) assertFilterIDProfile(ctx context.Context, password string
 			deniedCommand, radiusUser, unauthorizedMessage, denied.Output)
 	}
 
+	upsBefore, err := l.currentServerUpCount(ctx)
+	if err != nil {
+		return err
+	}
 	allowed, err := l.login(ctx, localUser, localPassword, deniedCommand)
 	if err != nil {
 		return err
@@ -401,6 +418,9 @@ func (l *scenarioLab) assertFilterIDProfile(ctx context.Context, password string
 	if allowed.ExitCode != 0 {
 		return fmt.Errorf("%q failed for the admin-profile control user %s (exit %d), so the refusal above proves nothing about the profile: %s",
 			deniedCommand, localUser, allowed.ExitCode, allowed.Output)
+	}
+	if err := l.waitRADIUSServerUp(ctx, upsBefore+1); err != nil {
+		return err
 	}
 	return nil
 }
@@ -541,6 +561,28 @@ func (l *scenarioLab) readZeLog(ctx context.Context) (string, error) {
 	return result.Text, nil
 }
 
+// currentServerUpCount reads ze's log and counts server-up transitions already recorded.
+func (l *scenarioLab) currentServerUpCount(ctx context.Context) (int, error) {
+	text, err := l.readZeLog(ctx)
+	if err != nil {
+		return 0, err
+	}
+	return countServerUp(text), nil
+}
+
+// waitRADIUSServerUp waits until ze logs at least wantUp server-up transitions
+// so the next RADIUS login asks FreeRADIUS instead of falling through to local.
+func (l *scenarioLab) waitRADIUSServerUp(ctx context.Context, wantUp int) error {
+	_, _, err := interoplab.Wait(ctx, interoplab.WaitOptions{
+		Timeout:     l.timeout,
+		Interval:    serverUpPollInterval,
+		Description: aaaServerUpMessage,
+	}, l.readZeLog, func(text string) bool {
+		return countServerUp(text) >= wantUp
+	})
+	return err
+}
+
 // login drives one operator login through ze's real SSH listener, from inside
 // the ze container, exactly as `ze cli` does on a live box.
 func (l *scenarioLab) login(ctx context.Context, user, password, command string) (loginResult, error) {
@@ -654,6 +696,17 @@ func authFailures(text, username string) int {
 			continue
 		}
 		if logField(line, "username") == username {
+			count++
+		}
+	}
+	return count
+}
+
+// countServerUp counts ServerMonitor recovery lines in ze's log.
+func countServerUp(text string) int {
+	count := 0
+	for line := range strings.SplitSeq(text, "\n") {
+		if strings.Contains(line, aaaServerUpMessage) {
 			count++
 		}
 	}

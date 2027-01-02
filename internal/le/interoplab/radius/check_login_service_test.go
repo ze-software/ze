@@ -74,6 +74,10 @@ func (s *loginServiceStubLab) Exec(ctx context.Context, peer string, argv []stri
 
 func (s *loginServiceStubLab) handleWebProbe(command string) interoplab.CommandResult {
 	if strings.Contains(command, localUser+":"+localPassword) {
+		s.inner.zeLog = append(s.inner.zeLog, "WARN "+aaaServerDownMessage+" protocol=radius server=172.27.0.3:1812")
+		if !s.policy.base.serverStaysDown {
+			s.inner.zeLog = append(s.inner.zeLog, "INFO "+aaaServerUpMessage+" protocol=radius server=172.27.0.3:1812")
+		}
 		return interoplab.CommandResult{Stdout: webStatusMarker + "200\n"}
 	}
 	if s.policy.sendNASPortWeb {

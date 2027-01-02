@@ -67,6 +67,8 @@ type labPolicy struct {
 	// relayBroken is true when the relay does not carry the conversation, so
 	// even the signed answers never reach ze.
 	relayBroken bool
+	// serverStaysDown simulates a server whose recovery check never answers.
+	serverStaysDown bool
 }
 
 func conformingPAP() labPolicy {
@@ -189,6 +191,10 @@ func (s *stubLab) runLogin(user, password, command string) string {
 			s.relayLog = append(s.relayLog, "unanswered mode="+s.relayMode+" id=1")
 		}
 		s.record(verdictSilent, user)
+		s.zeLog = append(s.zeLog, "WARN "+aaaServerDownMessage+" protocol=radius server=172.27.0.3:1812")
+		if !s.policy.serverStaysDown {
+			s.zeLog = append(s.zeLog, "INFO "+aaaServerUpMessage+" protocol=radius server=172.27.0.3:1812")
+		}
 		if s.policy.localPasswords[user] == password {
 			authenticated = true
 			profile = "admin"
@@ -820,9 +826,20 @@ func TestZePeerEnvironmentEnablesAdminAuthLogging(t *testing.T) {
 	}
 	env.ResetCache()
 
-	for _, subsystem := range []string{"ssh", "aaa", "radius"} {
+	for _, subsystem := range []string{"ssh", "aaa", "radius", "daemon.startup"} {
 		if !slogutil.Logger(subsystem).Enabled(t.Context(), slog.LevelDebug) {
 			t.Fatalf("zePeerConfig environment %v does not enable debug logging for %q", peer.Environment, subsystem)
 		}
+	}
+}
+
+// TestPAPFailsWhenRADIUSServerStaysDownAfterLocalControl proves assertLocalControl
+// does not proceed to RADIUS logins unless Ze logs that the server recovered.
+func TestPAPFailsWhenRADIUSServerStaysDownAfterLocalControl(t *testing.T) {
+	policy := conformingPAP()
+	policy.serverStaysDown = true
+	err := checkPAP(t.Context(), newStubLab(policy))
+	if err == nil || !strings.Contains(err.Error(), aaaServerUpMessage) {
+		t.Fatalf("expected wait for %q to fail when the server stays down, got: %v", aaaServerUpMessage, err)
 	}
 }

@@ -310,12 +310,14 @@ func zePeerConfig(source interoplab.ScenarioSource, container string) interoplab
 		Environment: []interoplab.EnvironmentVariable{
 			// ze.log.ssh enables the Info "SSH auth success" line checkers.go
 			// assertAuthSource reads; ze.log.aaa enables the RADIUS admin
-			// authenticator and client logger passed by buildAAABundle;
+			// authenticator logger; ze.log.daemon.startup enables the
+			// ServerMonitor recovery Info line logged via buildAAABundle;
 			// ze.log.radius covers the radius component's own logger.
 			// ZE_LOG_LEVEL names a subsystem called "level" and leaves every
 			// logger at WARN.
 			{Name: "ze.log.ssh", Value: radiusLogLevelDebug},
 			{Name: "ze.log.aaa", Value: radiusLogLevelDebug},
+			{Name: "ze.log.daemon.startup", Value: radiusLogLevelDebug},
 			{Name: "ze.log.radius", Value: radiusLogLevelDebug},
 		},
 		// The hostname is what ze sends as NAS-Identifier, so fixing it here

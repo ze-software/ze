@@ -10,7 +10,9 @@
 #
 # Tmp-String-0, Tmp-String-1 and Tmp-String-2 carry the PRESENCE of the three
 # credential shapes, never their values, so the file holds no password and no
-# digest. sites-enabled/default sets all three before any module runs.
+# digest. Tmp-String-3 records the wire NAS-IP-Address captured before preprocess
+# ("none" when omitted), because rlm_preprocess otherwise fills NAS-IP-Address
+# from Packet-Src-IP-Address. sites-enabled/default sets all four.
 #
 # ze_state_echo_log writes the intermediate rounds of a conversation, which no
 # other module here can see: post-auth does not run for an Access-Challenge, so
@@ -25,9 +27,9 @@ linelog ze_request_log {
 	format = ""
 	reference = "messages.%{%{reply:Packet-Type}:-unknown}"
 	messages {
-		Access-Accept = "verdict=accept user=%{%{User-Name}:-none} user-password=%{Tmp-String-0} chap-password=%{Tmp-String-1} eap-message=%{Tmp-String-2} nas-identifier=%{%{NAS-Identifier}:-none} nas-ip-address=%{%{NAS-IP-Address}:-none}"
-		Access-Reject = "verdict=reject user=%{%{User-Name}:-none} user-password=%{Tmp-String-0} chap-password=%{Tmp-String-1} eap-message=%{Tmp-String-2} nas-identifier=%{%{NAS-Identifier}:-none} nas-ip-address=%{%{NAS-IP-Address}:-none}"
-		unknown = "verdict=unhandled user=%{%{User-Name}:-none} user-password=%{Tmp-String-0} chap-password=%{Tmp-String-1} eap-message=%{Tmp-String-2} nas-identifier=%{%{NAS-Identifier}:-none} nas-ip-address=%{%{NAS-IP-Address}:-none}"
+		Access-Accept = "verdict=accept user=%{%{User-Name}:-none} user-password=%{Tmp-String-0} chap-password=%{Tmp-String-1} eap-message=%{Tmp-String-2} nas-identifier=%{%{NAS-Identifier}:-none} nas-ip-address=%{Tmp-String-3}"
+		Access-Reject = "verdict=reject user=%{%{User-Name}:-none} user-password=%{Tmp-String-0} chap-password=%{Tmp-String-1} eap-message=%{Tmp-String-2} nas-identifier=%{%{NAS-Identifier}:-none} nas-ip-address=%{Tmp-String-3}"
+		unknown = "verdict=unhandled user=%{%{User-Name}:-none} user-password=%{Tmp-String-0} chap-password=%{Tmp-String-1} eap-message=%{Tmp-String-2} nas-identifier=%{%{NAS-Identifier}:-none} nas-ip-address=%{Tmp-String-3}"
 	}
 }
 
@@ -35,12 +37,12 @@ linelog ze_state_echo_log {
 	filename = ${logdir}/ze-request.log
 	escape_filenames = no
 	permissions = 0644
-	format = "verdict=state-echo user=%{%{User-Name}:-none} user-password=%{Tmp-String-0} chap-password=%{Tmp-String-1} eap-message=%{Tmp-String-2} nas-identifier=%{%{NAS-Identifier}:-none} nas-ip-address=%{%{NAS-IP-Address}:-none}"
+	format = "verdict=state-echo user=%{%{User-Name}:-none} user-password=%{Tmp-String-0} chap-password=%{Tmp-String-1} eap-message=%{Tmp-String-2} nas-identifier=%{%{NAS-Identifier}:-none} nas-ip-address=%{Tmp-String-3}"
 }
 
 linelog ze_silent_log {
 	filename = ${logdir}/ze-request.log
 	escape_filenames = no
 	permissions = 0644
-	format = "verdict=silent user=%{%{User-Name}:-none} user-password=%{Tmp-String-0} chap-password=%{Tmp-String-1} eap-message=%{Tmp-String-2} nas-identifier=%{%{NAS-Identifier}:-none} nas-ip-address=%{%{NAS-IP-Address}:-none}"
+	format = "verdict=silent user=%{%{User-Name}:-none} user-password=%{Tmp-String-0} chap-password=%{Tmp-String-1} eap-message=%{Tmp-String-2} nas-identifier=%{%{NAS-Identifier}:-none} nas-ip-address=%{Tmp-String-3}"
 }
