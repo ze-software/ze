@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | blocked |
+| Status | in-progress |
 | Scope | plugin |
 | Priority | P3 |
 | Subsystem | bgp |
@@ -1327,19 +1327,48 @@ AC-3 is not demonstrated, so the spec cannot close. The code is there. What is m
 
 | AC-3 asks for | What exists |
 |---|---|
-| The scattered-withdrawal table: each route in an UPDATE of its own, all withdrawn but one UPDATE record in each `arrival` chunk of 256. Its heap for each surviving route, beside the same figure for the old store, and within the bound of Known Limitations (P/193 + 1 chunks) | No test and no figure. `TestCompactStoreChunkReclaimAndLatency` (`adj_rib_in/compact_limits_test.go`) covers the route records (`receivedTable.compact`), and not the chunks of `updateLog` (`adj_rib_in/compact_updates.go`, `offer` and `chunkFor`), which are what stays |
-| Peer-up replay time beside the old store | No figure. The read of the stored octets was timed (21 ns a route), and not a replay through the relay |
-| A table whose peers half leave, in `bgp-adj-rib-in` | No figure. It was measured in `bgp-rib` only |
-| The synthetic exchange, labeled and VPN tables | No figure for the memory |
+| The scattered-withdrawal table: each route in an UPDATE of its own, all withdrawn but one UPDATE record in each `arrival` chunk of 256. Its heap for each surviving route, beside the same figure for the old store, and within the bound of Known Limitations (P/193 + 1 chunks) | The bound: `TestCompactStoreArrivalChunkBound` passes. 2,000 chunks stay for 2,000 routes. The heap for each route that stays: 34,243 octets in the old store, 6,524 in the new one with its queues at rest. After the drop, 1.65 MB stays at rest (`scratch/ac3/rest-scattered-new.out`) |
+| Peer-up replay time beside the old store | Measured, in the table below |
+| A table whose peers half leave, in `bgp-adj-rib-in` | The old store: 419 octets a route. The new one, 58, is to be measured again (step 1), and should move by 1 or 2 |
+| The synthetic exchange, labeled and VPN tables | Measured, in the table below |
 
-The deliverables `BenchmarkAttributeTablesRecordedTable` and `BenchmarkCompactStoreMemoryAndReplayMRT` are not in the tree. The recorded table was measured with programs under `tmp/`, which nobody else can run.
+Measured on 2027-01-02 on computed tables, each route in an UPDATE of its own. Heap is in octets a route, replay in nanoseconds of processor time a route, and a collection in milliseconds. Other work ran on the machine, so times are less sure than heap. The output files, with the grouped tables too, are `tmp/session/2027-01-01-092453/scratch/ac3/3-<table>-<new or old>.out`.
 
-**What clears it:** the two benchmarks in the tree, which skip when no recorded table is given, and the four rows above measured and written into AC-3's row of "AC Verified". A test of the chunk bound needs no recorded table. To leave a row out is Thomas's decision.
+| Table | Heap, old | Heap, new | Replay, old | Replay, new | Collection, old | Collection, new |
+|---|---|---|---|---|---|---|
+| IPv4 | 468.7 | 49.3 | 1,205 | 699 | 63.7 | 3.9 |
+| IPv6 | 497.7 | 61.9 | 1,363 | 850 | 12.9 | 4.1 |
+| Labeled | 500.9 | 53.9 | 1,041 | 541 | 12.3 | 1.7 |
+| VPN | 806.7 | 63.7 | 1,688 | 533 | 168.1 | 1.3 |
+| Exchange | 439.3 | 49.9 | 4,896 | 2,119 | 112.2 | 4.1 |
+| Scattered withdrawals, replay of the routes that stay | see above | see above | 888 | 981 | 29.5 | 3.1 |
 
-Two more things are open. Neither is known to come from this work, and neither is known not to:
+The last row is the one case where the new store is slower, by about 10%.
 
-- `vrf-mgmt-listener-device` and `vrf-mgmt-move-confirmed` are red as root on Linux. Both were run once on the commit before the storage change. `vrf-mgmt-move-confirmed` was red there too. The other of the two results was green, so `vrf-mgmt-listener-device` needs more runs on both commits before anybody says that this work did not cause it.
-- `docs/architecture/config/transaction-protocol.md` is being edited by another session, which adds a decision row that this spec has no verdict for.
+### State at the handover of 2027-01-02
+
+The session that did the work stopped because Thomas asked for a handover. Everything is committed and nothing was pushed by it. No program of it runs, and its checkout on the Linux server is removed.
+
+Done since the closing review: cd54ca502d repairs a fault that a review reported (an UPDATE that cannot be read wrote its identity on the older route), and the benchmarks and the bound test are in the tree (655a6c9d69). An independent reviewer read both and found no blocker. Its findings were fixed after it read them: `SettleForTest`, the two calls of `noteReceivedDrop`, the last four uses of `leftByReaders`, and comments. So a fresh reviewer MUST read those (step 4). Race run of `rib/...` and `attrtable`: green. `./le rfc check`: nothing of this work.
+
+The two VRF tests are settled, and storage did not cause them. `vrf-mgmt-move-confirmed` fails on the commit before the storage change too. `vrf-mgmt-listener-device` passed 1 time in 8 on the commit before it (f15e336e10) and 1 time in 8 after it (d5a56a4b54). Ze puts the deleted VRF device back within a second, before the test asks `show doctor` (`memberKeeper.place`, `internal/component/iface/instance_owed.go`). Both tests need an owner: no spec names them.
+
+### What is left, in order
+
+1. Repair the two lint findings of 655a6c9d69, which fail the lint stage on GitHub: in `store_cost_bench_test.go`, the function literal in `costRun.replay` has an error result that is always nil; in `internal/test/storecost/recorded.go`, `Route.takeAttributes` assigns `append(kept, ...)` to `r.Attributes` and not to `kept`. Then measure again the case where half of the peers leave. Commands at the end.
+2. Measure the recorded table. The file is `internal/mtr/rib.20251201.0000.bz2` of the ExaBGP checkout (`../../../exa-networks/exabgp/main` from here). An unpacked copy of 2.9 GB is in `scratch/ac3/`, and is to be deleted after the runs. Expect, from the earlier programs: `bgp-adj-rib-in` 49 octets a route with one neighbor and 55 with ten; its attribute blocks 10.0 and 159.6 MB; AS paths 4.4, 38.3 and 130.4 MB; attributes of `bgp-rib` 6.5 and 67.0 MB; its routes 104.5 and 1,022 MB.
+3. Correct "0.1 MB", the memory that stays when every route is gone. It was measured with empty queues, and a router keeps the last released values. Use the `left` of step 2. It is in `docs/architecture/pool-architecture.md` ("What it costs"), in `website/changes/fragments/compact-adj-rib-in-storage.md` ("After"), and here in "Goal Validation" and "AC Verified". Before the queues were emptied, `bgp-adj-rib-in` kept 1.9 MB with one neighbor and 4.2 MB with ten.
+4. Write the figures into the AC-3 rows of this spec. Take this section out. Then a fresh reviewer, the review record, and commits A and B, as `/ze-close` says. Do not edit the sections that the design judge approved (`DesignDigest`, `internal/le/spec/design/approval.go`): that ends the approval. "Deviations from Plan" already says that the queue is 16 and not 256.
+5. Before commit A, see whether another session's edit of `docs/architecture/config/transaction-protocol.md` has landed. It adds a decision row that this spec has no verdict for.
+
+`./le doc wiring check` reports the exported functions of `internal/test/storecost` as unused outside tests, which is what they are for. Look at how the other packages under `internal/test/` are exempt.
+
+Commands for steps 1 and 2, from the repository root. Each `go test` is a process of its own, so that no heap counts twice.
+
+- `export T="ze_core $(awk '$1 ~ /^ze_/ {print $1}' feature-gates.txt | sort -u | tr '\n' ' ')" A=./internal/component/bgp/plugins/adj_rib_in S=./internal/component/bgp/plugins/rib/storage`
+- Step 1: `./le job run label ac3-rest command go test -race=false -tags "$T" -count=1 -run '^$' -benchtime=1x -bench '^BenchmarkCompactStoreHalfThePeersLeave$' $A`.
+- Step 2: `export ZE_TEST_MRT_FILE=$PWD/tmp/session/2027-01-01-092453/scratch/ac3/rib.20251201.0000`, then the same command with these patterns: on `$A`, `'^BenchmarkCompactStoreMemoryAndReplayMRT$/^neighbors=1$/^ungrouped$'` (also `neighbors=10`, and `grouped`) and `'^BenchmarkAttributeTablesRecordedTable$/^neighbors=1$/^attribute-blocks$'` (also 10). On `$S`, `'^BenchmarkAttributeTablesRecordedTable$/^neighbors=1$/^as-paths$'` (also 10 and `all`), `attributes` and `routes` (1 and 10).
+- The old store, when a figure of it is needed again: `python3 -I tmp/session/2027-01-01-092453/scratch/ac3/prepare.py`, then the command of step 1 with `-overlay $PWD/tmp/session/2027-01-01-092453/scratch/ac3/overlay-old.json`.
 
 ## Implementation Summary
 
