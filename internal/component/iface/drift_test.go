@@ -3,6 +3,8 @@ package iface
 import (
 	"errors"
 	"maps"
+	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -10,6 +12,7 @@ import (
 
 	"github.com/ze-software/ze/internal/core/drift"
 	"github.com/ze-software/ze/internal/core/textbuf"
+	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
 func setupIfaceDriftBackend(t *testing.T, b Backend) {
@@ -239,4 +242,69 @@ func TestIfaceDriftTruncation(t *testing.T) {
 	assert.Equal(t, total, out.Drifted)
 	assert.True(t, out.Truncated)
 	assert.Len(t, out.Findings, drift.MaxFindingsPerSubsystem)
+}
+
+// VALIDATES: checkIfaceDriftLocked waits for operationMu before reading activeCfg and the backend.
+// PREVENTS: false doctor-dataplane-drift warnings while a commit or worker is updating interfaces ahead of activeCfg.Store.
+func TestIfaceDriftSerializesWithOperationLock(t *testing.T) {
+	fb := &fakeBackend{
+		ifaces: map[string]fakeIface{
+			"dum0": {name: "dum0", linkType: TypeDummy, mtu: 9000, state: LinkStateUp},
+		},
+	}
+	setupIfaceDriftBackend(t, fb)
+
+	oldCfg := &ifaceConfig{Dummy: []ifaceEntry{{Name: "dum0", MTU: 1500}}}
+	newCfg := &ifaceConfig{Dummy: []ifaceEntry{{Name: "dum0", MTU: 9000}}}
+
+	var active atomic.Pointer[ifaceConfig]
+	active.Store(oldCfg)
+	var opMu sync.Mutex
+	opMu.Lock()
+
+	done := make(chan rpc.DriftCheckOutput, 1)
+	go func() {
+		done <- checkIfaceDriftLocked(&opMu, func() bool { return false }, active.Load)
+	}()
+
+	select {
+	case out := <-done:
+		t.Fatalf("checkIfaceDriftLocked finished while operationMu was held: %+v", out)
+	default:
+	}
+
+	active.Store(newCfg)
+	opMu.Unlock()
+
+	out := <-done
+	assert.Equal(t, componentNameInterface, out.Subsystem)
+	assert.Equal(t, string(drift.StatusClean), out.Status)
+	assert.Equal(t, 1, out.Checked)
+	assert.Equal(t, 0, out.Drifted)
+	assert.Empty(t, out.Findings)
+}
+
+// VALIDATES: checkIfaceDriftLocked answers StatusUnavailable while an interface config reload is open between operations.
+// PREVENTS: false drift warnings during the window between OnConfigOperationApply and OnConfigOperationCommit.
+func TestIfaceDriftUnavailableWhileReloadOpen(t *testing.T) {
+	fb := &fakeBackend{
+		ifaces: map[string]fakeIface{
+			"dum0": {name: "dum0", linkType: TypeDummy, mtu: 9000, state: LinkStateUp},
+		},
+	}
+	setupIfaceDriftBackend(t, fb)
+
+	oldCfg := &ifaceConfig{Dummy: []ifaceEntry{{Name: "dum0", MTU: 1500}}}
+	var active atomic.Pointer[ifaceConfig]
+	active.Store(oldCfg)
+	var opMu sync.Mutex
+
+	out := checkIfaceDriftLocked(&opMu, func() bool { return true }, active.Load)
+	assert.Equal(t, componentNameInterface, out.Subsystem)
+	assert.Equal(t, string(drift.StatusUnavailable), out.Status)
+	assert.Equal(t, 0, out.Checked)
+	assert.Equal(t, 0, out.Drifted)
+	require.NotNil(t, out.Findings)
+	assert.Empty(t, out.Findings)
+	assert.Contains(t, out.Error, "run ze show system drift again")
 }

@@ -8,6 +8,7 @@ import (
 	"maps"
 	"net/netip"
 	"slices"
+	"sync"
 
 	"github.com/ze-software/ze/internal/core/drift"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -18,6 +19,23 @@ const (
 	driftStatePresent = "present"
 	driftStateAbsent  = "absent"
 )
+
+// checkIfaceDriftLocked runs checkIfaceDrift serialized under mu, answering
+// unavailable while a configuration reload is open between operations.
+func checkIfaceDriftLocked(mu *sync.Mutex, reloadOpen func() bool, cfg func() *ifaceConfig) rpc.DriftCheckOutput {
+	mu.Lock()
+	defer mu.Unlock()
+	if reloadOpen() {
+		return rpc.DriftCheckOutput{
+			Subsystem: componentNameInterface,
+			Status:    string(drift.StatusUnavailable),
+			Checked:   0,
+			Findings:  []rpc.DriftFinding{},
+			Error:     "an interface configuration commit is in progress, so interface drift is unknown; to fix it: run ze show system drift again",
+		}
+	}
+	return checkIfaceDrift(cfg())
+}
 
 // checkIfaceDrift compares the active interface configuration against live
 // backend state without mutating links, addresses, backend lifecycle, or

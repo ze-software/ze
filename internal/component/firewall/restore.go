@@ -103,6 +103,26 @@ func unlockTableWriter() {
 	restoreWriters.Unlock()
 }
 
+// lockDriftReader acquires reconcileMu for a read-only drift check, or
+// returns false without marking a suppressed writer when a TableRestore owns
+// the backend. Callers MUST release with unlockTableWriter when it returns true.
+func lockDriftReader() bool {
+	for {
+		restoreWriters.Lock()
+		if restoreWriters.restore != nil {
+			restoreWriters.Unlock()
+			return false
+		}
+		locked := reconcileMu.TryLock()
+		changed := restoreWriters.changed
+		restoreWriters.Unlock()
+		if locked {
+			return true
+		}
+		<-changed
+	}
+}
+
 // StageTableRestoreForBackend verifies compatibility before any target data is
 // staged. A newly required backend remains private until the candidate wins.
 // Ordinary reconciliation pauses while unaffected owners continue to register.

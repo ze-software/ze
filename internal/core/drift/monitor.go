@@ -61,11 +61,12 @@ type monitorState struct {
 	// worker takes only mu, so that wait cannot deadlock.
 	lifecycleMu sync.Mutex
 
-	mu       sync.Mutex
-	interval time.Duration // intervalUnset until the first setInterval
-	cancel   context.CancelFunc
-	done     chan struct{}
-	unwatch  func() // ends the wake-ups of DeclarationsChanged
+	mu          sync.Mutex
+	interval    time.Duration // intervalUnset until the first setInterval
+	cancel      context.CancelFunc
+	sweepCancel context.CancelFunc
+	done        chan struct{}
+	unwatch     func() // ends the wake-ups of DeclarationsChanged
 
 	// The worker alone uses this map. It survives stop, so a later start can
 	// still clear what the earlier worker raised.
@@ -99,12 +100,13 @@ func Start() { monitor.start() }
 func Stop() { monitor.stop() }
 
 // SetInterval sets the time between the end of one background sweep and the
-// start of the next. Zero turns background sweeps off and withdraws the
-// warnings and the numbers of the monitor, because nothing would correct them any
-// more: the state of each dataplane is then not-configured. A new interval starts
-// a full wait. The interval already set changes nothing, so the running wait
-// continues. It works before Start and while stopped. A negative interval is a
-// defect of the caller. Safe for concurrent use.
+// start of the next. Zero turns background sweeps off, cancels any sweep in
+// flight, and withdraws the warnings and the numbers of the monitor, because
+// nothing would correct them any more: the state of each dataplane is then
+// not-configured. A new interval starts a full wait. The interval already set
+// changes nothing, so the running wait continues. It works before Start and
+// while stopped. A negative interval is a defect of the caller. Safe for
+// concurrent use.
 func SetInterval(interval time.Duration) { monitor.setInterval(interval) }
 
 // Interval answers the interval last set, and false when none was set. Zero
@@ -150,7 +152,14 @@ func (m *monitorState) setInterval(interval time.Duration) {
 	m.mu.Lock()
 	unchanged := m.interval == interval
 	m.interval = interval
+	var cancelSweep context.CancelFunc
+	if interval == 0 {
+		cancelSweep = m.sweepCancel
+	}
 	m.mu.Unlock()
+	if cancelSweep != nil {
+		cancelSweep()
+	}
 	if unchanged {
 		return
 	}
@@ -230,18 +239,38 @@ func (m *monitorState) run(ctx context.Context, done chan struct{}) {
 }
 
 // sweep checks every subsystem once and publishes the outcome. A sweep that
-// Stop canceled publishes nothing: its reports describe the cancellation.
+// Stop or SetInterval(0) canceled publishes nothing: its reports describe the
+// cancellation.
 func (m *monitorState) sweep(ctx context.Context) {
-	// Only a declared name becomes a metric label or a warning subject, so an
-	// answer under any other name cannot grow both without a limit.
-	names := readDataplaneNames()
-	declared := names.answering
+	m.mu.Lock()
+	if m.interval == 0 {
+		m.mu.Unlock()
+		return
+	}
+	sweepCtx, sweepCancel := context.WithCancel(ctx)
+	m.sweepCancel = sweepCancel
+	m.mu.Unlock()
+	defer func() {
+		m.mu.Lock()
+		m.sweepCancel = nil
+		m.mu.Unlock()
+		sweepCancel()
+	}()
 
-	reports := CheckAll(ctx)
-	if ctx.Err() != nil {
+	before := readDataplaneNames()
+	reports := CheckAll(sweepCtx)
+	if sweepCtx.Err() != nil {
 		return
 	}
 
+	// Read the declared and configured sets after CheckAll finishes so a
+	// subsystem that started during the sweep is accepted and one that left
+	// during it is removed without flashing unreadable.
+	names := readDataplaneNames()
+	declared := names.answering
+
+	// Only a declared name becomes a metric label or a warning subject, so an
+	// answer under any other name cannot grow both without a limit.
 	outcomes := make(map[string]checkOutcome, len(reports))
 	for i := range reports {
 		r := &reports[i]
@@ -251,11 +280,8 @@ func (m *monitorState) sweep(ctx context.Context) {
 		switch knownStatus(r.Status) {
 		case StatusClean:
 			outcomes[r.Subsystem] = checkOutcome{state: stateClean}
-			m.clearWarning(r.Subsystem)
 		case StatusDrifted:
-			count := findingCount(r)
-			outcomes[r.Subsystem] = checkOutcome{state: stateDrifted, differences: count}
-			m.raiseWarning(r.Subsystem, count)
+			outcomes[r.Subsystem] = checkOutcome{state: stateDrifted, differences: findingCount(r)}
 		case StatusUnavailable:
 			// Nobody measured the dataplane. A warning stays, here and below,
 			// because nothing shows that the drift ended.
@@ -264,10 +290,25 @@ func (m *monitorState) sweep(ctx context.Context) {
 			outcomes[r.Subsystem] = checkOutcome{state: stateUnreadable}
 		}
 	}
+	if sweepCtx.Err() != nil {
+		return
+	}
+
+	for subsystem, outcome := range outcomes {
+		// Only clean clears a warning and drifted raises one; unreadable and
+		// unavailable keep any active warning until a read succeeds.
+		//exhaustive:ignore
+		switch outcome.state {
+		case stateClean:
+			m.clearWarning(subsystem)
+		case stateDrifted:
+			m.raiseWarning(subsystem, outcome.differences)
+		}
+	}
 
 	// A name declared since the worker last looked has no series yet.
 	m.series.follow(names, true, m.clk.Now())
-	m.series.publish(outcomes)
+	m.series.publish(outcomes, before)
 	m.expireAbsent(declared)
 }
 

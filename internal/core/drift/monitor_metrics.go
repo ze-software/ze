@@ -88,6 +88,13 @@ func readDataplaneNames() dataplaneNames {
 	return dataplaneNames{answering: Subsystems(), configured: configuredSubsystems()}
 }
 
+func (n dataplaneNames) contains(name string) bool {
+	if slices.Contains(n.answering, name) {
+		return true
+	}
+	return slices.Contains(n.configured, name)
+}
+
 // monitorSeries holds what the monitor publishes, apart from the registry it
 // publishes to, so that a registry set later gets the whole set. Safe for
 // concurrent use. mu is a leaf: nothing under it calls out of this package
@@ -148,12 +155,13 @@ func (s *monitorSeries) follow(names dataplaneNames, checking bool, now time.Tim
 		s.dataplanes[name].configured = true
 	}
 	for name, d := range s.dataplanes {
-		s.setAnsweringLocked(name, d, slices.Contains(names.answering, name))
-		if d.answering {
+		if slices.Contains(names.answering, name) {
+			s.setAnsweringLocked(name, d, true)
 			d.absentSince = time.Time{}
 			continue
 		}
 		if slices.Contains(names.configured, name) {
+			s.setAnsweringLocked(name, d, false)
 			d.absentSince = time.Time{}
 			continue
 		}
@@ -162,12 +170,15 @@ func (s *monitorSeries) follow(names dataplaneNames, checking bool, now time.Tim
 			continue
 		}
 		if d.absentSince.IsZero() {
+			s.setAnsweringLocked(name, d, false)
 			d.absentSince = now
 			continue
 		}
 		if now.Sub(d.absentSince) >= absenceGrace {
 			s.removeLocked(name)
+			continue
 		}
+		s.setAnsweringLocked(name, d, false)
 	}
 }
 
@@ -211,13 +222,17 @@ func (s *monitorSeries) setAnsweringLocked(name string, d *publishedDataplane, a
 }
 
 // publish takes the outcomes of one sweep. A dataplane without an outcome is one
-// whose plugin is away, so nobody read it and no check is counted.
-func (s *monitorSeries) publish(outcomes map[string]checkOutcome) {
+// whose plugin is away, so nobody read it and no check is counted; one that
+// first appeared after the sweep started keeps not-checked until the next one.
+func (s *monitorSeries) publish(outcomes map[string]checkOutcome, before dataplaneNames) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for name, d := range s.dataplanes {
 		outcome, answered := outcomes[name]
 		if !answered {
+			if !before.contains(name) {
+				continue
+			}
 			d.state = stateUnreadable
 			s.showLocked(name, d)
 			continue

@@ -1089,6 +1089,7 @@ func runEngine(conn net.Conn) int {
 			log.Debug("iface monitor deferred, backend not ready")
 			// The vppevents.EventConnected handler retries StartMonitor.
 		} else {
+			clearMonitorFailure()
 			log.Info("interface monitor started")
 		}
 
@@ -1720,7 +1721,7 @@ func runEngine(conn net.Conn) int {
 	})
 
 	p.OnDriftCheck(func(_ string) (rpc.DriftCheckOutput, error) {
-		return checkIfaceDrift(activeCfg.Load()), nil
+		return checkIfaceDriftLocked(&operationMu, members.reloads.any, activeCfg.Load), nil
 	})
 
 	p.OnDrain(func(ctx context.Context, _ rpc.DrainInput) error {

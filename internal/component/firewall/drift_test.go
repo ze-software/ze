@@ -3,6 +3,7 @@ package firewall
 import (
 	"errors"
 	"maps"
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -11,6 +12,7 @@ import (
 	"github.com/ze-software/ze/internal/core/drift"
 	"github.com/ze-software/ze/internal/core/report"
 	"github.com/ze-software/ze/internal/core/textbuf"
+	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
 type driftTestBackend struct {
@@ -291,4 +293,102 @@ func TestFirewallDriftTruncation(t *testing.T) {
 	handlerOut, err := handleDriftCheck(driftSubsystemFirewall)
 	require.NoError(t, err)
 	assert.Equal(t, out, handlerOut)
+}
+
+type blockingDriftBackend struct {
+	mu      sync.Mutex
+	tables  []Table
+	entered chan struct{}
+	release chan struct{}
+	once    sync.Once
+}
+
+func (b *blockingDriftBackend) Apply(desired []Table) error {
+	b.mu.Lock()
+	b.tables = CloneTables(desired)
+	b.mu.Unlock()
+	b.once.Do(func() { close(b.entered) })
+	<-b.release
+	return nil
+}
+
+func (b *blockingDriftBackend) ListTables() ([]Table, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return CloneTables(b.tables), nil
+}
+
+func (b *blockingDriftBackend) GetCounters(string) ([]ChainCounters, error) { return nil, nil }
+func (b *blockingDriftBackend) Close() error                                { return nil }
+
+// VALIDATES: checkFirewallDrift serializes with in-flight Backend.Apply calls via lockDriftReader.
+// PREVENTS: false doctor-dataplane-drift warnings after Apply mutates the backend ahead of StoreLastApplied.
+func TestFirewallDriftSerializesWithInFlightApply(t *testing.T) {
+	be := &blockingDriftBackend{
+		entered: make(chan struct{}),
+		release: make(chan struct{}),
+	}
+	var releaseOnce sync.Once
+	release := func() { releaseOnce.Do(func() { close(be.release) }) }
+	t.Cleanup(release)
+
+	setupFirewallDriftTest(t, be)
+	t.Cleanup(func() { _ = RegisterTables("drift-concurrency-owner", nil) })
+
+	StoreLastApplied([]Table{{Name: "ze_drift_old", Family: FamilyInet}})
+	newTables := []Table{{Name: "ze_drift_new", Family: FamilyInet}}
+
+	applyErr := make(chan error, 1)
+	go func() {
+		_, err := ApplyTables("drift-concurrency-owner", newTables)
+		applyErr <- err
+	}()
+
+	<-be.entered
+
+	driftDone := make(chan rpc.DriftCheckOutput, 1)
+	go func() {
+		driftDone <- checkFirewallDrift()
+	}()
+
+	select {
+	case out := <-driftDone:
+		t.Fatalf("checkFirewallDrift returned while Apply held reconcileMu: %+v", out)
+	default:
+	}
+
+	release()
+	require.NoError(t, <-applyErr)
+
+	out := <-driftDone
+	assert.Equal(t, driftSubsystemFirewall, out.Subsystem)
+	assert.Equal(t, string(drift.StatusClean), out.Status)
+	assert.Equal(t, 0, out.Drifted)
+	assert.Empty(t, out.Findings)
+}
+
+// VALIDATES: checkFirewallDrift returns StatusUnavailable during an active TableRestore without marking suppressedOrdinary.
+// PREVENTS: read-only drift checks either racing a filter restore or triggering ordinary-writer suppression.
+func TestFirewallDriftUnavailableDuringTableRestore(t *testing.T) {
+	setupFirewallDriftTest(t, &driftTestBackend{})
+	tr := &TableRestore{}
+	restoreWriters.Lock()
+	prev := restoreWriters.restore
+	restoreWriters.restore = tr
+	restoreWriters.Unlock()
+	t.Cleanup(func() {
+		restoreWriters.Lock()
+		restoreWriters.restore = prev
+		restoreWriters.Unlock()
+	})
+
+	out := checkFirewallDrift()
+	assert.Equal(t, driftSubsystemFirewall, out.Subsystem)
+	assert.Equal(t, string(drift.StatusUnavailable), out.Status)
+	assert.Equal(t, 0, out.Checked)
+	assert.Equal(t, 0, out.Drifted)
+	require.NotNil(t, out.Findings)
+	assert.Empty(t, out.Findings)
+	assert.Contains(t, out.Error, "run ze show system drift again")
+	assert.False(t, tr.suppressedOrdinary.Load(), "read-only drift check must not mark suppressedOrdinary")
 }

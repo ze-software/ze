@@ -491,3 +491,179 @@ func TestDriftEventCodeRegistered(t *testing.T) {
 		t.Fatalf("the code has no metadata: %v", err)
 	}
 }
+
+// VALIDATES: SetInterval(0) cancels an in-flight sweep immediately, suppresses
+// its findings/metrics, and transitions declared dataplanes to not-configured.
+// PREVENTS: a long sweep (such as VPP) finishing after drift-interval 0 and
+// flashing stale warnings/metrics for the window before withdraw runs.
+func TestDriftMonitorSetIntervalZeroCancelsInFlightSweep(t *testing.T) {
+	entered := make(chan struct{})
+	canceled := make(chan struct{})
+	t.Cleanup(Register("mon-cancel-zero", func(ctx context.Context) Report {
+		close(entered)
+		<-ctx.Done()
+		close(canceled)
+		return Report{Status: StatusDrifted, Drifted: 1}
+	}))
+	m, clk, timer, reg := startMonitor(t)
+
+	clk.fire(timer)
+	select {
+	case <-entered:
+	case <-time.After(awaitLimit):
+		t.Fatal("the sweep never called the checker")
+	}
+
+	began := time.Now()
+	m.setInterval(0)
+	select {
+	case <-canceled:
+	case <-time.After(awaitLimit):
+		t.Fatal("SetInterval(0) did not cancel the in-flight sweep")
+	}
+	if took := time.Since(began); took >= 5*time.Second {
+		t.Fatalf("SetInterval(0) took %v to cancel the sweep", took)
+	}
+
+	awaitOnlyState(t, reg, "mon-cancel-zero", "not-configured")
+	requireNoNumbers(t, reg, "interval 0", "mon-cancel-zero")
+	requireWarningCount(t, 0, "interval 0 after canceled sweep")
+}
+
+// VALIDATES: a subsystem declared while CheckAll is in progress is accepted
+// by the completing sweep rather than dropped until the next interval.
+// PREVENTS: sweep reusing pre-CheckAll readDataplaneNames and discarding live findings.
+func TestDriftMonitorSweepAcceptsSubsystemAddedDuringCheckAll(t *testing.T) {
+	const late = "mon-late"
+	plugins := newPluginSide(t, Report{Status: StatusClean})
+	plugins.set([]string{"mon-base"}, []string{"mon-base"})
+
+	var collectorMu sync.Mutex
+	t.Cleanup(RegisterRemoteCollector(func(context.Context, string) []Report {
+		collectorMu.Lock()
+		defer collectorMu.Unlock()
+		plugins.set([]string{"mon-base", late}, []string{"mon-base", late})
+		return []Report{
+			{Subsystem: "mon-base", Status: StatusClean},
+			{Subsystem: late, Status: StatusDrifted, Checked: 1, Drifted: 1},
+		}
+	}))
+
+	_, clk, timer, reg := startMonitor(t)
+	timer = clk.sweep(t, timer)
+	_ = timer
+
+	requireState(t, reg, "late subsystem added during CheckAll", late, "drifted")
+	requireSeries(t, reg, "late subsystem added during CheckAll", differencesSeries(late)+" 1")
+	requireChecks(t, reg, "late subsystem added during CheckAll", late, "0", "1", "0", "0")
+	requireWarningCount(t, 1, "late subsystem drifted")
+}
+
+type spyRegistry struct {
+	*metrics.PrometheusRegistry
+	mu        sync.Mutex
+	stateSets []string
+}
+
+type spyGaugeVec struct {
+	metrics.GaugeVec
+	reg    *spyRegistry
+	metric string
+}
+
+type spyGauge struct {
+	metrics.Gauge
+	reg    *spyRegistry
+	metric string
+	labels []string
+}
+
+func (r *spyRegistry) GaugeVec(name, help string, labelNames []string) metrics.GaugeVec {
+	return &spyGaugeVec{
+		GaugeVec: r.PrometheusRegistry.GaugeVec(name, help, labelNames),
+		reg:      r,
+		metric:   name,
+	}
+}
+
+func (v *spyGaugeVec) With(labelValues ...string) metrics.Gauge {
+	return &spyGauge{
+		Gauge:  v.GaugeVec.With(labelValues...),
+		reg:    v.reg,
+		metric: v.metric,
+		labels: slices.Clone(labelValues),
+	}
+}
+
+func (g *spyGauge) Set(val float64) {
+	if g.metric == "ze_dataplane_state" && val == 1 && len(g.labels) == 3 {
+		g.reg.mu.Lock()
+		g.reg.stateSets = append(g.reg.stateSets, g.labels[0]+"="+g.labels[2])
+		g.reg.mu.Unlock()
+	}
+	g.Gauge.Set(val)
+}
+
+// VALIDATES: a configured subsystem removed while CheckAll runs is deleted cleanly
+// at the end of the sweep and never transitions through state="unreadable".
+// PREVENTS: spurious unreadable state flashes when a plugin is deconfigured mid-sweep.
+func TestDriftMonitorSweepDoesNotFlashUnreadableForRemovedSubsystem(t *testing.T) {
+	const stay = "mon-stay"
+	const gone = "mon-gone"
+
+	report.ResetForTest()
+	t.Cleanup(report.ResetForTest)
+	plugins := newPluginSide(t, Report{Status: StatusClean})
+	plugins.set([]string{stay, gone}, []string{stay, gone})
+
+	t.Cleanup(RegisterRemoteCollector(func(context.Context, string) []Report {
+		plugins.set([]string{stay}, []string{stay})
+		return []Report{{Subsystem: stay, Status: StatusClean}}
+	}))
+
+	clk := newManualClock()
+	m := newMonitor(clk)
+	spy := &spyRegistry{PrometheusRegistry: metrics.NewPrometheusRegistry()}
+	m.setMetricsRegistry(spy)
+	m.setInterval(startInterval)
+	m.start()
+	t.Cleanup(m.stop)
+	timer := clk.await(t, startInterval)
+	awaitCondition(t, "initial series present", func() bool {
+		body := scrape(t, spy.PrometheusRegistry)
+		return strings.Contains(body, stateSeries(gone, "not-checked")+" 1\n")
+	})
+
+	timer = clk.sweep(t, timer)
+	_ = timer
+
+	requireNoSeries(t, spy.PrometheusRegistry, "removed subsystem gone", `"`+gone+`"`)
+	spy.mu.Lock()
+	sets := slices.Clone(spy.stateSets)
+	spy.mu.Unlock()
+	if slices.Contains(sets, gone+"=unreadable") {
+		t.Fatalf("removed subsystem flashed unreadable: state transitions = %v", sets)
+	}
+}
+
+// VALIDATES: a subsystem that first appears after CheckAll snapshots (not in
+// before, present in after, absent from reports) remains not-checked rather
+// than being marked unreadable.
+func TestDriftMonitorSweepKeepsNotCheckedForUnqueriedNewSubsystem(t *testing.T) {
+	const stay = "mon-stay-2"
+	const addedAfter = "mon-added-after"
+
+	plugins := newPluginSide(t, Report{Status: StatusClean})
+	plugins.set([]string{stay}, []string{stay})
+
+	t.Cleanup(RegisterRemoteCollector(func(context.Context, string) []Report {
+		plugins.set([]string{stay, addedAfter}, []string{stay, addedAfter})
+		return []Report{{Subsystem: stay, Status: StatusClean}}
+	}))
+
+	_, clk, timer, reg := startMonitor(t)
+	timer = clk.sweep(t, timer)
+	_ = timer
+
+	requireState(t, reg, "unqueried new subsystem stays not-checked", addedAfter, "not-checked")
+}

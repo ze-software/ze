@@ -280,6 +280,10 @@ filter. `internal/core/drift/register.go` also registers the `dataplane-drift`
 `DoctorPhaseRuntime` check under `doctor-dataplane-drift` (fix
 `ze show system drift`). A drift checker only reads: it changes neither the
 dataplane nor the report bus. The background monitor below raises the warnings.
+`firewall` serializes its drift check with `reconcileMu` (answering `unavailable`
+during a `TableRestore`) and `interface` serializes with `operationMu` (answering
+`unavailable` while a config reload is open between operations) so neither races
+in-flight applies.
 
 #### The limits of a check
 
@@ -318,8 +322,11 @@ forwarding ([process-protocol.md](../api/process-protocol.md), "A late callback"
 `internal/core/drift/monitor.go` runs the same checks on an interval. One worker
 goroutine makes one sweep at a time. The package
 reads no configuration: its owner gives the interval to `drift.SetInterval`, and
-`drift.Start` and `drift.Stop` bound its life. `Stop` cancels a sweep in flight,
-which then publishes nothing.
+`drift.Start` and `drift.Stop` bound its life. Both `Stop` and `SetInterval(0)`
+cancel a sweep in flight, which then publishes nothing. Each sweep reads the
+declared and configured sets again once `CheckAll` finishes so a newly started
+subsystem is accepted and a removed one leaves without flashing `unreadable`,
+while a new unqueried subsystem stays `not-checked`.
 <!-- source: internal/core/drift/monitor.go -- Start, Stop, SetInterval, sweep -->
 
 The hub is that owner. At boot it gives the monitor the value of `system

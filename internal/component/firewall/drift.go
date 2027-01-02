@@ -28,9 +28,23 @@ func handleDriftCheck(_ string) (rpc.DriftCheckOutput, error) {
 
 // checkFirewallDrift compares the last-applied firewall snapshot against live
 // backend tables without mutating nftables state, backend lifecycle, or report
-// warnings. It answers unavailable for a backend that does not read its
-// dataplane (RecordOnlyBackend). Safe for concurrent use.
+// warnings. It serializes against in-flight applies via lockDriftReader so a
+// check never reads live tables while Apply has updated the dataplane ahead of
+// StoreLastApplied, and answers unavailable for a backend that does not read
+// its dataplane (RecordOnlyBackend) or during a TableRestore. Safe for
+// concurrent use.
 func checkFirewallDrift() rpc.DriftCheckOutput {
+	if !lockDriftReader() {
+		return rpc.DriftCheckOutput{
+			Subsystem: driftSubsystemFirewall,
+			Status:    string(drift.StatusUnavailable),
+			Checked:   0,
+			Findings:  []rpc.DriftFinding{},
+			Error:     "a firewall restore is in progress, so firewall drift is unknown; to fix it: run ze show system drift again",
+		}
+	}
+	defer unlockTableWriter()
+
 	desired := LastApplied()
 	if len(desired) == 0 {
 		return rpc.DriftCheckOutput{
