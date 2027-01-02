@@ -9,7 +9,7 @@
 | Release reason | Monitoring reports wrongly today, and a rename after the first release breaks the dashboards and alerts of every operator |
 | RFC gaps | - |
 | Depends | - |
-| Phase | 1/7 |
+| Phase | 5/7 |
 | Handoff | - |
 | Updated | 2027-01-01 |
 
@@ -1291,6 +1291,25 @@ Each phase edits its own pages and removes its own rows from the list of names.
 | Lint failure | Fix inline |
 | A functional test fails | Read the AC: a wrong AC goes to DESIGN, a correct one to IMPLEMENT |
 | 3 fix attempts failed | STOP. Report the three, and ask |
+
+## State of the work (2027-01-02)
+
+Thomas agreed to the plan of the umbrella and to its four recommendations. Once its judge approved, each child is implemented with no further word from him. He forbade a push and Docker on the Mac for this work. Phases 1 to 4 are written.
+
+| Phase | State | Commit |
+|-------|-------|--------|
+| 1 and 2, shared code; traffic; forked plugins | done | e2e163e648, ccd09ffe05, e5bac471b5 |
+| 3, the check | done. `TestEverySubjectHasTheForm` came with phase 4 | fe5938fd6a |
+| 4, link, bond, network instances, Ze itself | done | 1051f60851 |
+| 5, DHCP, router advertisements, PPPoE, `dhcp-auto` | next, nothing written | |
+| 6, pages no phase edited | open | |
+| 7, cost with 100 and 1,000 interfaces, and the fork at its limit (AC-18, AC-22) | open | |
+
+**Phase 5 starts from this.** Six rows of `docs/plugin-development/metric-names.tsv` have 1 in the last column, and go. `interfaceSubjects` in `internal/component/iface/metric_objects.go` gets a row for each subject of an interface. `metric_link.go` and `metric_bond.go` are the models, and `docs/plugin-development/metrics.md`, "How an Owner Writes One", is the page. In that page the example `about="address-ipv4"` becomes `about="dhcp"`: the word for it is decided. A subject whose owner is not the listing needs no mark when a listing fails. An object must exist before its client starts (`extendMetricObjects` runs before that). A listing, an event or a client can write before the first configuration is applied, and then nothing may break: that was a crash in phase 4. `TestInterfacePluginReconcilesEverySubject` is not written; `TestStartGivesEverySubjectItsObjects` covers the subjects of phase 4.
+
+**Owed at the closure.** Pages got new decision rows since the judge approved, so `./le spec design check` lists owed rows. The assumptions of the first table need their last status. Metrics of other sessions in the form exist already: `internal/component/bgp/plugins/adj_rib_in/refused_route_metric.go` belongs to child 2.
+
+**After this spec.** Children 2 to 5 (BGP; IPsec, OSPF and IS-IS; VPP; the other services) each get a spec and a judge. Child 3 brings Thomas one decision, with the measured time of a scrape: 75 lines or 15 for an interface without OSPF. On VPP the state of `link` follows the admin state until `plan/release/fixes/spec-vpp-link-follows-the-cable.md` is implemented. The session that wrote both proposed that one before phase 5 and told Thomas; he did not object.
 
 ## Design Insights
 - A lock around the collection of a metric does not cover the reading of its value. `Gather` reads it after the collector returned.

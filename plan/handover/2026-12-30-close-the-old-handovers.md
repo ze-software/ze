@@ -6,11 +6,30 @@ not ordered a push, and said not to start Docker.
 
 ## RESUME HERE
 
-State on 2027-01-01. Everything an agent could do without an answer or a condition
-is committed. Thirteen of the 14 pages are gone, both CI pages among them. What is
-left is "Questions for Thomas" and "Pages". Remove this page when the questions are
-answered or recorded in the spec they belong to, and each page below has its own
-owner or is gone.
+State on 2027-01-02. Thirteen of the 14 pages are gone. The fourteenth is under
+"Pages". On 2027-01-02 Thomas asked for a handover, so that another session goes on.
+
+The work in hand has its plans, and each plan has a section "State of the work". Do them
+in this order:
+
+1. `plan/release/fixes/spec-vpp-link-follows-the-cable.md`. Its judge approved it.
+   Read the sources it names, set its status to `ready`, and implement it.
+2. `plan/release/fixes/spec-metrics-one-form-1-interfaces.md`, from phase 5.
+3. Children 2 to 5 of `plan/release/fixes/spec-metrics-one-form-0-umbrella.md`.
+
+Nothing in them waits for Thomas. Standing orders: no push, and no Docker on the Mac. The
+Linux server may be used (`ai/owner/machines.md`).
+
+Two things were offered to Thomas and not ordered. Ask before you start one:
+
+- The setting `persistent`, and ports without an address that go down.
+- `ze apply`: Ze applies a configuration once and ends, with no daemon, so that it can be
+  used as `ufw` is.
+
+His rulings on both, and what is proposed and not answered, are in
+`plan/records/ruling-persistent-after-stop.md`.
+
+Remove this page when each item below has its own owner or is gone.
 
 ## Questions for Thomas
 
