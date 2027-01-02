@@ -568,7 +568,7 @@ func (b *vppBackendImpl) evictMissingLocked(zeName string, idx interface_types.I
 	b.hostSides.forget(idx)
 	b.dad.clearIndex(idx)
 	b.forgetWaitedBeforeMonitor(rawIdx)
-	b.clearMonitorSeenUp(rawIdx)
+	b.noteMonitorIndexMutated(rawIdx)
 	b.linkHold().OnDeleted(rawIdx)
 }
 
@@ -777,7 +777,7 @@ func (b *vppBackendImpl) CreateVLAN(spec iface.VLANSpec) error {
 	// MTU, QoS, SetAdminUp, or any error-path DeleteInterface so every
 	// subsequent resolveVerifiedLocked check succeeds.
 	b.linkHold().OnCreated(uint32(subIdx))
-	b.clearMonitorSeenUp(uint32(subIdx))
+	b.noteMonitorIndexMutated(uint32(subIdx))
 	b.recordVLANParent(uint32(subIdx), uint32(parentIdx))
 	b.names.Add(subName, uint32(subIdx), subName)
 	b.recordMade(subName)

@@ -56,7 +56,7 @@ func (b *vppBackendImpl) tagCreatedLocked(name string, idx interface_types.Inter
 // bypass the firewall.
 func (b *vppBackendImpl) finishCreateLocked(name, kind string, idx interface_types.InterfaceIndex) error {
 	b.linkHold().OnCreated(uint32(idx))
-	b.clearMonitorSeenUp(uint32(idx))
+	b.noteMonitorIndexMutated(uint32(idx))
 	if isTunnelNeedsDenyACL(kind) {
 		b.recordDenyACLTunnel(uint32(idx))
 	}
@@ -239,12 +239,12 @@ func (b *vppBackendImpl) forgetDeleted(idx interface_types.InterfaceIndex, subs 
 	for _, sub := range subs {
 		raw := uint32(sub)
 		b.forgetWaitedBeforeMonitor(raw)
-		b.clearMonitorSeenUp(raw)
+		b.noteMonitorIndexMutated(raw)
 		hold.OnDeleted(raw)
 	}
 	rawIdx := uint32(idx)
 	b.forgetWaitedBeforeMonitor(rawIdx)
-	b.clearMonitorSeenUp(rawIdx)
+	b.noteMonitorIndexMutated(rawIdx)
 	hold.OnDeleted(rawIdx)
 }
 

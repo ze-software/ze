@@ -546,15 +546,26 @@ func (b *vppBackendImpl) populateNameMap() error {
 	return errors.Join(errs...)
 }
 
+// interfaceUpFlags carries the two SwInterfaceDetails.Flags bits required for
+// an interface to be operationally up on VPP. It is the single production test
+// for "up" in this backend.
+const interfaceUpFlags = interface_types.IF_STATUS_API_FLAG_ADMIN_UP | interface_types.IF_STATUS_API_FLAG_LINK_UP
+
+// detailsIsUp reports whether d has both ADMIN_UP and link-up flags set in VPP.
+func detailsIsUp(d *interfaces.SwInterfaceDetails) bool {
+	return d.Flags&interfaceUpFlags == interfaceUpFlags
+}
+
 // detailsToInfo converts a VPP SwInterfaceDetails to the iface.InterfaceInfo
-// shape. Admin state is derived from the ADMIN_UP flag; link state is
-// surfaced via StartMonitor events since InterfaceInfo exposes only a
-// single State field.
+// shape. AdminState is derived from ADMIN_UP, and State is LinkStateUp only
+// when both ADMIN_UP and link-up are set (detailsIsUp).
 func detailsToInfo(d *interfaces.SwInterfaceDetails) iface.InterfaceInfo {
 	state := iface.LinkStateDown
+	if detailsIsUp(d) {
+		state = iface.LinkStateUp
+	}
 	adminState := iface.AdminStateDown
 	if d.Flags&interface_types.IF_STATUS_API_FLAG_ADMIN_UP != 0 {
-		state = iface.LinkStateUp
 		adminState = iface.AdminStateUp
 	}
 	mtu := 0

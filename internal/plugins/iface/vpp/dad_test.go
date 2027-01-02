@@ -471,9 +471,14 @@ func TestVPPDADEnableSubscribeAndTransitions(t *testing.T) {
 		}
 
 		// Link monitoring MUST still work after degraded DAD setup.
+		ch.mu.Lock()
+		d7 := ch.links[7]
+		d7.Flags |= interface_types.IF_STATUS_API_FLAG_LINK_UP
+		ch.links[7] = d7
+		ch.mu.Unlock()
 		ch.pushLink(&interfaces.SwInterfaceEvent{
 			SwIfIndex: 7,
-			Flags:     interface_types.IF_STATUS_API_FLAG_ADMIN_UP,
+			Flags:     interface_types.IF_STATUS_API_FLAG_ADMIN_UP | interface_types.IF_STATUS_API_FLAG_LINK_UP,
 		})
 		pollCondition(t, func() bool {
 			for i := range bus.len() {

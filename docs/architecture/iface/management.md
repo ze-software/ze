@@ -1003,6 +1003,38 @@ notification at all.
 <!-- source: internal/plugins/ldp/register.go -- ldpInterfaceRetry, waitForInterface -->
 <!-- source: internal/component/plugin/server/engine_event.go -- EmitEngineEvent dispatches subscribers on the caller's goroutine -->
 
+## When an interface on VPP is up
+
+On VPP, `SwInterfaceEvent.Flags` reports what changed rather than the current
+interface state, and sub-interface link changes arrive on the parent port's
+index alone. An interface is operationally `up` (`detailsIsUp`) only when a
+fresh `SwInterfaceDetails` carries both `ADMIN_UP` and `LINK_UP` (`AdminState`
+keeps `ADMIN_UP` alone).
+
+The VPP monitor handles `Deleted=true` notifications synchronously on its event
+goroutine (evicting stale reused-index records or draining retained addresses
+before `interface/down`) and turns every non-deletion event or adoption into a
+coalesced single-slot request for an asynchronous `runLook` worker. The worker
+reads `SwInterfaceDump` (and `PipeDump` when pipes exist) over a connection-bound
+request (`allowConn`) outside `publicationMu`, excludes hidden pipe-internal
+indexes and any index mutated by create/delete during the read (`indexMutSeq`),
+and compares each live `detailsIsUp` result against `m.announced` under
+`publicationMu`. Only changes from `m.announced` emit `interface/up` or
+`interface/down`, leaving unannounced ports without a cable silent during
+startup/restarts and omitting absent indexes so deletions order addresses first.
+
+The same `runLook` worker orders `vpp/withdrawn` and `vpp/recovered` queues,
+draining a queued withdrawal on monitor shutdown even if `m.stopped` closes
+while a VPP read is in flight, and retries unanswered `vpp/recovered` reads
+with addresses intact until both interfaces and addresses succeed. Both monitor
+startup and `lookOnce` consult `vpp.IsWithdrawn()` (which clears before
+`vpp/recovered` fires) so a monitor restarted during crash-loop stabilization
+emits neither `up` nor `down` prematurely.
+<!-- source: internal/plugins/iface/vpp/query.go -- detailsIsUp, detailsToInfo -->
+<!-- source: internal/plugins/iface/vpp/monitor_look.go -- runLook, lookOnce, allowConn, vppIsWithdrawn -->
+<!-- source: internal/plugins/iface/vpp/monitor.go -- startMonitor, stop, handleEvent, publishWithdrawn, publishRecovered -->
+<!-- source: internal/component/vpp/doctor_recovery.go -- IsWithdrawn -->
+
 ## Facts
 
 | Fact | Source | Status | Date |

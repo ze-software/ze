@@ -75,8 +75,12 @@ func TestLinkHoldKeepsAnUnfilteredLinkDown(t *testing.T) {
 	if !hold.RequestUp(WaitingLink{SwIfIndex: 3, Name: "wan2", Owner: owner}) {
 		t.Fatal("RequestUp let unfiltered link 3 up")
 	}
-	if !hold.ShouldSuppressDown(2) {
-		t.Fatal("ShouldSuppressDown(2) = false while waiting")
+	waiting := hold.WaitingLinks(false)
+	if len(waiting) != 2 || waiting[0].SwIfIndex != 2 || waiting[1].SwIfIndex != 3 {
+		t.Fatalf("WaitingLinks(false) = %+v, want [2, 3]", waiting)
+	}
+	if !hold.HasPendingWaitingLinks(false) {
+		t.Fatal("HasPendingWaitingLinks(false) = false while links 2 and 3 wait")
 	}
 	if !hold.HasWaitingLinks(false) {
 		t.Fatal("HasWaitingLinks = false with 2 waiting links")
@@ -84,8 +88,8 @@ func TestLinkHoldKeepsAnUnfilteredLinkDown(t *testing.T) {
 
 	// SetDown cancels link 3 so a later apply does not raise it.
 	hold.SetDown(3)
-	if hold.ShouldSuppressDown(3) {
-		t.Fatal("ShouldSuppressDown(3) = true after SetDown")
+	if waiting := hold.WaitingLinks(false); len(waiting) != 1 || waiting[0].SwIfIndex != 2 {
+		t.Fatalf("WaitingLinks(false) after SetDown(3) = %+v, want [2] only", waiting)
 	}
 
 	// Mark link 2 and release: only link 2 goes up.
@@ -101,8 +105,8 @@ func TestLinkHoldKeepsAnUnfilteredLinkDown(t *testing.T) {
 	if !slices.Equal(raised, []uint32{2}) {
 		t.Fatalf("raised = %v, want [2]", raised)
 	}
-	if hold.ShouldSuppressDown(2) {
-		t.Fatal("ShouldSuppressDown(2) = true after RaiseUp")
+	if len(hold.WaitingLinks(false)) != 0 {
+		t.Fatalf("WaitingLinks(false) after RaiseUp = %+v, want empty", hold.WaitingLinks(false))
 	}
 
 	// An already-marked link goes up immediately on RequestUp.
@@ -134,8 +138,9 @@ func TestLinkHoldKeepsAnUnfilteredLinkDown(t *testing.T) {
 	if !slices.Equal(terminal, []uint32{4}) {
 		t.Fatalf("terminal-down notifications = %v, want [4] once", terminal)
 	}
-	if hold.ShouldSuppressDown(4) {
-		t.Fatal("ShouldSuppressDown(4) = true after NotifyRulesRefused")
+	if !hold.HasWaitingLinks(false) || hold.HasPendingWaitingLinks(false) {
+		t.Fatalf("after NotifyRulesRefused, HasWaitingLinks=%v HasPendingWaitingLinks=%v, want (true, false)",
+			hold.HasWaitingLinks(false), hold.HasPendingWaitingLinks(false))
 	}
 
 	// Tunnel deny-ACL removal runs before raise; timeout/refusal keeps tunnel waiting.
@@ -163,8 +168,8 @@ func TestLinkHoldKeepsAnUnfilteredLinkDown(t *testing.T) {
 	if len(rTimeout.Failures) != 1 || rTimeout.Failures[0].Result.Outcome != RaiseNoAnswer {
 		t.Fatalf("timeout deny-ACL release = %+v, want RaiseNoAnswer", rTimeout)
 	}
-	if !hold.ShouldSuppressDown(5) {
-		t.Fatal("ShouldSuppressDown(5) = false after retryable deny-ACL timeout")
+	if !hold.HasPendingWaitingLinks(false) {
+		t.Fatal("HasPendingWaitingLinks(false) = false after retryable deny-ACL timeout")
 	}
 
 	// Refusal on RemoveDenyACL: no raise, terminal-down fires once.
@@ -585,8 +590,13 @@ func TestLinksOfAnOpenCommitWait(t *testing.T) {
 	if !slices.Equal(terminal, []uint32{12, 14}) {
 		t.Fatalf("terminal-down during open commit = %v, want [12 14] only", terminal)
 	}
-	if !hold.ShouldSuppressDown(11) || !hold.ShouldSuppressDown(13) {
-		t.Fatal("open-commit links lost monitor suppression after another owner's refusal")
+	waitingAll := hold.WaitingLinks(false)
+	var waitingIDs []uint32
+	for _, w := range waitingAll {
+		waitingIDs = append(waitingIDs, w.SwIfIndex)
+	}
+	if !slices.Contains(waitingIDs, 11) || !slices.Contains(waitingIDs, 13) || !hold.HasPendingWaitingLinks(false) {
+		t.Fatalf("open-commit links 11 and 13 lost pending waiting state after another owner's refusal: waiting=%v", waitingIDs)
 	}
 
 	// Non-commit pass succeeds for [11, 12, 13, 14]: raises ONLY 12 and 14.
@@ -738,7 +748,7 @@ func TestRaiseRunsOutsideTheLockOfTheHold(t *testing.T) {
 	owner, err = hold.RegisterLinkRaiser(testLinkOwnerPPPoE, func(_ *Connector, link WaitingLink) RaiseResult {
 		// Acquiring LinkHold methods from inside RaiseFunc deadlocks immediately
 		// if ReleaseWaiting holds h.mu across the callback.
-		_ = hold.ShouldSuppressDown(link.SwIfIndex)
+		_ = hold.ShouldWait(link.SwIfIndex)
 		if link.SwIfIndex == 7 {
 			hold.SetDown(7)
 			return RaiseResult{Outcome: RaiseUp}
@@ -752,8 +762,8 @@ func TestRaiseRunsOutsideTheLockOfTheHold(t *testing.T) {
 	listenerCheckedHold := false
 	unsub := hold.RegisterTerminalDownListener(func(link WaitingLink) {
 		// Calling back into LinkHold from a terminal-down listener must not deadlock.
-		if hold.ShouldSuppressDown(link.SwIfIndex) {
-			t.Errorf("ShouldSuppressDown(%d) = true inside terminal-down listener", link.SwIfIndex)
+		if hold.HasPendingWaitingLinks(false) {
+			t.Errorf("HasPendingWaitingLinks(false) = true inside terminal-down listener for link %d", link.SwIfIndex)
 		}
 		listenerCheckedHold = true
 	})

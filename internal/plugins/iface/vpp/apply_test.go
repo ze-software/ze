@@ -1091,7 +1091,7 @@ func TestStartMonitorIdempotent(t *testing.T) {
 }
 
 func TestMonitorEmitsUpEventOnAdminFlag(t *testing.T) {
-	// VALIDATES: AC-16 -- ADMIN_UP flag translates to iface "up" event
+	// VALIDATES: AC-1 -- SwInterfaceDetails with ADMIN_UP|LINK_UP emits iface "up" event
 	ch := &monitorChannel{}
 	b := &vppBackendImpl{ch: ch, backendState: &backendState{names: newNameMap()}}
 	b.names.Add("xe0", 7, "xe0")
@@ -1102,9 +1102,16 @@ func TestMonitorEmitsUpEventOnAdminFlag(t *testing.T) {
 	}
 	defer b.StopMonitor()
 
+	ch.mu.Lock()
+	ch.swDetails = []interfaces.SwInterfaceDetails{{
+		SwIfIndex:     7,
+		InterfaceName: asciiName("xe0"),
+		Flags:         interface_types.IF_STATUS_API_FLAG_ADMIN_UP | interface_types.IF_STATUS_API_FLAG_LINK_UP,
+	}}
+	ch.mu.Unlock()
 	ch.push(&interfaces.SwInterfaceEvent{
 		SwIfIndex: 7,
-		Flags:     interface_types.IF_STATUS_API_FLAG_ADMIN_UP,
+		Flags:     interface_types.IF_STATUS_API_FLAG_ADMIN_UP | interface_types.IF_STATUS_API_FLAG_LINK_UP,
 	})
 
 	if !waitForEvents(bus, 1, time.Second) {
@@ -1127,8 +1134,14 @@ func TestMonitorEmitsUpEventOnAdminFlag(t *testing.T) {
 }
 
 func TestMonitorEmitsDownOnAbsentFlag(t *testing.T) {
-	// VALIDATES: AC-16 -- no ADMIN_UP flag translates to "down"
-	ch := &monitorChannel{}
+	// VALIDATES: R-4, AC-2 -- loss of LINK_UP on a previously up port emits "down"
+	ch := &monitorChannel{
+		swDetails: []interfaces.SwInterfaceDetails{{
+			SwIfIndex:     7,
+			InterfaceName: asciiName("xe0"),
+			Flags:         interface_types.IF_STATUS_API_FLAG_ADMIN_UP | interface_types.IF_STATUS_API_FLAG_LINK_UP,
+		}},
+	}
 	b := &vppBackendImpl{ch: ch, backendState: &backendState{names: newNameMap()}}
 	b.names.Add("xe0", 7, "xe0")
 	bus := &recordingBus{}
@@ -1138,6 +1151,9 @@ func TestMonitorEmitsDownOnAbsentFlag(t *testing.T) {
 	}
 	defer b.StopMonitor()
 
+	ch.mu.Lock()
+	ch.swDetails[0].Flags = interface_types.IF_STATUS_API_FLAG_ADMIN_UP
+	ch.mu.Unlock()
 	ch.push(&interfaces.SwInterfaceEvent{SwIfIndex: 7, Flags: 0})
 	if !waitForEvents(bus, 1, time.Second) {
 		t.Fatal("no event received")
@@ -2139,11 +2155,13 @@ func asciiName(s string) string {
 // --- ListInterfaces ---
 
 func TestListInterfacesConvertsEveryDetails(t *testing.T) {
-	// VALIDATES: AC-10 -- SwInterfaceDump results converted to InterfaceInfo
+	// VALIDATES: AC-1 -- SwInterfaceDump results converted to InterfaceInfo
 	ch := &dumpChannel{
 		details: []interfaces.SwInterfaceDetails{
 			{SwIfIndex: 0, InterfaceName: asciiName("local0")},
 			{SwIfIndex: 1, InterfaceName: asciiName("loop0"),
+				Flags: interface_types.IF_STATUS_API_FLAG_ADMIN_UP | interface_types.IF_STATUS_API_FLAG_LINK_UP},
+			{SwIfIndex: 2, InterfaceName: asciiName("xe0"),
 				Flags: interface_types.IF_STATUS_API_FLAG_ADMIN_UP},
 		},
 	}
@@ -2153,14 +2171,17 @@ func TestListInterfacesConvertsEveryDetails(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListInterfaces: %v", err)
 	}
-	if len(got) != 2 {
-		t.Fatalf("len: got %d, want 2", len(got))
+	if len(got) != 3 {
+		t.Fatalf("len: got %d, want 3", len(got))
 	}
 	if got[0].Name != "local0" {
 		t.Errorf("got[0].Name = %q, want local0", got[0].Name)
 	}
 	if got[1].State != "up" {
 		t.Errorf("got[1].State = %q, want up", got[1].State)
+	}
+	if got[2].State != iface.LinkStateDown || got[2].AdminState != iface.AdminStateUp {
+		t.Errorf("got[2] admin-only: got State=%q AdminState=%v, want down/up", got[2].State, got[2].AdminState)
 	}
 }
 
@@ -3493,6 +3514,7 @@ func TestVPPUpdateVLANQoSMapSerialised(t *testing.T) {
 	go func() { doneA <- b.UpdateVLANQoSMap("xe0.100", nil, map[uint32]uint32{5: 5}) }()
 	<-ch.held
 	go func() { doneB <- b.UpdateVLANQoSMap("xe0.100", nil, map[uint32]uint32{1: 1}) }()
+	// sleep(no-signal): blocked second UpdateVLANQoSMap call emits no signal while waiting on qosMu.
 	time.Sleep(200 * time.Millisecond)
 	if n := len(ch.recorded()); n != 2 {
 		t.Errorf("call B issued a request while call A was held: %d requests recorded, want A's record and map", n)

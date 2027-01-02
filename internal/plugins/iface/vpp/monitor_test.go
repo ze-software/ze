@@ -133,9 +133,13 @@ func TestReconnectedPublishesNoDown(t *testing.T) {
 	if _, err := bus.Emit(vppevents.Namespace, vppevents.EventReconnected, ""); err != nil {
 		t.Fatal(err)
 	}
+	const upAndLinked = interface_types.IF_STATUS_API_FLAG_ADMIN_UP | interface_types.IF_STATUS_API_FLAG_LINK_UP
+	ch.addressMu.Lock()
+	ch.dump.details[0].Flags = upAndLinked
+	ch.addressMu.Unlock()
 	ch.push(&interfaces.SwInterfaceEvent{
 		SwIfIndex: 7,
-		Flags:     interface_types.IF_STATUS_API_FLAG_ADMIN_UP,
+		Flags:     upAndLinked,
 	})
 
 	payload := awaitReplayString(t, ups)
@@ -160,9 +164,10 @@ func TestReconnectedPublishesNoDown(t *testing.T) {
 // VALIDATES: D-8, AC-21 -- vpp/recovered re-reads VPP interfaces and addresses
 // and emits up (for admin-up interfaces) and addr-added / instance-addr-added.
 func TestRecoveredReplaysUpAndAddresses(t *testing.T) {
+	const upAndLinked = interface_types.IF_STATUS_API_FLAG_ADMIN_UP | interface_types.IF_STATUS_API_FLAG_LINK_UP
 	ch := &replayChannel{dump: &dumpChannel{
 		details: []interfaces.SwInterfaceDetails{
-			{SwIfIndex: 7, InterfaceName: "xe0", Flags: interface_types.IF_STATUS_API_FLAG_ADMIN_UP},
+			{SwIfIndex: 7, InterfaceName: "xe0", Flags: upAndLinked},
 			{SwIfIndex: 8, InterfaceName: "xe1", Flags: 0},
 		},
 		addresses: map[interface_types.InterfaceIndex][]ip_types.AddressWithPrefix{
@@ -184,10 +189,10 @@ func TestRecoveredReplaysUpAndAddresses(t *testing.T) {
 	}
 	t.Cleanup(b.StopMonitor)
 
-	// Drain replay of any initial state; add a second interface admin-up + addr
+	// Drain replay of any initial state; add a second interface up + addr
 	// to prove recovered re-reads live VPP state rather than stale cache.
 	ch.addressMu.Lock()
-	ch.dump.details[1].Flags = interface_types.IF_STATUS_API_FLAG_ADMIN_UP
+	ch.dump.details[1].Flags = upAndLinked
 	ch.dump.addresses[8] = []ip_types.AddressWithPrefix{toAddressWithPrefix(netip.MustParsePrefix("203.0.113.8/24"))}
 	ch.addressMu.Unlock()
 
@@ -281,9 +286,17 @@ func TestAdoptedRenewsInterfaceEvents(t *testing.T) {
 	}
 	newCh.mu.Unlock()
 
+	const upAndLinked = interface_types.IF_STATUS_API_FLAG_ADMIN_UP | interface_types.IF_STATUS_API_FLAG_LINK_UP
+	oldCh.addressMu.Lock()
+	oldCh.dump.details = []interfaces.SwInterfaceDetails{{SwIfIndex: 5, InterfaceName: "xe0", Flags: upAndLinked}}
+	oldCh.addressMu.Unlock()
+	newCh.addressMu.Lock()
+	newCh.dump.details = []interfaces.SwInterfaceDetails{{SwIfIndex: 5, InterfaceName: "xe0", Flags: upAndLinked}}
+	newCh.addressMu.Unlock()
+
 	newCh.push(&interfaces.SwInterfaceEvent{
 		SwIfIndex: 5,
-		Flags:     interface_types.IF_STATUS_API_FLAG_ADMIN_UP,
+		Flags:     upAndLinked,
 	})
 	raw := awaitReplayString(t, ups)
 	var up stateEventPayload
@@ -323,6 +336,7 @@ func TestLatePortIsAppliedWhenItAppears(t *testing.T) {
 	b.SetPortBindingState(nil, []iface.AbsentPortSpec{{Name: "ge0", OSName: "GigabitEthernet0/8/0"}})
 
 	// Let a poll cycle pass while still absent: no created event yet.
+	// sleep(no-signal): absent port poll emits no event while the port does not exist in VPP.
 	time.Sleep(40 * time.Millisecond)
 	select {
 	case ev := <-created:

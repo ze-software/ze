@@ -640,12 +640,9 @@ The same interfaces and devices have the state of their link. Exactly one state 
 So a pulled cable, a card that is gone, an interface that you disabled and a system that does
 not answer are four different states. While the cable is out, `about="traffic"` stays
 `present`, because Ze still reads the counters.
-
-With `interface backend vpp`, `up` says only that the interface is turned on in VPP. It stays
-`up` while the cable is out.
 <!-- source: internal/component/iface/metric_link.go -- linkSubject, linkStateOf -->
 <!-- source: internal/plugins/iface/netlink/show_linux.go -- linkToInfo -->
-<!-- source: internal/plugins/iface/vpp/query.go -- detailsToInfo -->
+<!-- source: internal/plugins/iface/vpp/query.go -- detailsToInfo, detailsIsUp -->
 <!-- test: internal/component/iface/metric_link_test.go TestLinkStates -->
 
 An alert on a link that is down:

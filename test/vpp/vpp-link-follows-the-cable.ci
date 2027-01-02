@@ -1,0 +1,26 @@
+# Test: on `interface backend vpp`, a pulled and restored cable reports
+#       `down` then `up` once each for the port and its VLAN, updates
+#       `show interface`, and withdraws and restores an unnumbered unit's
+#       borrowed /32.
+#
+# Question: when Ze runs against `le test vpp stub --no-carrier` with `uplink`,
+#           VLAN `uplink.100`, and `lan0` (`ipv4 unnumbered uplink`), does
+#           pulling the cable emit `interface/down` once each for `uplink` and
+#           `uplink.100`, mark both `down` in `show interface`, withdraw the
+#           borrowed /32 from `lan0`, and restore `up` and the /32 when the
+#           cable returns?
+# Why a unit test cannot decide it: unit tests exercise the monitor and
+# unnumbered reconciler separately against fakes; only a live daemon with the
+# GoVPP stub, external EventBus observer, SSH `show interface`, and unnumbered
+# worker proves end-to-end delivery.
+#
+# VALIDATES: spec-vpp-link-follows-the-cable AC-14 -- VPP link state, VLANs,
+#            and borrowed unnumbered /32 follow the cable.
+# PREVENTS:  pulled VPP cables staying `up` in `show interface`, missing VLAN
+#            carrier transitions, or emitting `down` instead of `up` on return.
+
+option=needs-linux
+
+cmd=foreground:seq=1:exec=le test fixture vpp/vpp-link-follows-the-cable:timeout=90s
+expect=exit:code=0
+expect=stderr:pattern=OK: VPP link state, VLANs, and unnumbered address follow the cable

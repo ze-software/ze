@@ -29,9 +29,9 @@ func (c *closingMonitorChannel) SubscribeNotification(notif chan api.Message, ev
 		return &closingDADSubscription{notif: notif}, nil
 	}
 	c.notif = notif
-	// Queue before StartMonitor launches dispatch, so stop must preserve both.
-	notif <- &interfaces.SwInterfaceEvent{SwIfIndex: 7}
-	notif <- &interfaces.SwInterfaceEvent{SwIfIndex: 8}
+	// Queue deletions before StartMonitor launches dispatch, so stop must preserve both.
+	notif <- &interfaces.SwInterfaceEvent{SwIfIndex: 7, Deleted: true}
+	notif <- &interfaces.SwInterfaceEvent{SwIfIndex: 8, Deleted: true}
 	return &closingMonitorSubscription{channel: c, notif: notif}, nil
 }
 
@@ -71,6 +71,8 @@ func TestMonitorStopRespectsSubscriptionChannelOwnership(t *testing.T) {
 		}
 		t.Run(name, func(t *testing.T) {
 			b := &vppBackendImpl{ch: ch, backendState: &backendState{names: newNameMap()}}
+			b.names.Add("xe0", 7, "xe0")
+			b.names.Add("xe1", 8, "xe1")
 			bus := &recordingBus{}
 			if err := b.StartMonitor(bus); err != nil {
 				t.Fatal(err)

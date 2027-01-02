@@ -284,9 +284,10 @@ func (b *vppBackendImpl) ensurePipeEndBVILocked(name string) error {
 	}
 
 	b.names.release(uint32(pipeEndIdx))
+	b.noteMonitorIndexMutated(uint32(pipeEndIdx))
 	b.names.Add(name, uint32(bviIdx), name)
 	b.linkHold().OnCreated(uint32(bviIdx))
-	b.clearMonitorSeenUp(uint32(bviIdx))
+	b.noteMonitorIndexMutated(uint32(bviIdx))
 	b.recordMade(name)
 	b.recordInterfaceTable(pipeEndIdx, 0)
 	if v4Table != 0 {

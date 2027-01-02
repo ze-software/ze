@@ -9,6 +9,8 @@ import (
 	interfaces "go.fd.io/govpp/binapi/interface"
 	"go.fd.io/govpp/binapi/interface_types"
 	"go.fd.io/govpp/binapi/ip_neighbor"
+
+	"github.com/ze-software/ze/internal/component/iface"
 )
 
 func TestNameMapAddLookup(t *testing.T) {
@@ -160,11 +162,11 @@ func TestTrimCStringNoNUL(t *testing.T) {
 // --- detailsToInfo ---
 
 func TestDetailsToInfoAdminUp(t *testing.T) {
-	// VALIDATES: AC-10 -- admin state "up" derived from ADMIN_UP flag
+	// VALIDATES: AC-1 -- up requires both ADMIN_UP and LINK_UP; ADMIN_UP alone reports State down and AdminState up
 	d := &interfaces.SwInterfaceDetails{
 		SwIfIndex:     1,
 		InterfaceName: asciiName("xe0"),
-		Flags:         interface_types.IF_STATUS_API_FLAG_ADMIN_UP,
+		Flags:         interface_types.IF_STATUS_API_FLAG_ADMIN_UP | interface_types.IF_STATUS_API_FLAG_LINK_UP,
 		Mtu:           []uint32{9000, 0, 0, 0},
 	}
 	info := detailsToInfo(d)
@@ -174,11 +176,24 @@ func TestDetailsToInfoAdminUp(t *testing.T) {
 	if info.State != "up" {
 		t.Errorf("State: got %q, want up", info.State)
 	}
+	if info.AdminState != iface.AdminStateUp {
+		t.Errorf("AdminState: got %v, want AdminStateUp", info.AdminState)
+	}
 	if info.MTU != 9000 {
 		t.Errorf("MTU: got %d, want 9000", info.MTU)
 	}
 	if info.Index != 1 {
 		t.Errorf("Index: got %d, want 1", info.Index)
+	}
+
+	dAdminOnly := &interfaces.SwInterfaceDetails{
+		SwIfIndex:     1,
+		InterfaceName: asciiName("xe0"),
+		Flags:         interface_types.IF_STATUS_API_FLAG_ADMIN_UP,
+	}
+	adminOnly := detailsToInfo(dAdminOnly)
+	if adminOnly.State != iface.LinkStateDown || adminOnly.AdminState != iface.AdminStateUp {
+		t.Errorf("admin-only: got State=%q AdminState=%v, want down/up", adminOnly.State, adminOnly.AdminState)
 	}
 }
 

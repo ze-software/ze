@@ -589,21 +589,6 @@ func (h *LinkHold) WaitingLinks(excludeOpenCommit bool) []WaitingLink {
 	return out
 }
 
-// ShouldSuppressDown reports whether the interface monitor must suppress
-// interface/down for swIfIndex because Ze still has a try to come that can
-// raise it. Safe for concurrent use.
-func (h *LinkHold) ShouldSuppressDown(swIfIndex uint32) bool {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	if !h.desired {
-		return false
-	}
-	if _, waiting := h.waiting[swIfIndex]; !waiting {
-		return false
-	}
-	return !h.terminalDown[swIfIndex]
-}
-
 // SubscribeWake registers a 1-buffered wake channel signaled when a non-commit
 // link begins waiting (such as a new PPPoE session) or NotifyWake is called.
 // Callers MUST invoke the returned unsubscribe function when stopping. Safe

@@ -627,6 +627,15 @@ order:
 The routes of the main table do not wait: `fib-vpp` sends them as soon as VPP
 answers.
 
+On VPP, an interface is `up` when it is turned on (`ADMIN_UP`) and has link
+(`LINK_UP`), and `down` otherwise. VLAN sub-interfaces follow their parent's
+link state and share its transition events (`interface/down` and
+`interface/up`). During a brief VPP restart Ze keeps its prior interface state
+silent for routing protocols while links come back; after repeated crashes
+(`vpp/withdrawn`), Ze withdraws every interface down and announces `up` again
+only after the recovery stability wait (`vpp/recovered`), never from an event
+received while withdrawn.
+
 With `firewall backend vpp`, the recreated VPP links stay admin down (and
 waiting tunnels carry the `ze-hold/deny` deny-all ACL) until the firewall
 applies again and binds their ACLs, so VPP does not forward unfiltered traffic
@@ -638,8 +647,9 @@ the unanswered try and the waiting links, and routing protocols are not told so
 their routes stay in place during recovery. When the finding stays because VPP
 never answers the firewall again, [restart VPP](#restarting-vpp-by-hand). If VPP refuses the rules (or
 refuses to raise a filtered link), Ze stops retrying on a timer, publishes
-`interface/down` for those links, and `ze show doctor` names the part that is
-missing and the fix:
+`interface/down` once for each waiting link that was never announced up (leaving
+an already-up link untouched if VPP still holds link up), and `ze show doctor`
+names the part that is missing and the fix:
 
 If you commit a `firewall` or `traffic control` change while VPP is not
 connected, the commit succeeds immediately without waiting: Ze records the
@@ -1741,13 +1751,14 @@ Three places expose VPP state through ze:
    a route typed by hand in Linux, because VPP does not say whether it holds Ze's route
    too.
 
-   VPP stops forwarding while it lists its routes: about 4.5 seconds for 1,000,000
-   routes, and less for a smaller table. Because a router must keep forwarding
-   packets uninterrupted, `fib-vpp` is declared manual-only: the background sweep of
-   `system diagnostics drift-interval`, `show doctor`, `show system diagnostics`,
-   `request support archive`, and bare `show system drift` skip `fib-vpp` without
-   contacting VPP and report it as `unavailable`. Only an explicit
-   `show system drift | limit subsystem fib-vpp` runs the dump.
+   On Ze's patched VPP (`0114`), read-only FIB dumps are MP-safe and take no worker
+   barrier, so worker threads keep forwarding traffic uninterrupted both during
+   periodic `fib-vpp` sweeps and during `show doctor` (`fib-vpp-linux-routes`). At
+   1,000,000 routes the dump still occupies VPP's main control-plane thread for
+   about 4.5 seconds (and on single-threaded `workers 0` deployments the main thread
+   handles forwarding too). On a single-threaded VPP with a large table,
+   `set system diagnostics drift-interval 0` stops the background runs. See
+   [Background checks](production-diagnostics.md#background-checks).
 
    A commit of `fib vpp` does not wait for a check that runs. A commit that removes a
    network instance with routes needs an answer from VPP, which gives none while it lists

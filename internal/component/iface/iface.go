@@ -280,7 +280,8 @@ func BridgeSTPFor(enabled bool) BridgeSTP {
 
 // The InterfaceInfo.State values the kernel and VPP backends report. The
 // kernel backend reports up for IF_OPER_UP, and for IF_OPER_UNKNOWN with
-// IFF_UP; VPP reports up for an admin-up interface. Every other state is down.
+// IFF_UP; VPP reports up when both ADMIN_UP and LINK_UP are set. Every other
+// state is down.
 const (
 	LinkStateUp   = "up"
 	LinkStateDown = "down"

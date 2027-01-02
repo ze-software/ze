@@ -126,6 +126,30 @@ func (c *linkHoldTestChannel) setFlagsCount() int {
 	return len(c.setFlagsCalls)
 }
 
+func (c *linkHoldTestChannel) swDumpCount() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	n := 0
+	for _, req := range c.requests {
+		if _, ok := req.(*interfaces.SwInterfaceDump); ok {
+			n++
+		}
+	}
+	return n
+}
+
+func (c *linkHoldTestChannel) waitForSwDumps(t *testing.T, want int) {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if c.swDumpCount() >= want {
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatalf("timed out waiting for %d SwInterfaceDump requests (got %d)", want, c.swDumpCount())
+}
+
 func (c *linkHoldTestChannel) setAdminUp(idx interface_types.InterfaceIndex) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -134,6 +158,28 @@ func (c *linkHoldTestChannel) setAdminUp(idx interface_types.InterfaceIndex) {
 		return
 	}
 	d.Flags |= interface_types.IF_STATUS_API_FLAG_ADMIN_UP
+	c.links[idx] = d
+}
+
+func (c *linkHoldTestChannel) setLinkUp(idx interface_types.InterfaceIndex) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	d, ok := c.links[idx]
+	if !ok {
+		return
+	}
+	d.Flags |= interface_types.IF_STATUS_API_FLAG_ADMIN_UP | interface_types.IF_STATUS_API_FLAG_LINK_UP
+	c.links[idx] = d
+}
+
+func (c *linkHoldTestChannel) clearLinkUp(idx interface_types.InterfaceIndex) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	d, ok := c.links[idx]
+	if !ok {
+		return
+	}
+	d.Flags &^= interface_types.IF_STATUS_API_FLAG_LINK_UP
 	c.links[idx] = d
 }
 
@@ -808,8 +854,11 @@ func TestUnansweredRaiseIsAMissingAnswer(t *testing.T) {
 		if got := iface.BackendTimeouts() - before; got != 1 {
 			t.Errorf("BackendTimeouts incremented by %d, want 1", got)
 		}
-		if !hold.ShouldSuppressDown(5) {
-			t.Error("unanswered raise must keep link waiting and suppress interface/down")
+		if !hold.HasPendingWaitingLinks(false) {
+			t.Error("unanswered raise must keep link waiting without terminal-down")
+		}
+		if w := hold.WaitingLinks(false); len(w) != 1 || w[0].SwIfIndex != 5 {
+			t.Errorf("WaitingLinks after unanswered raise = %+v, want link 5", w)
 		}
 	})
 
@@ -889,8 +938,8 @@ func TestUnansweredRaiseIsAMissingAnswer(t *testing.T) {
 func TestMonitorIsSilentForAWaitingLink(t *testing.T) {
 	b, hold, ch, owner := newIsolatedLinkHoldBackend(t)
 	hold.SetDesiredHold(true)
-	// eth1 (6) is already up before monitor starts.
-	ch.setAdminUp(6)
+	// eth1 (6) is already up with carrier before monitor starts.
+	ch.setLinkUp(6)
 
 	bus := &recordingBus{}
 	if err := b.StartMonitor(bus); err != nil {
@@ -903,13 +952,17 @@ func TestMonitorIsSilentForAWaitingLink(t *testing.T) {
 	if err := b.CreateDummy(lhTestSubKey); err != nil {
 		t.Fatalf("CreateDummy: %v", err)
 	}
+	dumps := ch.swDumpCount()
 	b.mon.handleEvent(&interfaces.SwInterfaceEvent{SwIfIndex: 15, Flags: 0})
+	ch.waitForSwDumps(t, dumps+1)
 
 	// 2. After SetAdminUp holds the link, Flags=0 remains suppressed.
 	if err := b.SetAdminUp(lhTestSubKey); err != nil {
 		t.Fatalf("SetAdminUp: %v", err)
 	}
+	dumps = ch.swDumpCount()
 	b.mon.handleEvent(&interfaces.SwInterfaceEvent{SwIfIndex: 15, Flags: 0})
+	ch.waitForSwDumps(t, dumps+1)
 
 	// 3. Repeated unanswered raises and socket breaks keep monitor silent.
 	vppSilent := &fakeVPP{connected: true, generation: 1}
@@ -930,10 +983,14 @@ func TestMonitorIsSilentForAWaitingLink(t *testing.T) {
 	hold.MarkFiltered(ticket, []uint32{15}, false)
 	for range 3 {
 		_ = hold.ReleaseWaiting(connSilent, true)
+		dumps = ch.swDumpCount()
 		b.mon.handleEvent(&interfaces.SwInterfaceEvent{SwIfIndex: 15, Flags: 0})
+		ch.waitForSwDumps(t, dumps+1)
 	}
 	_ = hold.ReleaseWaiting(connGone, true)
+	dumps = ch.swDumpCount()
 	b.mon.handleEvent(&interfaces.SwInterfaceEvent{SwIfIndex: 15, Flags: 0})
+	ch.waitForSwDumps(t, dumps+1)
 
 	// Verify zero interface/down events were emitted for link 15 across
 	// creation, waiting, repeated unanswered raises, and broken socket.
@@ -951,7 +1008,9 @@ func TestMonitorIsSilentForAWaitingLink(t *testing.T) {
 		t.Fatalf("SetAdminUp(lo-commit): %v", err)
 	}
 	hold.NotifyRulesRefused()
+	dumps = ch.swDumpCount()
 	b.mon.handleEvent(&interfaces.SwInterfaceEvent{SwIfIndex: 16, Flags: 0})
+	ch.waitForSwDumps(t, dumps+1)
 	b.EndOpenCommit()
 
 	// Open-commit link 16 MUST have zero interface/down events.
@@ -962,8 +1021,11 @@ func TestMonitorIsSilentForAWaitingLink(t *testing.T) {
 		}
 	}
 
-	// 5. Contrast: eth1 (index 6), which was up, publishes interface/down.
+	// 5. Contrast: eth1 (index 6), which was up, publishes interface/down when its link drops.
+	ch.clearLinkUp(6)
+	dumps = ch.swDumpCount()
 	b.mon.handleEvent(&interfaces.SwInterfaceEvent{SwIfIndex: 6, Flags: 0})
+	ch.waitForSwDumps(t, dumps+1)
 	downs = decodeStateEvents(t, bus, ifaceevents.EventDown)
 	foundEth1 := false
 	for _, ev := range downs {
@@ -985,7 +1047,7 @@ func TestMonitorIsSilentForAWaitingLink(t *testing.T) {
 // or duplicate interface/down floods on repeated refusals.
 func TestLinkLeftDownIsPublishedDown(t *testing.T) {
 	t.Run("rules refused emits down once then up on recovery", func(t *testing.T) {
-		b, hold, _, _ := newIsolatedLinkHoldBackend(t)
+		b, hold, ch, _ := newIsolatedLinkHoldBackend(t)
 		hold.SetDesiredHold(true)
 		bus := &recordingBus{}
 		if err := b.StartMonitor(bus); err != nil {
@@ -1016,11 +1078,14 @@ func TestLinkLeftDownIsPublishedDown(t *testing.T) {
 			t.Fatalf("downs after repeated NotifyRulesRefused = %+v, want 1 for eth0 (5)", downs)
 		}
 
-		// Later pass raises link and VPP notifies ADMIN_UP -> emits interface/up.
+		// Later pass raises link with working link in VPP -> emits interface/up.
+		ch.setLinkUp(5)
+		dumps := ch.swDumpCount()
 		b.mon.handleEvent(&interfaces.SwInterfaceEvent{
 			SwIfIndex: 5,
-			Flags:     interface_types.IF_STATUS_API_FLAG_ADMIN_UP,
+			Flags:     interface_types.IF_STATUS_API_FLAG_ADMIN_UP | interface_types.IF_STATUS_API_FLAG_LINK_UP,
 		})
+		ch.waitForSwDumps(t, dumps+1)
 		ups := decodeStateEvents(t, bus, ifaceevents.EventUp)
 		if len(ups) != 1 || ups[0].Index != 5 || ups[0].Name != lhTestEth0 {
 			t.Fatalf("ups after recovery = %+v, want 1 for eth0 (5)", ups)
@@ -1102,7 +1167,7 @@ func TestMonitorThatStartsReadsTheWaitingLinks(t *testing.T) {
 		if len(report.Raised) != 1 || report.Raised[0].SwIfIndex != 5 {
 			t.Fatalf("ReleaseWaiting = %+v, want eth0 (5) raised", report)
 		}
-		ch.setAdminUp(5)
+		ch.setLinkUp(5)
 
 		bus := &recordingBus{}
 		if err := b.StartMonitor(bus); err != nil {
@@ -1142,7 +1207,7 @@ func TestMonitorThatStartsReadsTheWaitingLinks(t *testing.T) {
 		if len(report.Raised) != 1 {
 			t.Fatalf("ReleaseWaiting while stopped = %+v, want 1 raised", report)
 		}
-		ch.setAdminUp(5)
+		ch.setLinkUp(5)
 
 		bus2 := &recordingBus{}
 		if err := b.StartMonitor(bus2); err != nil {
@@ -1153,6 +1218,45 @@ func TestMonitorThatStartsReadsTheWaitingLinks(t *testing.T) {
 		ups := decodeStateEvents(t, bus2, ifaceevents.EventUp)
 		if len(ups) != 1 || ups[0].Index != 5 || ups[0].Name != lhTestEth0 {
 			t.Fatalf("ups on restarted monitor = %+v, want single event for eth0 (5)", ups)
+		}
+	})
+
+	t.Run("link raised without cable before monitor starts stays silent", func(t *testing.T) {
+		b, hold, ch, _ := newIsolatedLinkHoldBackend(t)
+		hold.SetDesiredHold(true)
+
+		if err := b.SetAdminUp(lhTestEth0); err != nil {
+			t.Fatalf("SetAdminUp(eth0): %v", err)
+		}
+		if err := b.SetAdminUp(lhTestEth1); err != nil {
+			t.Fatalf("SetAdminUp(eth1): %v", err)
+		}
+
+		vppLive := &fakeVPP{connected: true, generation: 1}
+		connLive := vppcomp.NewConnector("/tmp/vpp-catchup-nocable.sock")
+		withRaiseConnectors(t, func(*vppcomp.Connector) vppConnector { return vppLive })
+		ticket := hold.TakeTicket()
+		hold.MarkFiltered(ticket, []uint32{5, 6}, false)
+		report := hold.ReleaseWaiting(connLive, true)
+		if len(report.Raised) != 2 {
+			t.Fatalf("ReleaseWaiting = %+v, want 2 raised", report)
+		}
+		// eth0 has a cable (ADMIN_UP|LINK_UP), while eth1 was raised without a cable (ADMIN_UP only).
+		ch.setLinkUp(5)
+		ch.setAdminUp(6)
+
+		bus := &recordingBus{}
+		if err := b.StartMonitor(bus); err != nil {
+			t.Fatalf("StartMonitor: %v", err)
+		}
+		t.Cleanup(b.StopMonitor)
+
+		ups := decodeStateEvents(t, bus, ifaceevents.EventUp)
+		if len(ups) != 1 || ups[0].Index != 5 || ups[0].Name != lhTestEth0 {
+			t.Fatalf("ups on StartMonitor = %+v, want single event for cabled eth0 (5)", ups)
+		}
+		if downs := decodeStateEvents(t, bus, ifaceevents.EventDown); len(downs) != 0 {
+			t.Fatalf("downs on StartMonitor = %+v, want 0", downs)
 		}
 	})
 }

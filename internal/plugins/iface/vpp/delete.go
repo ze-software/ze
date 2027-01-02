@@ -119,7 +119,7 @@ func (b *vppBackendImpl) evictDemotedXCVLANLocked(name string, idx interface_typ
 	b.dad.clearIndex(idx)
 	b.clearMonitorAddresses(idx)
 	b.forgetWaitedBeforeMonitor(rawIdx)
-	b.clearMonitorSeenUp(rawIdx)
+	b.noteMonitorIndexMutated(rawIdx)
 	b.linkHold().OnDeleted(rawIdx)
 }
 
