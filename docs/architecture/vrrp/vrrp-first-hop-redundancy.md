@@ -256,8 +256,10 @@ or a new commit ends the wait. A group whose device did not come gives its regis
 Each pass answers for each group. `doctor-vrrp-group-waiting` names an accepted group that
 does not run as the configuration says, with the last answer. It also names a group that the
 configuration no longer has and that can still serve its address. A commit is not refused for
-such a group. In VPP this holds too: a VPP that refuses a group, or that is restarting,
-does not refuse the commit, and the worker repeats.
+such a group. In VPP this holds too: a VPP that refuses a group does not refuse the commit,
+and the worker repeats. While Ze has lost its connection to VPP, the interface component refuses
+a commit that changes an interface, and a group is a part of one. So such a commit reaches VRRP
+only when Ze has had no connection to VPP yet, or when VPP goes after the interfaces applied.
 
 ### A group follows its network card
 
@@ -306,6 +308,29 @@ card before it makes the new one, and leaves out a macvlan whose card is missing
 ([Plugin-Owned Devices](../../features/interfaces.md#plugin-owned-devices-macvlan)). And
 switching a new card on is not the work of VRRP: a group on a card that is down waits for it
 as for any link that is down.
+
+### A commit that moves the interfaces between the kernel and VPP interrupts a group
+
+<!-- source: internal/component/iface/backend_switch.go -- takeBackend, switchBack -->
+<!-- source: internal/plugins/vrrp/backend.go -- applyGroups -->
+<!-- test: internal/le/test/deployment/vppvrrp_enters_vpp_integration_linux_test.go -- TestVRRPMovesToVPPInOneCommit -->
+<!-- test: internal/le/test/deployment/vppvrrp_leaves_vpp_integration_linux_test.go -- TestVRRPFollowsTheCardBackToLinux -->
+
+One commit moves a group to the other data plane, and the operator makes no second one. The
+group is away in between, because nothing of it can run on both sides:
+
+| The commit goes | What ends the group | When it runs again |
+|-----------------|---------------------|--------------------|
+| From the kernel to VPP | The interface component deletes its macvlan before it leaves the kernel backend ([why](../../features/interfaces.md#plugin-owned-devices-macvlan)) | The worker gives it to VPP when the commit has ended |
+| From VPP to the kernel | VPP stops | The worker builds it on the card in Linux when the commit has ended |
+
+On the way to VPP the macvlan goes before VRRP stops the group. So the advertisement with
+priority 0 has no device to leave by, and a peer takes over after its Active_Down_Interval. The
+group can only be stopped first by a resignation inside the commit, and no undo takes that back.
+
+A commit that changes the backend and is then refused interrupts the group too. The interface
+component makes the macvlan again on its way back, and the worker rebuilds the group on it when
+the receipt comes.
 
 ### The YANG group list is keyed by operator name
 

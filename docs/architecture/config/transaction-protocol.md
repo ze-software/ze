@@ -536,6 +536,10 @@ A plugin that applies on the receipt finds its commit by the transaction ID. The
 carries none, and `config-committed` or `config-rollback` gives it before the next apply
 can start. The receipts of two commits can arrive in both orders, because a second commit
 can apply after the first released the transaction lock and before its receipt is sent.
+An accepted commit also ends each one before it, because it was built on their result. No
+receipt comes for a refused commit that Ze could not undo, until the next reload does the undo
+again (`retryReloadCompensation`). Such a plugin waits until then, with no time limit, and says so.
+<!-- source: internal/component/plugin/server/reload_compensation.go -- restoreReload, retryReloadCompensation -->
 <!-- source: internal/plugins/vrrp/groupkeeper.go -- commitApplied, commitUndone, endCommit -->
 <!-- test: internal/plugins/vrrp/groupkeeper_test.go -- TestVRRPReceiptsOfTwoCommits -->
 

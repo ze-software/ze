@@ -941,6 +941,22 @@ component does not configure a late port that a `mac match` selects. Both need t
 bundle of the architecture, and the refusal on a cold cache names the command that builds it.
 
 <!-- source: internal/le/test/deployment/vppfirewall_mac_match_integration_linux_test.go -- TestVPPFirewallFollowsMACMatchDeployment, TestVPPFirewallCardArrivesDeployment -->
+
+Two more move a VRRP group between Linux and VPP with one reload of the real `ze`:
+
+```bash
+./le job run label vpp-vrrp-move command go test -tags integration -count=1 \
+  -timeout 30m ./internal/le/test/deployment \
+  -run '^TestVRRP(MovesToVPPInOneCommit|FollowsTheCardBackToLinux)$' -v
+```
+
+Each waits until a host on the network hears the group from its virtual MAC address, and until
+the side that it left has nothing of it. VPP drives the card through AF_PACKET, so Linux sees
+the card the whole time. That VPP takes a PCI card whole and gives it back is not proven.
+
+<!-- source: internal/le/test/deployment/vppvrrp_enters_vpp_integration_linux_test.go -- TestVRRPMovesToVPPInOneCommit -->
+<!-- source: internal/le/test/deployment/vppvrrp_leaves_vpp_integration_linux_test.go -- TestVRRPFollowsTheCardBackToLinux -->
+
 These Docker-host integration tests are excluded from the QEMU guest package
 population: the guest has no Docker daemon. The native admission command above
 runs their real container and packet probes rather than substituting guest mocks.

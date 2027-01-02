@@ -1807,8 +1807,9 @@ device: VRRP does with `doctor-vrrp-group-waiting`. Any other refusal still fail
 macvlans with the `ze:owned:` alias first, because VPP does not see the devices of Linux. One that stayed
 would hold the virtual address in Linux beside the group that VPP runs. When the new backend
 does not load, or the commit is refused later, the macvlans are made again, and VRRP opens its
-sockets on the new ones. Ze watches the links of the backend that is active after the switch,
-or after its undo. When it cannot, `ze doctor` reports `doctor-iface-monitor`.
+sockets on the new ones. A group is away meanwhile
+([what VRRP does](../architecture/vrrp/vrrp-first-hop-redundancy.md#a-commit-that-moves-the-interfaces-between-the-kernel-and-vpp-interrupts-a-group)).
+Ze watches the links of the backend that is active after the switch, or after its undo. When it cannot, `ze doctor` reports `doctor-iface-monitor`.
 <!-- source: internal/component/iface/backend_switch.go -- takeBackend, watchLinksOf -->
 <!-- source: internal/component/iface/owned_macvlan.go -- removeOwnedMacvlans -->
 <!-- test: internal/component/iface/owned_macvlan_test.go -- TestABackendIsLeftWithoutOwnedMacvlans -->

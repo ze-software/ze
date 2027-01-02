@@ -637,6 +637,27 @@ interfaces, `version 2`, IPv4 `checksum rfc9568`, `preempt-delay-seconds > 0`,
 and builds compiled without `ze_vpp` still fail closed on validation, commit,
 reload, and `ze doctor` when VRRP is configured under `interface backend vpp`.
 
+**Moving the interfaces between the kernel and VPP.** One commit moves the groups too, in both
+directions. This router does not serve the virtual addresses from that commit until the groups
+run on the other side, and the other router takes them over after its usual timeout. A commit
+that changes `interface backend` and is then refused interrupts the groups in the same way, so
+choose a quiet moment. VPP refuses the default IPv4 checksum, so set
+`checksum rfc5798-compatible` on this router and its peers before you move.
+<!-- source: internal/component/iface/backend_switch.go -- takeBackend -->
+<!-- source: internal/plugins/vrrp/backend.go -- applyGroups -->
+
+**When VPP refuses a group.** The commit is accepted, and the other groups run. `ze doctor`
+names the group with the last answer of VPP (`doctor-vrrp-group-waiting`), and Ze tries again
+by itself. What the configuration alone decides is still refused at the commit.
+<!-- source: internal/plugins/vrrp/groupkeeper.go -- applyCommit, owesRetry -->
+
+**When VPP stopped, or is starting again.** A group is a part of an interface, and a commit that
+changes an interface is refused while Ze has lost its connection to VPP
+([When VPP does not answer](vpp.md#when-vpp-does-not-answer)). Commit again when Ze is connected
+to VPP. The groups that Ze accepted before come back by themselves.
+<!-- source: internal/component/iface/commit_step.go -- missingAnswerError -->
+<!-- source: internal/plugins/vrrp/vpp/driver.go -- Apply -->
+
 **Default instance only.** Ze refuses a VRRP group on an interface that a named
 [network instance](network-instances.md) lists. `track interface` can name such an
 interface, because VRRP reads only its link state.
