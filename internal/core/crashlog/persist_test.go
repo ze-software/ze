@@ -69,3 +69,24 @@ func TestKernelArtifactRotatesOnWrite(t *testing.T) {
 		t.Fatalf("kept %d artifacts, want 2: %v", len(kept), kept)
 	}
 }
+
+// VALIDATES: a fallback folder is used only when its top directory is there, and
+// is made below it then.
+// PREVENTS: a ze that runs as root on a Debian server making /perm, which only
+// the appliance has. The daemon then logged at each start that it could not
+// clear its boot inbox there (seen with the DEB package, 2027-01-02).
+func TestCrashFallbackMakesNoTopDirectory(t *testing.T) {
+	missing := filepath.Join(filepath.VolumeName(t.TempDir())+string(filepath.Separator), "ze-no-such-top-directory", "ze", "crash")
+	if topDirectoryExists(missing) {
+		t.Fatalf("%s is said to have its top directory", missing)
+	}
+	present := filepath.Join(t.TempDir(), "ze", "crash")
+	if !topDirectoryExists(present) {
+		t.Fatalf("%s is said to lack its top directory", present)
+	}
+	for _, candidate := range crashDirCandidates {
+		if filepath.Dir(candidate) == string(filepath.Separator) {
+			t.Errorf("the fallback %s is a top directory itself, so nothing says whether this system has it", candidate)
+		}
+	}
+}

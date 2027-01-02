@@ -55,12 +55,25 @@ func resolveCrashDir() string {
 	}
 
 	for _, candidate := range crashDirCandidates {
-		if tryCandidate(candidate) {
+		if topDirectoryExists(candidate) && tryCandidate(candidate) {
 			return candidate
 		}
 	}
 
 	return ""
+}
+
+// topDirectoryExists answers whether the first directory of an absolute path is
+// there. /perm is the data partition of the appliance. A ze that runs as root on
+// another system MUST NOT make it: the daemon, which runs as the user ze, then
+// finds a folder that it may not read where it looks for its boot inbox.
+func topDirectoryExists(path string) bool {
+	path = filepath.Clean(path)
+	for parent := filepath.Dir(path); parent != filepath.Dir(parent); parent = filepath.Dir(parent) {
+		path = parent
+	}
+	info, err := os.Stat(path)
+	return err == nil && info.IsDir()
 }
 
 func tryCandidate(dir string) bool {

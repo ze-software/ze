@@ -142,7 +142,9 @@ and `syslog` destinations open no socket.
 **The crash directory is autodetected. `ze.crash.dir` is an override, not a
 requirement.** The probe order is the explicit override, then the config
 directory's `crash`, then `/perm/ze/crash`, `/var/lib/ze/crash` and
-`/tmp/ze-crash`. Each candidate must be creatable and writable. A REQUIRED
+`/tmp/ze-crash`. Each candidate must be creatable and writable. Of these last three, one is
+tried only where its top directory exists, so a Ze that runs as root makes no `/perm` on a
+system that is not the appliance. A REQUIRED
 setting would mean a crash file goes missing whenever nobody set one.
 
 **`HandlePanic` and `os.Exit(2)` live in `cmd/ze/main.go`, not in the library**,
