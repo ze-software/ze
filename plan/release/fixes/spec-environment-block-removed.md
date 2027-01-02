@@ -46,7 +46,7 @@ The design has to settle:
 
 No alias and no second place is kept, because Ze is before its first release. Every configuration in the repository that uses the block is converted in the same work: the tests, the examples, the documentation and the website.
 
-Related: `plan/post-release/features/spec-commit-monitored.md` puts `heartbeat` under `system ssh`. Whichever of the two lands second joins the block that the first one made.
+Related: `system ssh` exists since ad4957671d and holds `heartbeat` (`internal/component/ssh/yang/ze-ssh-conf.yang`). The SSH settings of this work join that block.
 
 ## Required Reading
 

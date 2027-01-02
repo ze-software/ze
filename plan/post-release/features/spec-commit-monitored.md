@@ -11,7 +11,7 @@
 | Depends | - |
 | Phase | - |
 | Handoff | - |
-| Updated | 2027-01-01 |
+| Updated | 2027-01-02 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -517,7 +517,7 @@ None to add. `golang.org/x/crypto/ssh` implements RFC 4254, not Ze. The two rule
 | One outstanding | SSH runs over TCP, so a lost packet is sent again and the answer arrives late. The daemon waits for the outstanding answer and sends no second heartbeat. A late answer sets the count back to zero |
 | New login | It uses the same interval and loss limit, with its own count. The count starts at the first answered heartbeat that carried the number of this apply, because the client starts its login then. From there a heartbeat goes out at the end of each interval, and its answer says whether the new login worked. An answer that says "not yet" is one login loss, and as many as the loss limit revert the change. A yes proves the login and ends this count |
 | One verdict for each heartbeat | A heartbeat with no answer is a heartbeat loss and leaves the login count as it is. An answer that says "not yet" is a login loss and sets the heartbeat count back to zero. So one heartbeat never counts twice, and the two limits are never reached together. With the defaults and the first answer at 0 seconds, the heartbeats of 1, 2 and 3 seconds carry the verdicts: a login that works at 2.5 seconds is reported at 3 and keeps the change, and a third "not yet" at 3 reverts it. With a loss limit of 1 the heartbeat of 1 second decides |
-| Login attempts | An attempt that is still running goes on, and one that could not connect is tried again when the next heartbeat arrives. The client has no timer of its own for this, so it stops trying when the heartbeats stop. The router refuses every login from an address after 10 refused ones in a minute, so the client stops after 3 refused logins for one apply, and the loss limit then decides as usual. An attempt that still runs is stopped when no heartbeat has come for one loss time. The client starts only when a heartbeat carries a new number. It then stops an earlier attempt and forgets its result, so a forced commit inside the window needs a new login of its own. The daemon takes an answer that names an earlier number as a sign that the connection works, and never as a word about the new login. It asks the operator nothing: it uses the password that it holds, accepts only the host key it already trusts, and opens no session, so it takes none of `max-sessions` |
+| Login attempts | An attempt that is still running goes on, and one that could not connect is tried again when the next heartbeat arrives. The client has no timer of its own for this, so it stops trying when the heartbeats stop. The router refuses every login from an address after 10 refused ones in a minute, so the client stops after 3 refused logins for one apply, and the loss limit then decides as usual. An attempt that still runs is stopped when no heartbeat has come for one loss time. The client starts only when a heartbeat carries a new number. It then stops an earlier attempt and forgets its result, so a forced commit inside the window needs a new login of its own. The daemon takes an answer that names an earlier number as a sign that the connection works, and never as a word about the new login. Once the period is over, such an answer counts as "not yet", so a client that never names this apply cannot hold the window open. The client asks the operator nothing: it uses the password that it holds, accepts only the host key it already trusts, and opens no session, so it takes none of `max-sessions` |
 | After the new login | The client closes that connection, and its end is no loss. The heartbeats go on over the open session until the end of the period |
 | Transient failure | An outage that heals before the limit leaves the window open and unchanged. TCP waits longer before each new try, so an outage of half the loss time can already reach the limit |
 | Start | Monitoring starts when the apply returns. The time of the apply is not taken from the period and counts no loss |
@@ -768,11 +768,11 @@ None to add. `golang.org/x/crypto/ssh` implements RFC 4254, not Ze. The two rule
 | `commit-monitored-new-login-blocked` | `test/plugin/commit-monitored-new-login-blocked.ci` | AC-27, in the namespaces of the route test: a firewall rule keeps the open session and drops new connections to the SSH port | |
 | `commit-monitored-kept` | `test/plugin/commit-monitored-kept.ci` | A harmless change is permanent after the period and after a restart | |
 | `commit-monitored-ze-ssh` | `test/plugin/commit-monitored-ze-ssh.ci` | The same from `ze ssh`, with the state on the message line | |
-| `commit-monitored-quit` | `test/plugin/commit-monitored-quit.ci` | Each answer to the question, and a killed client | |
+| `commit-monitored-quit` | `test/plugin/commit-monitored-quit.ci` | Each answer to the question, and a killed client. The daemon logs that the connection closed, and never that it counted losses | |
 | `commit-monitored-settings` | `test/plugin/commit-monitored-settings.ci` | AC-8: an outage longer than the default loss time survives a higher limit | |
 | `commit-monitored-operator-settings` | `test/plugin/commit-monitored-operator-settings.ci` | AC-23: the operator's higher limit survives an outage that the router's own limit would not | |
 | `commit-monitored-crash` | `test/plugin/commit-monitored-crash.ci` | AC-15: the daemon is killed, and the next start runs the earlier configuration | |
-| `commit-monitored-long-command` | `test/plugin/commit-monitored-long-command.ci` | AC-21 | |
+| `commit-monitored-long-command` | `test/plugin/commit-monitored-long-command.ci` | AC-21: a ping that gets no reply, so it lasts longer than the loss time | |
 | `commit-monitored-other-session` | `test/plugin/commit-monitored-other-session.ci` | AC-12 and AC-13: another session of the owner accepts, and another user is refused | |
 | `commit-monitored-refused` | `test/plugin/commit-monitored-refused.ci` | The refusals of AC-5, AC-6, AC-19 and AC-25 leave the running configuration unchanged. The client that is not Ze's is a Go SSH client in the fixture, which announces nothing. It connects from the operator's namespace, so that it meets the refusal of AC-5 and not the loopback refusal: the test asserts the words of AC-5, then a later command on the same connection. The loopback case is a second session, which asserts the words of AC-6. OpenSSH itself was not run | |
 | `commit-monitored-risk` | `test/plugin/commit-monitored-risk.ci` | AC-32 for a static route in the default instance, and the risk half of AC-19: `commit now` is refused with a risk warning, then `commit monitored 6` applies and keeps the same change | |
@@ -796,7 +796,7 @@ It follows `test/plugin/vrf-mgmt-move-confirmed.ci`: real SSH over veth links be
 | 4. The router rolls back early | The kernel route shows 192.0.2.2 again less than 30 seconds after the commit, so the end of the period cannot be the cause |
 | 5. The open session comes back | The same `ze cli` shows "Connectivity lost" and answers a command |
 | 6. Remote access is restored | A new login from the operator works, and the running and stored configurations hold 192.0.2.2 |
-| 7. The router restarts | It still runs the earlier configuration, and no window is open |
+| 7. The router restarts | It still runs the earlier configuration, no window is open, and the log does not say that the start reverted an unconfirmed commit |
 
 The test waits on state, never on a fixed time. Step 3 and step 4 race with a fast revert, so the test sets `loss-limit 10` to keep the broken state visible for about 10 seconds. To prove that the test can fail, the decision on heartbeat losses is disabled once: step 4 must then fail, because the route stays wrong past 30 seconds. The login count cannot revert it instead, because it moves only on an answer and the broken route lets none through. In the same way the decision on login losses is disabled once for `commit-monitored-new-login-blocked.ci`, where every heartbeat is answered.
 
@@ -1044,11 +1044,213 @@ C-4 allows `ze config edit <name>` too. That is the agent's reading: it is the s
 - [ ] Boundary tests for all numeric inputs
 - [ ] Functional tests for the end-to-end behavior
 
+## Implementation Summary
+
+### What Was Implemented
+- `2519e62cd6`: a risk check judges the route of the operator's own session by its owner in the Loc-RIB, and `show route lookup` names the route that matches.
+- `8b491298c6`: the record that the `environment` block is legacy.
+- `ad4957671d`: `commit monitored`, the heartbeat on both ends, its settings, and what the operator sees.
+- `b48e9b665d`, the closure: two fixes of the window, which Run 1 of the review found (code-1 and code-2), and stricter checks in three network tests after Run 2 (ev-1, note-4 and note-5).
+
+### Bugs Found/Fixed
+- A candidate that stayed staged after a Ze defect: `TestStagedReloadRevertCanFollowADefect`, `TestMonitoredCommitStoppedInItsReloadIsUndone`.
+- No risk warning for the route of the session: the `verify_risk_owner_test.go` files, `commit-monitored-risk.ci`.
+- code-1, a client that never names the apply held the window open for ever: `TestMonitoredWindowEndsWhenNoAnswerNamesItsApply`.
+- code-2, a closed connection was noticed only at the next heartbeat: `TestMonitoredWindowConnectionClosedBetweenHeartbeats`.
+
+### Documentation Updates
+- The rows of `### Public Pages` were updated by `ad4957671d`, and those on the route lookup by `2519e62cd6` too.
+- The closure, in `b48e9b665d`: `docs/architecture/ssh/README.md` ("The router's end", what a closed connection does), and a pinned link to `ad4957671d` in `website/data/comparisons/nos.json` and `website/compare/nos/management.md`.
+- `./le doc check all`, 2027-01-02: red for one reason that is not this work, the wiki text of `show metrics pool`.
+- Read against the change and still right, so named under `checked` in the fragment: `docs/features/configuration.md`, `website/faq/faq.md`, `website/compare/bgp/projects.md`, `website/use-cases/fleet-management/index.md`, `website/zeledon/index.html`.
+- Wiki pages behind until the next sync: `editor-workflow.md`, `cli.md`, `cli-tour.md`, `glossary.md`, `comparison.md`, and other pages that name `commit confirmed` alone, such as `firewall.md` and `command-reference.md`.
+
+### Deviations from Plan
+- **No stress run.** Step 6 of `ze-test` asks for repeated runs of each new network test under load. It was not done. The tests need Linux and root, and the runner of the Mac runs each test once in a guest and cannot repeat it. So nothing shows how they behave on a loaded machine.
+- **OpenSSH was not run.** The guest has no `ssh` program. A Go client that announces nothing stands for it.
+- AC-32 for OSPF, IS-IS, BGP, a default route and a network instance is proven by unit tests alone. `commit-monitored-risk.ci` covers a static route in the default instance.
+- The closure changed one rule of "Login attempts": once the period is over, an answer that names another apply counts as "not yet".
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| approach | The window ignored every answer that named another apply, with no limit in time | A client that always names another one kept the window open for ever, and every other user was refused | Run 1 of the closure review | code-1 |
+| approach | The spec said that a closed connection reverts at once, and the code looked only when it sent a heartbeat | With an interval of 60 the change stayed for up to a minute | Run 1 of the closure review | code-2 |
+| escalation | The run `q7-risk` was reported green | Its log ends in a panic of the test runner at its start, from uncommitted work on IPsec, and no test ran. `lab-exit 0` is the exit of the virtual machine. `command-exit 2` is that of the test | The closure read the log | The test ran again after the fixes: `job-q9-risk`, 1/1 PASS |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| Apply at once, and keep the earlier configuration | Done | `internal/component/config/confirm/confirm.go` `Window.open`, `applyArmed` | |
+| Heartbeats with the Ze client | Done | `internal/component/ssh/heartbeat.go` `heartbeatSender`, `internal/component/cli/sshclient/heartbeat_client.go` `HeartbeatResponder` | |
+| A new login after the change, closed once it worked | Done | `internal/component/cli/sshclient/answer.go` `loginAgain` | |
+| Early rollback | Done | `internal/component/config/confirm/watch.go` `answered`, `intervalEnded`, and `Window.lose` | |
+| Keep at the end | Done | `internal/component/config/confirm/monitored.go` `Window.keep` | |
+| First defect, the staged candidate | Done | `internal/component/config/confirm/store.go` `StagedReloadRevert`, `internal/component/cli/model_commands_commit.go` `reloadStagedCommit` | The other writers are in Work Not Done |
+| Second defect, the risk warnings | Done | `internal/component/iface/verify_risk.go` `selectedRouteOwner`, and the risk check of each of the four protocols | |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 to AC-33 | Done | The table "AC Verified" below, one row for each | AC-5 is not proven for OpenSSH itself |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| The tests of the Unit Tests table | Done | Found by name on 2027-01-02, each in the package that its row implies | |
+| The 12 network tests | Done | `test/plugin/commit-monitored-*.ci` | Run again after the fixes, 1/1 PASS each: `job-q9-risk`, `job-q9-new-login-blocked`, `job-q9-kept`. Final runs of the three that Run 2 changed: `job-q11-quit`, `job-q10-route-loss`, `job-q10-long-command`, 1/1 PASS each |
+| `commit-monitored-refused.wb` | Done | `test/web/commit-monitored-refused.wb` | |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| The directories of "Subsystems changed" | Done | `git show --stat` of the two feature commits names files in them |
+
+### Audit Summary
+- **Total items:** 33 criteria, 12 stories, 7 requirements
+- **Done:** all
+- **Partial:** none
+- **Skipped:** none
+- **Changed:** the Deviations above
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| A change that cuts the operator off is rolled back within seconds, not at the end | functional, in a Linux guest | `commit-monitored-route-loss.ci`, green in `job-q10-route-loss`. With the decision on losses switched off it fails at the step that waits for the earlier route (`job-red-intervals`) |
+| A change that blocks only new logins is rolled back | functional | `commit-monitored-new-login-blocked.ci`, green in `job-q9-new-login-blocked`, and red in `job-red-logins` with the decision on logins switched off |
+| A good change is kept with no second command | functional | `commit-monitored-kept.ci`, `job-q9-kept` |
+| It works from `ze ssh` too | functional | `commit-monitored-ze-ssh.ci`, `job-q3-ze-ssh` |
+| `commit confirmed` is unchanged | functional | The `session-editor-commit*` tests in `job-u1-grammar`. `git show ad4957671d` edits the grammar test alone |
+| A plain commit warns before it cuts the operator's own route | functional and unit | `commit-monitored-risk.ci`, green in `job-q9-risk`. The owner tests of the four protocols, green in `job-u6-static`, `-ospf`, `-isis`, `-bgp` |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| A panic inside the transaction coordinator can leave a part applied, and the answer says that Ze rolled back | It is a defect of the reload that every commit shares | `plan/release/fixes/spec-commit-stopped-by-a-defect-is-undone.md` |
+| `commit confirmed` keeps a part-applied change until its deadline | This spec leaves `commit confirmed` alone | `plan/release/fixes/spec-commit-stopped-by-a-defect-is-undone.md` |
+| The candidate of a commit from the web editor, an API, an upload or the fleet hub stays staged after a Ze defect | Only the commits of an SSH session were in scope | `plan/release/fixes/spec-commit-stopped-by-a-defect-is-undone.md` |
+
 ## Review Gate
 
-### Run 1 (initial)
+| Field | Value |
+|-------|-------|
+| Artifact | `tmp/review/commit-monitored-de9a1fef-90c5-4747-b6fb-8caded19dfff.md` |
+| `./le spec review check` | OK |
+| Rounds | 2 |
+| Reviewer lenses used | logic and wiring; security, a hostile client and lifetimes; messages, pages and evidence |
+
+### Run 1 (2027-01-02, the closing agent, over the three commits)
 | # | Severity | Finding | Location | Status |
 |---|----------|---------|----------|--------|
+| code-1 | ISSUE | A client that answers each heartbeat and always names another apply is never judged. No loss counts, the login never counts, and the end of the period sends nothing. The window stays open for ever, every other user is refused, and the heartbeats hold the SSH session open | `watch.loginFailed`, `internal/component/config/confirm/watch.go` | fixed, settled by Run 2 |
+| code-2 | ISSUE | A connection that closes between two heartbeats is noticed at the next one. With an interval of 60 the change stays for up to a minute. AC-11 and the guide say "at once" | `watch.exchangeHeartbeats`, `internal/component/config/confirm/watch.go` | fixed, settled by Run 2 |
+| proof-1 | ISSUE | `job-q7-risk` holds no test run. The OSPF and IS-IS checks changed after the last green run, and the final build was never run against `commit-monitored-risk.ci` | `job-q7-risk-4906cfb5.log` | settled: `job-q9-risk-4906cfb5.log`, 1/1 PASS |
+| note-1 | NOTE | The comment of `SessionRoute` does not say that an absent owner is unknown. `docs/plugin-development/protocol.md` does | `pkg/plugin/rpc/types.go` | recorded |
+| note-2 | NOTE | A client can lie about its new login. It can only keep a change that its user may keep with `commit accept` | `monitoredHeartbeat.Exchange`, `internal/component/ssh/heartbeat.go` | recorded |
+
+Style pass: done on the changed Go files that Run 1 read. The one new `panic` near a socket is in `keepAnnouncement` (`internal/component/ssh/heartbeat.go`). The SSH library stores the connection before it serves a request (`Server.handleConn`, `vendor/charm.land/ssh/server.go`), so a peer cannot reach it.
+
+Checked and sound: the window's worker never waits for an answer. The goroutine of a watch ends with the watch, and the sender ends with its connection. Each refusal of `monitoredSession.Admit` comes before the record is saved. A daemon that stops ends the window before the SSH server (`fenceCommitReloads`, `cmd/ze/hub/main_reload.go`), so a stop is no lost connection.
+
+### Run 2 (2027-01-02, an independent reviewer, `af123a84585fdf981`)
+code-1 and code-2 are settled. Run 2 found 0 BLOCKER and 1 ISSUE.
+
+| # | Severity | Finding | Location | Status |
+|---|----------|---------|----------|--------|
+| ev-1 | ISSUE | The test of a closed connection could also pass when the daemon rolls back by counting losses, so it did not prove AC-11 | `test/plugin/commit-monitored-quit.ci` | fixed: `job-q11-quit`, 1/1 PASS |
+| note-3 | NOTE | Comments of the watch no longer matched the code after the fixes of code-1 and code-2 | `internal/component/config/confirm/watch.go` | corrected |
+| note-4 | NOTE | The route test did not check that the restart had no open window to revert | `test/plugin/commit-monitored-route-loss.ci` | it now rejects "reverted an unconfirmed commit" |
+| note-5 | NOTE | The long-command test did not check that the ping got no reply, which is what makes it outlast the loss time | `test/plugin/commit-monitored-long-command.ci` | it now waits for `"received":0` |
+| note-6 | NOTE | A hostile client can prolong its own window by a few loss times after the period. It could already do so with `force` | `watch.loginFailed`, `internal/component/config/confirm/watch.go` | recorded |
+
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| code-1 | ISSUE | The window that never ends | `watch.loginFailed` | Once the period is over, an answer that does not name this apply counts as "not yet", so the loss limit ends the window. `TestMonitoredWindowEndsWhenNoAnswerNamesItsApply` |
+| code-2 | ISSUE | The late notice of a closed connection | `watch.exchangeHeartbeats`, `monitoredSession.admitClient` | `Monitor.Closed` carries the end of the connection to the watch. `TestMonitoredWindowConnectionClosedBetweenHeartbeats`, `TestHeartbeatOnClosedConnection` |
+| ev-1 | ISSUE | The test that could pass by counting losses | `test/plugin/commit-monitored-quit.ci` | The daemon must log "the connection of the session closed", and never "heartbeats in a row got no answer". `job-q10-quit` then failed for a fault of the test: the terminal joined Escape to the next letter. The fixture has a new key step, `enter`, and the script presses it between the two |
 
 ### Final status
-- [ ] `/ze-review` returned only NOTEs (or nothing)
+- [x] `/ze-review` returned only NOTEs (or nothing)
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| `test/plugin/commit-monitored-*.ci` | Yes, 12 files | `ls`, 2027-01-02: crash, kept, long-command, new-login-blocked, operator-settings, other-session, quit, refused, risk, route-loss, settings, ze-ssh |
+| `test/web/commit-monitored-refused.wb` | Yes | `ls`, 1.6K |
+| The new Go files of `internal/component/config/confirm`, `internal/component/ssh` and `internal/component/cli/sshclient` | Yes | Read on 2027-01-02 |
+| `plan/release/fixes/spec-commit-stopped-by-a-defect-is-undone.md` | Yes | Written by this closure |
+
+### AC Verified (grep/test)
+The logs are in `tmp/session/2027-01-01-124540/scratch`. Green after code-1 and code-2: `job-u9-confirm`, `job-u9-ssh`, `job-u9-cli`, `job-u9-hub`, and the lint runs `job-l9-internal-component-config-confirm` and `job-l9-internal-component-ssh`. With its fix taken out, each test of the two fixes fails: `TestMonitoredWindowConnectionClosedBetweenHeartbeats` in `job-red2-closed`, `TestMonitoredWindowEndsWhenNoAnswerNamesItsApply` in `job-red2-named`, and `TestHeartbeatOnClosedConnection` in `job-red2-field`. The fixes are back in place, and `job-u10-confirm` and `job-l10-confirm` are green after that. Run 2 then changed three network tests, and their final runs are `job-q11-quit`, `job-q10-route-loss` and `job-q10-long-command`.
+
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1 | Kept with no command | `job-q9-kept` PASS; `TestMonitoredWindowKeepsAtEnd` |
+| AC-2 | Rolled back at the loss limit | `job-q10-route-loss` PASS; `TestMonitoredWindowRevertsAtLossLimit` |
+| AC-3 | An answer sets the count to zero | `TestMonitoredWindowAnswerResetsLosses`; `job-q3-settings` PASS |
+| AC-4 | The last heartbeat decides | `TestMonitoredWindowSilentAtEnd`, `TestMonitoredWindowLateAnswerIsNotTheLast` |
+| AC-5 | Refused with no heartbeat | `job-q4-refused` PASS, `job-u1-web-draft` PASS. Not OpenSSH itself |
+| AC-6 | Refused from the router itself | `job-q4-refused` PASS; `TestMonitoredSessionFromRouterRefused` |
+| AC-7 | The range of the seconds | `TestParseCommitMonitored`, `TestMonitoredPeriodLongerThanLossTime` |
+| AC-8 | The router's settings with no restart | `job-q3-settings` PASS; `TestRouterHeartbeatFollowsReload` |
+| AC-9 | The message line | `TestMessageLineShowsHeartbeat`; `job-q3-ze-ssh` PASS |
+| AC-10 | The question at quit | `job-q11-quit` PASS; `TestQuitQuestionDuringMonitoredCommit`, `TestQuitQuestionInLocalClient` |
+| AC-11 | A killed client reverts at once | `job-q11-quit` PASS, which since ev-1 checks the reason of the rollback. Between two heartbeats: `TestMonitoredWindowConnectionClosedBetweenHeartbeats` in `job-u9-confirm` |
+| AC-12 | Accept and abort from any session | `job-q7-other-session` PASS; `TestMonitoredWindowAcceptAndAbort` |
+| AC-13 | Other writers are refused | `job-q7-other-session` PASS; `TestMonitoredWindowRefusesOthers`, `TestDaemonImportNamesTheOpenCommit` |
+| AC-14 | A forced commit inside the window | `TestMonitoredWindowNesting` |
+| AC-15 | A restart reverts | `job-q7-crash` PASS; `TestMonitoredWindowStopLeavesTheRecord` |
+| AC-16 | A failed revert is never a keep | `TestMonitoredWindowRevertFailureIgnoresAnswers` |
+| AC-17 | A record that cannot be removed | `TestMonitoredWindowKeepFailureRetries` |
+| AC-18 | A Ze defect in the apply | `TestMonitoredCommitStoppedByADefectIsUndoneAtOnce` and the four tests beside it; `job-u7-cli` for the real store |
+| AC-19 | Passes the risk gate, not the lockout | `job-q9-risk` and `job-q4-refused` PASS; `TestMonitoredOriginPassesRiskNotLockout` |
+| AC-20 | The other commits are unchanged | `job-u1-grammar`, `job-u9-confirm` |
+| AC-21 | A long command costs no loss | `job-q10-long-command` PASS, with a loss limit of 1 |
+| AC-22 | Nothing counts during the apply | `TestMonitoredWindowCountsNothingDuringApply` |
+| AC-23 | The pair that waits longer applies | `job-q3-operator-settings` PASS; `TestHeartbeatTakesPairWithLongerDetection` |
+| AC-24 | A bad value on the operator's side | `TestOperatorHeartbeatSettings`, `TestAnnouncementOutOfRangeRefusesCommit` |
+| AC-25 | The idle timeout bounds the loss time | `job-q4-refused` PASS; `TestLossTimeBelowIdleTimeout` |
+| AC-26 | A client that never answers | `TestMonitoredWindowSilentClient`, `TestHeartbeatAnswersThatAreNone` |
+| AC-27 | A new login that is blocked | `job-q9-new-login-blocked` PASS; `TestMonitoredWindowNeedsNewLogin` |
+| AC-28 | The new login, once, then closed | `TestClientLogsInAgain`; `job-q9-kept` PASS |
+| AC-29 | A forced commit needs its own login | `TestForcedCommitNeedsItsOwnLogin` |
+| AC-30 | 3 refused logins and no more | `TestClientStopsAfterRefusedLogins` |
+| AC-31 | A late first answer | `TestMonitoredWindowCountsEachHeartbeatOnce` |
+| AC-32 | The risk warning names the real owner | `job-u6-static`, `-ospf`, `-isis`, `-bgp`, `job-u5-iface`; `job-nl-guest` PASS; `job-v1-vpp-fib-route-lookup` |
+| AC-33 | An unknown owner warns | The same unit logs, and `TestSessionRouteForJudgesUnknownOwner` in `job-r1-pkg-plugin-rpc` |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| `ze cli`, the route breaks | `test/plugin/commit-monitored-route-loss.ci` | Yes, `job-q10-route-loss`, and red in `job-red-intervals` |
+| `ze cli`, a harmless change | `test/plugin/commit-monitored-kept.ci` | Yes, `job-q9-kept` |
+| `ze cli`, new logins are dropped | `test/plugin/commit-monitored-new-login-blocked.ci` | Yes, `job-q9-new-login-blocked`, and red in `job-red-logins` |
+| `ze ssh` | `test/plugin/commit-monitored-ze-ssh.ci` | Yes, `job-q3-ze-ssh` |
+| A client that is not Ze's, and the web editor | `test/plugin/commit-monitored-refused.ci`, `test/web/commit-monitored-refused.wb` | Yes, `job-q4-refused` and `job-u1-web-draft` |
+| `commit now` on the session's own route | `test/plugin/commit-monitored-risk.ci` | Yes, `job-q9-risk` |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1 | confirmed | `TestClientAnswersHeartbeatOnly` |
+| A-2 | confirmed | The one daemon caller that waits for a global request is `heartbeatSender.send` |
+| A-3 | confirmed | `job-q10-route-loss`: the same session answers after the rollback |
+| A-4 | confirmed | `job-q9-risk`, `job-q4-refused` |
+| A-5 | confirmed | `TestClientLogsInAgain`, `job-q9-kept` |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| `docs/guide/config-editor.md`, "Commit Monitored" | `Window.judge`, `watch.answered`, `refusePeriod`, `refuseLossTime`, `MonitoredFor` and the other lines of the contract | Yes. "At once" for a closed connection is true with code-2 |
+| `docs/architecture/ssh/README.md`, the order of the checks | `monitoredSession.Admit`, `admitClient` | Yes |
+| `docs/architecture/config/transaction-protocol.md`, the limit of the coordinator | `reloadConfig`, `internal/component/plugin/server/reload.go` | Yes, read: the compensation and the running tree come after the coordinator |
+| RFC behavior: No | No RFC row. `golang.org/x/crypto/ssh` implements RFC 4254 | Yes |
+| Doctor check | `checkCommitStuck`, `internal/component/config/confirm/register_doctor_codes.go` | Yes. No runtime dependency is added |
