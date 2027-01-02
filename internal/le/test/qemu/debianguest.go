@@ -7,7 +7,7 @@
 // guest runs Ze's kernel, where the VRF driver is built in, so no other guest
 // can show Ze loading it. This guest answers two questions and no other: does Ze
 // find the module `vrf` absent, load it and then find it present, and does one
-// named test of policy routing pass on that kernel.
+// named test, of one of debianTestPackages, pass on that kernel.
 
 package testqemu
 
@@ -59,7 +59,7 @@ var debianImagePins = map[string]debianImagePin{
 
 // debianGuestParameters are the keywords `test qemu debian-guest` takes.
 var debianGuestParameters = []leaction.Parameter{
-	{Keyword: testKeyword, Kind: leaction.KindString, Help: "the policy routing Go test to run in the guest", Value: "TestName", Requirement: leaction.Required},
+	{Keyword: testKeyword, Kind: leaction.KindString, Help: "the policy routing or nftables Go test to run", Value: "TestName", Requirement: leaction.Required},
 	{Keyword: keywordTimeout, Kind: leaction.KindDuration, Help: helpGuestTimeout, Value: valueDuration, Requirement: leaction.Optional},
 }
 
@@ -69,8 +69,8 @@ func debianGuestLine(test string) string {
 }
 
 // runDebianGuestHere is `le test qemu debian-guest` over this checkout. It
-// refuses a test the package does not hold and a missing QEMU before it
-// downloads or builds anything.
+// refuses a test that not exactly one of debianTestPackages holds, and a missing
+// QEMU, before it downloads or builds anything.
 func runDebianGuestHere(args leaction.Arguments) (any, int) {
 	root, err := lepath.Root()
 	if err != nil {
@@ -94,7 +94,8 @@ func runDebianGuestHere(args leaction.Arguments) (any, int) {
 		return nil, 1
 	}
 	run := NewRun(root, options)
-	if err := run.debianGuestAdmits(test); err != nil {
+	pkg, err := run.debianGuestAdmits(test)
+	if err != nil {
 		leaction.ReportError(opererr.Wrap(err,
 			"the Debian guest cannot run "+test,
 			"the test, the image and QEMU are checked before anything is downloaded or built; the reason and its own fix follow",
@@ -104,7 +105,7 @@ func runDebianGuestHere(args leaction.Arguments) (any, int) {
 	ctx, cancel := guestContext()
 	defer cancel()
 	return admitQEMURun(ctx, root, typedArgv(debianGuestVerb, debianGuestParameters, args), func() (any, int) {
-		report, err := run.debianGuestInSlot(ctx, test)
+		report, err := run.debianGuestInSlot(ctx, test, pkg)
 		if err != nil {
 			leaction.ReportError(opererr.Wrap(err,
 				"the run of "+test+" in the Debian guest did not finish",
@@ -119,26 +120,29 @@ func runDebianGuestHere(args leaction.Arguments) (any, int) {
 	})
 }
 
-// debianGuestAdmits refuses what can be judged before any work starts.
-func (r *Run) debianGuestAdmits(test string) error {
+// debianGuestAdmits refuses what can be judged before any work starts, and
+// answers the package that holds test.
+func (r *Run) debianGuestAdmits(test string) (string, error) {
 	if _, pinned := debianImagePins[r.ops.GOARCH]; !pinned {
-		return opererr.New("the Debian guest does not support a "+r.ops.GOARCH+" host",
+		return "", opererr.New("the Debian guest does not support a "+r.ops.GOARCH+" host",
 			"Debian images are pinned for amd64 and arm64, and the guest runs the host's own architecture; use such a host",
 			"uname -m")
 	}
-	if err := debianTestExists(r.Tree, test); err != nil {
-		return err
+	pkg, err := debianTestPackage(r.Tree, test)
+	if err != nil {
+		return "", err
 	}
 	if _, err := r.ops.Look(runQEMUBinary(r.ops.GOARCH)); err != nil {
-		return opererr.Wrap(err, "QEMU is not installed: "+runQEMUBinary(r.ops.GOARCH)+" is missing",
+		return "", opererr.Wrap(err, "QEMU is not installed: "+runQEMUBinary(r.ops.GOARCH)+" is missing",
 			"the Debian guest is a QEMU virtual machine; the command below lists what this host lacks and how to install it",
 			"./le setup check")
 	}
-	return nil
+	return pkg, nil
 }
 
 // debianGuestInSlot downloads and builds what the guest needs, then boots it.
-func (r *Run) debianGuestInSlot(ctx context.Context, test string) (*DebianGuestReport, error) {
+// pkg is the package that holds test.
+func (r *Run) debianGuestInSlot(ctx context.Context, test, pkg string) (*DebianGuestReport, error) {
 	image, err := r.ensureDebianImage(ctx, debianImagePins[r.ops.GOARCH], debianGuestLine(test))
 	if err != nil {
 		return nil, err
@@ -147,23 +151,24 @@ func (r *Run) debianGuestInSlot(ctx context.Context, test string) (*DebianGuestR
 	if err != nil {
 		return nil, err
 	}
-	binary, err := buildDebianTest(ctx, r.Tree, r.ops.GOARCH)
+	binary, err := buildDebianTest(ctx, r.Tree, r.ops.GOARCH, pkg)
 	if err != nil {
 		return nil, err
 	}
 	return r.debianGuest(ctx, debianGuestRequest{image: image, ze: ze, testBinary: binary, test: test})
 }
 
-// buildDebianTest cross-builds the test binary of debianTestPackage, with the
-// tags the guests of `test qemu all` build it with, and answers its path.
-func buildDebianTest(ctx context.Context, root, goarch string) (string, error) {
+// buildDebianTest cross-builds the test binary of pkg, with the tags the guests
+// of `test qemu all` build it with, and answers its path. The path is the same for
+// each package: a run builds it again, and only one run holds the slot.
+func buildDebianTest(ctx context.Context, root, goarch, pkg string) (string, error) {
 	tags, err := testintegrationspec.IntegrationTags(root)
 	if err != nil {
 		return "", err
 	}
-	output := filepath.Join(root, filepath.Dir(GuestZeRel(goarch)), "policyroute.test")
-	argv := []string{"go", goTestVerb, "-c", tagsFlag, tags, "-o", output, debianTestPackage}
-	if err := crossBuildGuest(ctx, root, goarch, "qemu-build-debian-test", "the policy routing test", argv); err != nil {
+	output := filepath.Join(root, filepath.Dir(GuestZeRel(goarch)), filepath.Base(debianGuestTest))
+	argv := []string{"go", goTestVerb, "-c", tagsFlag, tags, "-o", output, pkg}
+	if err := crossBuildGuest(ctx, root, goarch, "qemu-build-debian-test", "the tests of "+pkg, argv); err != nil {
 		return "", err
 	}
 	return output, nil

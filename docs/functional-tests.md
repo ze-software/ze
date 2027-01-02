@@ -343,8 +343,8 @@ The Linux-only VRRP runtime `.ci` tests carry `option=needs-linux`: they skip on
 Darwin and unprivileged Linux, then run inside `./le test qemu all`.
 
 `./le test qemu debian-guest test <TestName>` boots Debian 13 with its own v6.12
-kernel. It proves that Ze loads the module `vrf`, and it runs one policy routing
-test there. No workflow runs it. See
+kernel. It proves that Ze loads the module `vrf`, and it runs one test of
+policy routing or of the nftables firewall there. No workflow runs it. See
 [The Debian 13 guest](architecture/testing/qemu-integration.md#the-debian-13-guest).
 <!-- source: internal/le/test/qemu/debianguest.go -- runDebianGuestHere -->
 

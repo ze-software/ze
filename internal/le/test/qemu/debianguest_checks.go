@@ -23,15 +23,20 @@ import (
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
+// debianTestPackages are the packages this guest runs a test of. Each has a test
+// whose answer can differ between Debian's kernel and Ze's.
+var debianTestPackages = []string{
+	"./internal/plugins/policyroute",
+	"./internal/plugins/firewall/nft",
+}
+
 const (
-	// debianTestPackage is the one package this guest runs a test of.
-	debianTestPackage = "./internal/plugins/policyroute"
 	// debianTestTimeout is Go's own bound on the test in the guest.
 	debianTestTimeout = "5m"
 
 	// The files the run writes in the guest, on its tmpfs.
 	debianGuestZe     = "/tmp/ze"
-	debianGuestTest   = "/tmp/policyroute.test"
+	debianGuestTest   = "/tmp/debian-guest.test"
 	debianGuestConfig = "/tmp/vrf.conf"
 
 	// debianVRFConfig is the smallest config that uses a VRF device.
@@ -282,29 +287,59 @@ func judgeGuestTest(test string) func(commandResult) error {
 	}
 }
 
-// debianTestExists refuses a name that is no Go test of debianTestPackage, before
-// any download or build.
-func debianTestExists(root, test string) error {
-	list := "grep -rhoE '^func Test[A-Za-z0-9_]+' " + debianTestPackage
+// debianTestPackage answers the one of debianTestPackages that holds test. It
+// refuses a name that is no Go test, one that no package holds, and one that more
+// than one holds.
+func debianTestPackage(root, test string) (string, error) {
+	// Without -h, grep puts the file, and so the package, before each name.
+	list := "grep -oE '^func Test[A-Za-z0-9_]+' " + strings.Join(debianTestPackages, "/*_test.go ") + "/*_test.go"
 	testName := strings.HasPrefix(test, "Test") && token.IsIdentifier(test)
 	if !testName {
-		return opererr.New("\""+test+"\" is not the name of a Go test",
+		return "", opererr.New("\""+test+"\" is not the name of a Go test",
 			"the Debian guest runs one top-level test by its exact name, without a pattern or a subtest; the command below lists the names",
 			list)
 	}
-	files, err := filepath.Glob(filepath.Join(root, debianTestPackage, "*_test.go"))
+	var holders []string
+	for _, pkg := range debianTestPackages {
+		holds, err := packageHoldsTest(filepath.Join(root, pkg), test)
+		if err != nil {
+			return "", err
+		}
+		if holds {
+			holders = append(holders, pkg)
+		}
+	}
+	switch len(holders) {
+	case 0:
+		return "", opererr.New("no package of the Debian guest has a test "+test,
+			"the Debian guest runs a test of one of these packages: "+strings.Join(debianTestPackages, ", ")+
+				"; the command below lists their tests",
+			list)
+	case 1:
+		return holders[0], nil
+	default:
+		return "", opererr.New("more than one package of the Debian guest has a test "+test,
+			"the name does not say which test to run, because each of these packages has one: "+strings.Join(holders, ", ")+
+				"; rename one of them. The command below lists the names in use",
+			list)
+	}
+}
+
+// packageHoldsTest answers whether a test file of the package in dir declares
+// test, whatever its build tags.
+func packageHoldsTest(dir, test string) (bool, error) {
+	files, err := filepath.Glob(filepath.Join(dir, "*_test.go"))
 	if err != nil {
-		return err
+		return false, err
 	}
 	for _, file := range files {
 		data, err := os.ReadFile(file) //nolint:gosec // a test file of this checkout
 		if err != nil {
-			return err
+			return false, err
 		}
 		if strings.Contains(string(data), "\nfunc "+test+"(") {
-			return nil
+			return true, nil
 		}
 	}
-	return opererr.New("the policy routing package has no test "+test,
-		"the Debian guest runs a test of "+debianTestPackage+" only; the command below lists them", list)
+	return false, nil
 }

@@ -17,6 +17,7 @@ import (
 	"time"
 
 	leaction "github.com/ze-software/ze/internal/le/le/action"
+	lepath "github.com/ze-software/ze/internal/le/le/path"
 )
 
 const debianFixtureImage = "a Debian image"
@@ -380,22 +381,97 @@ func TestDebianQuestions(t *testing.T) {
 	}
 }
 
-// VALIDATES: a name that is no test of the package, or no test name at all, is
-// refused before anything is downloaded or built.
-func TestDebianGuestRefusesAnUnknownTest(t *testing.T) {
-	root := t.TempDir()
-	dir := filepath.Join(root, debianTestPackage)
+const (
+	debianFixturePolicy   = "./internal/plugins/policyroute"
+	debianFixtureFirewall = "./internal/plugins/firewall/nft"
+)
+
+// writeDebianTestFile puts a Go test file with one test in pkg of the checkout
+// root.
+func writeDebianTestFile(t *testing.T, root, pkg, file, test string) {
+	t.Helper()
+	dir := filepath.Join(root, pkg)
 	if err := os.MkdirAll(dir, 0o750); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "a_test.go"), []byte("package a\n\nfunc TestGuard(t *testing.T) {}\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, file), []byte("package a\n\nfunc "+test+"(t *testing.T) {}\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// VALIDATES: a name that is no test of a package of this guest, or no test name
+// at all, is refused before anything is downloaded or built.
+func TestDebianGuestRefusesAnUnknownTest(t *testing.T) {
+	root := t.TempDir()
+	writeDebianTestFile(t, root, debianFixturePolicy, "a_test.go", "TestGuard")
 	for name, right := range map[string]bool{
 		"TestGuard": true, "TestGuar": false, "TestGone": false, "TestGuard/ipv6": false, "Test.*": false, "guard": false, "": false,
 	} {
-		if err := debianTestExists(root, name); (err == nil) != right {
+		if _, err := debianTestPackage(root, name); (err == nil) != right {
 			t.Errorf("test %q: %v, want accepted = %t", name, err, right)
+		}
+	}
+}
+
+// VALIDATES: the package that is built is the one that holds the named test. Two
+// files of one package that both hold it, one for each platform, are one package.
+// PREVENTS: a test binary of another package, which has no such test.
+func TestDebianGuestFindsThePackageOfTheTest(t *testing.T) {
+	root := t.TempDir()
+	writeDebianTestFile(t, root, debianFixturePolicy, "a_test.go", "TestGuard")
+	writeDebianTestFile(t, root, debianFixtureFirewall, "b_linux_test.go", "TestFlowtable")
+	writeDebianTestFile(t, root, debianFixtureFirewall, "b_other_test.go", "TestFlowtable")
+	for name, want := range map[string]string{"TestGuard": debianFixturePolicy, "TestFlowtable": debianFixtureFirewall} {
+		got, err := debianTestPackage(root, name)
+		if err != nil {
+			t.Errorf("test %q: %v", name, err)
+			continue
+		}
+		if got != want {
+			t.Errorf("test %q is in %s, want %s", name, got, want)
+		}
+	}
+}
+
+// VALIDATES: a name that no package holds, or that two hold, is refused with the
+// packages and a command that lists their tests.
+// PREVENTS: a guest that runs the test of the package that comes first in the
+// list, when the operator meant the other one.
+func TestDebianGuestRefusalNamesThePackages(t *testing.T) {
+	root := t.TempDir()
+	writeDebianTestFile(t, root, debianFixturePolicy, "a_test.go", "TestShared")
+	writeDebianTestFile(t, root, debianFixtureFirewall, "b_test.go", "TestShared")
+	for name, problem := range map[string]string{"TestGone": "no package", "TestShared": "more than one package"} {
+		pkg, err := debianTestPackage(root, name)
+		if err == nil {
+			t.Errorf("test %q was accepted, in %s", name, pkg)
+			continue
+		}
+		for _, want := range []string{
+			name, problem, debianFixturePolicy + ", " + debianFixtureFirewall,
+			"fix: grep ", debianFixturePolicy + "/*_test.go " + debianFixtureFirewall + "/*_test.go",
+		} {
+			if !strings.Contains(err.Error(), want) {
+				t.Errorf("test %q: the refusal lacks %q: %v", name, want, err)
+			}
+		}
+	}
+}
+
+// VALIDATES: each package of this guest is in the checkout and has test files.
+// PREVENTS: a package that moved, whose tests are then refused as unknown.
+func TestDebianGuestPackagesHoldTests(t *testing.T) {
+	root, err := lepath.Root()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, pkg := range debianTestPackages {
+		files, err := filepath.Glob(filepath.Join(root, pkg, "*_test.go"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(files) == 0 {
+			t.Errorf("%s has no test file in this checkout", pkg)
 		}
 	}
 }
