@@ -48,10 +48,12 @@ func nextHopFromAttributes(attrs *attribute.AttributesWire) []byte {
 		return nil
 	}
 	attr, err := attrs.Get(attribute.AttrNextHop)
+	// refuse-by-default: guards installStructuredNLRIs -- it stores no route of an UPDATE without a next hop
 	if err != nil {
 		return nil
 	}
 	nhop, ok := attr.(*attribute.NextHop)
+	// refuse-by-default: guards installStructuredNLRIs -- it stores no route of an UPDATE without a next hop
 	if !ok {
 		return nil
 	}

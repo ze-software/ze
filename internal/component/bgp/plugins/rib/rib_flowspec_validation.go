@@ -279,6 +279,7 @@ func flowSpecAuthorized(flow *flowSpecRoute, unicast []flowSpecUnicast) bool {
 		// A path that is absent or cannot be read establishes none either.
 		var room [storage.ASPathRoom]byte
 		data, err := flow.entry.AppendASPath(room[:0])
+		// refuse-by-default: guards flowSpecAuthorized -- false refuses the rule, which a path that cannot be read must not authorize
 		if err != nil {
 			return false
 		}
