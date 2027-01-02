@@ -1,0 +1,93 @@
+# Test: a ze that was killed leaves its IPsec rules in the Linux kernel, `ze doctor` names them,
+#       and `ze ipsec hold remove` takes them out
+# Question: Through the real `ze` CLI and the real kernel, does the command refuse beside the
+#           running engine, does the doctor report the rules only once that engine is gone, and
+#           is the kernel free of them afterwards?
+#           Unit tests drive the handler with a stand-in, and the Go integration tests load the
+#           backend by hand; only this test proves that the engine takes the sign, that a kill
+#           frees it, and that the root command and the doctor check are linked into `ze`.
+# Spec: spec-ipsec-rules-outlive-a-planned-restart AC-1, AC-2, AC-3
+# VALIDATES: the refusal with the process and the commit, the finding
+#            doctor-ipsec-old-rules-kept, the list of what went, and a second run that finds
+#            nothing.
+# PREVENTS: a command that takes the rules of a running engine, and a host that drops traffic
+#           by rules that no Ze names.
+
+# Real XFRM rules, so this SKIPs without CAP_NET_ADMIN and runs as root in the QEMU guest.
+# bpf: the default `vpn ipsec application-override deny` loads a cgroup setsockopt guard.
+option=needs-linux:caps=net-admin,bpf
+# The rules and the sign belong to the network namespace, so no other real-XFRM test may run.
+option=exclusive:group=ipsec-xfrm
+option=env:var=ze_test_ike_port:value=$PORT2
+option=env:var=ze_log_ike:value=info
+option=timeout:value=60s
+
+tmpfs=router.conf:terminator=EOF_CONF
+vpn {
+	ipsec {
+		unmatched bypass
+		esp-group esp-default {
+			lifetime 3600
+			proposal 1 {
+				encryption aes256
+				hash sha256
+			}
+		}
+		ike-group ike-default {
+			key-exchange ikev2
+			lifetime 28800
+			proposal 1 {
+				dh-group 14
+				encryption aes256
+				hash sha256
+			}
+		}
+		site-to-site {
+			peer branch {
+				ike-group ike-default
+				esp-group esp-default
+				connection-type respond
+				local-address 127.0.0.2
+				remote-address 127.0.0.1
+				mode tunnel
+				traffic-selector 1 {
+					local {
+						prefix 198.18.244.0/24
+					}
+					remote {
+						prefix 198.18.245.0/24
+					}
+				}
+				authentication {
+					mode pre-shared-secret
+					pre-shared-secret test-key-1234
+				}
+			}
+		}
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:exec=ze start router.conf:name=router:ready=ike engine configured
+
+# Beside the engine: nothing changes, and the operator reads the process and the commit.
+cmd=foreground:seq=2:exec=ze ipsec hold remove:exit=1
+expect=stderr:contains=the IPsec rules stay in the kernel, because process
+expect=stderr:contains=delete vpn ipsec
+cmd=foreground:seq=3:exec=ze doctor config router.conf | json
+reject=stdout:contains=doctor-ipsec-old-rules-kept
+
+cmd=stop:seq=4:name=router:signal=kill
+
+cmd=foreground:seq=5:exec=ze doctor config router.conf | json
+expect=stdout:contains=doctor-ipsec-old-rules-kept
+expect=stdout:contains=sudo ze ipsec hold remove
+
+# The hold of the tunnel that never came up is the rule that drops.
+cmd=foreground:seq=6:exec=ze ipsec hold remove:exit=0
+expect=stdout:contains=removed policy out discard 198.18.244.0/24 -> 198.18.245.0/24
+
+cmd=foreground:seq=7:exec=ze ipsec hold remove:exit=0
+expect=stdout:contains=The kernel holds no IPsec rules of Ze
+cmd=foreground:seq=8:exec=ze doctor config router.conf | json
+reject=stdout:contains=doctor-ipsec-old-rules-kept

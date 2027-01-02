@@ -1,0 +1,101 @@
+# Test: a planned restart of Ze, and one of the plugin `ike`, leave the IPsec rules in the Linux
+#       kernel until the next engine has its own in, and a stop after both leaves none
+# Question: Through the real `ze` CLI and the real kernel, are the rules there while no Ze runs,
+#           does the next engine take them over, and does an announced stop then take out every
+#           one of them?
+#           Unit tests drive the end and the takeover with a stand-in, and the Go integration tests
+#           call the backend by hand. Only this test proves that the drain of `request restart`
+#           reaches the engine before its connection closes, and that the restart of the plugin
+#           leaves the rules for an engine in the same process.
+# Spec: spec-ipsec-rules-outlive-a-planned-restart AC-4, AC-8
+# VALIDATES: the finding doctor-ipsec-old-rules-kept between two Ze, the takeover by both kinds
+#            of restart, the tunnel's own hold afterwards, and a kernel without a rule of Ze after
+#            `SIGTERM`.
+# PREVENTS: a restart that takes the rules out, so that the traffic of a tunnel leaves in the clear,
+#           and a stop after a takeover that leaves the router shut.
+#
+# MUTATION: `case rpc.DrainKindRestart: return rulesGo` in rulesAtEnd (engine_end.go) makes step 5
+# red. `case rpc.DrainKindStop: return rulesStay` makes steps 11 and 12 red.
+
+# Real XFRM rules, so this SKIPs without CAP_NET_ADMIN and runs as root in the QEMU guest.
+# bpf: the default `vpn ipsec application-override deny` loads a cgroup setsockopt guard.
+option=needs-linux:caps=net-admin,bpf
+# The rules and the sign belong to the network namespace, so no other real-XFRM test may run.
+option=exclusive:group=ipsec-xfrm
+option=env:var=ze_test_ike_port:value=$PORT2
+option=env:var=ze_log_ike:value=info
+option=env:var=ze.ssh.username:value=admin
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.ssh.port:value=$PORT
+option=timeout:value=120s
+
+tmpfs=router.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true
+		server main {
+			ip 127.0.0.1;
+			port $PORT;
+		}
+	}
+}
+vpn {
+	ipsec {
+		unmatched bypass
+		esp-group esp-default { lifetime 3600; proposal 1 { encryption aes256; hash sha256; } }
+		ike-group ike-default { key-exchange ikev2; lifetime 28800; proposal 1 { dh-group 14; encryption aes256; hash sha256; } }
+		site-to-site {
+			peer branch {
+				icmp-error-check false
+				ike-group ike-default
+				esp-group esp-default
+				connection-type respond
+				local-address 127.0.0.2
+				remote-address 127.0.0.1
+				traffic-selector 1 { local { prefix 198.18.244.0/24; } remote { prefix 198.18.245.0/24; } }
+				authentication { mode pre-shared-secret; pre-shared-secret test-key-1234; }
+			}
+		}
+	}
+}
+EOF_CONF
+
+cmd=background:seq=1:exec=ze start router.conf:name=first:ready=Ze running.
+cmd=foreground:seq=2:exec=le test fixture daemon/await-answer tunnel-hold "show vpn ipsec dataplane policy | json":exit=0
+
+# ── A restart of Ze ──
+
+cmd=foreground:seq=3:exec=ze cli -c "request restart":exit=0
+# The engine writes this line after the drain, as its last act, so the signal cannot cut the drain
+# short. Ze ends by itself, and the step waits for that.
+cmd=stop:seq=4:name=first:signal=term:await=the IPsec rules stay in force until the next IPsec engine has its own in
+
+# No Ze runs: the kernel holds the rules, and nobody uses them.
+cmd=foreground:seq=5:exec=ze doctor config router.conf | json
+expect=stdout:contains=doctor-ipsec-old-rules-kept
+
+cmd=background:seq=6:exec=ze start router.conf:name=second:ready=took over the IPsec rules that an earlier ze left in the Linux kernel
+cmd=foreground:seq=7:exec=le test fixture daemon/await-answer tunnel-hold "show vpn ipsec dataplane policy | json":exit=0
+
+# ── A restart of the plugin, in the same Ze ──
+
+cmd=foreground:seq=8:exec=ze cli -c "request plugin restart ike":exit=0
+# The role says that the engine which runs now holds the entry as its own.
+cmd=foreground:seq=9:exec=le test fixture daemon/await-answer tunnel-hold "show vpn ipsec dataplane policy | json":exit=0
+
+# ── A stop ──
+
+# The second Ze wrote this text only when its plugin restarted: a stop leaves no rule.
+cmd=stop:seq=10:name=second:signal=term:await=the IPsec rules stay in
+cmd=foreground:seq=11:exec=ze doctor config router.conf | json
+reject=stdout:contains=doctor-ipsec-old-rules-kept
+cmd=foreground:seq=12:exec=ze ipsec hold remove:exit=0
+expect=stdout:contains=The kernel holds no IPsec rules of Ze

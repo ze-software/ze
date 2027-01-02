@@ -1429,10 +1429,8 @@ until they start VPP through `ze`: `ipsec`, `fib-stale-sweep`, `traffic-interfac
 
 ### Tunnels through a VPP that ze starts from memory (`ipsec-wireguard-vpp-memory`)
 
-**Status, 2027-01-01:** the last run, on amd64 against real VPP v26.06 in the guest, passed
-the first three checks, IKE came up, and 5 of 5 echoes crossed the IPsec tunnel. It stopped
-at `cli-dataplane-readback`, because the lab did not expect the final entries of `ze` (above).
-The lab expects them now. No run has reached the later checks yet.
+**Status, 2027-01-02:** the whole run passed on amd64 against real VPP v26.06 in the guest.
+That CPU had no AES instructions, so `crypto-handler` had nothing to compare there.
 
 `./le test deployment vpp scenario ipsec-wireguard-vpp-memory` builds a `ze` that
 carries the cached VPP bundle and runs it without `ZE_FOLDER`, so VPP starts from
@@ -1494,14 +1492,15 @@ so a packet that no rule stops leaves in the clear and the capture shows it. The
 
 The check fails for as long as `ze` does not take over the SPD of the `ze` that was killed.
 VPP takes one SPD for each interface and refuses the second one. The report says so, with the
-message of `ze`. No run has reached this check yet.
+message of `ze`. It passed on 2 January 2027, and so did `ipsec-after-ze-killed-beside-entries`.
 
 **A restart of the plugin (`ipsec-plugin-restart`).** VPP forwards on while the plugin `ike` is
 away, so its rules have to stay in VPP until the next engine has its own in. The check reuses
 the steps above: the pings and the capture run to the end, the tunnel has to have new SAs within
 60 s, VPP is the same process and holds one SPD and the two new SAs alone, and the capture
-decides. It needs no systemd. `ze request restart` beside a VPP in its systemd unit has no check
-yet. No run has reached this check yet.
+decides. It needs no systemd. Before Ze kept its rules in VPP, two clear packets were on the
+cable. With them the check passed on 2 January 2027. `ze request restart` beside a VPP in its
+systemd unit has no check yet.
 
 `./le test deployment vpp scenario vpp-memory-without-readlink` is the run that shows
 what an unanswered `readlink` does. Its `ze` embeds a copy of the library in which one
@@ -4110,7 +4109,10 @@ Two scenarios ask whether a restart sends the traffic of a tunnel in the clear
 ([the rules that outlive ze](../ike/ipsec-8-ikev2-child-xfrm.md#the-rules-that-outlive-ze)).
 They use the networks and the counters of the scenarios above. Ze initiates one tunnel to the
 peer `branch`. An OSPFv3 entry with IPsec stands beside the tunnel, because both plugins write
-their policies through one backend. No run of either is recorded yet.
+their policies through one backend. Before Ze kept its rules over a restart, `ze request
+restart` put 67 clear packets on the wire (2 January 2027). Since it keeps them, both scenarios
+are green, and the tunnel was back about 4 seconds after that command and 2 seconds after the
+restart of the plugin.
 
 | Scenario | The configuration of Ze |
 |----------|-------------------------|

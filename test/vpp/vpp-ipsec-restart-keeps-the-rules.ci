@@ -1,0 +1,25 @@
+# Test: a restart of the plugin `ike` leaves the IPsec rules in force in VPP
+#
+# Question: when an operator restarts the plugin `ike` beside a VPP that runs on, does the next
+#           engine take the rules over, so that VPP holds one SPD, bound to the WAN interface
+#           the whole time?
+# Why a unit test cannot decide it: it needs the restart command of the daemon, which ends one
+#           engine and starts another in the same process, and the requests that VPP got in
+#           between.
+#
+# VALIDATES: spec-ipsec-rules-outlive-a-planned-restart AC-5 -- the SPD stays bound.
+# PREVENTS:  a restart of one plugin that sends the traffic of every tunnel in the clear.
+#
+# MUTATION: answering rulesGo for an unannounced end of an engine in service (rulesAtEnd,
+# engine_end.go) takes the SPD off the interface, and the log of VPP shows it.
+
+option=needs-linux
+option=needs-build-tag:value=ze_vpp:state=present
+option=needs-build-tag:value=ze_ike:state=present
+option=timeout:value=120s
+
+cmd=foreground:seq=1:exec=le test fixture vpp/vpp-ipsec-restart-keeps-the-rules --ssh-port=$PORT:timeout=110s
+expect=exit:code=0
+expect=stderr:pattern=OK: the restarted plugin took the IPsec rules over, and VPP holds one SPD
+reject=stderr:pattern=panic
+reject=stderr:pattern=ZE-OBSERVER-FAIL
