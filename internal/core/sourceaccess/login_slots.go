@@ -18,6 +18,8 @@ const (
 	loginGrace = 2 * time.Second
 	// loginWaitersMax is how many connections may wait for a login slot.
 	loginWaitersMax = 256
+	// loginWaitersPerSourceMax is how many waiting connections one source may hold.
+	loginWaitersPerSourceMax = 32
 	// loginWait is how long one waits.
 	loginWait = 10 * time.Second
 )
@@ -30,10 +32,11 @@ type LoginSlots struct {
 	max int
 	now func() time.Time
 
-	mu      sync.Mutex
-	held    []*loginSlot // oldest first
-	waiting int
-	freed   chan struct{} // closed when a slot frees, then replaced
+	mu              sync.Mutex
+	held            []*loginSlot // oldest first
+	waiting         int
+	waitingBySource map[netip.Addr]int
+	freed           chan struct{} // closed when a slot frees, then replaced
 }
 
 type loginSlot struct {
@@ -62,10 +65,13 @@ func (s *LoginSlots) Enter(ctx context.Context, conn net.Conn, full func()) (lea
 	if full != nil {
 		full()
 	}
-	if !s.startWaiting() {
+	if s.evictFor(slot) {
+		return func() { s.leave(slot) }, true
+	}
+	if !s.startWaiting(slot.source) {
 		return nil, false
 	}
-	defer s.stopWaiting()
+	defer s.stopWaiting(slot.source)
 	ctx, cancel := context.WithTimeout(ctx, loginWait)
 	defer cancel()
 	for {
@@ -119,20 +125,32 @@ func (s *LoginSlots) takeLocked(slot *loginSlot) bool {
 	return true
 }
 
-func (s *LoginSlots) startWaiting() bool {
+func (s *LoginSlots) startWaiting(source netip.Addr) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.waiting >= loginWaitersMax {
 		return false
 	}
+	if s.waitingBySource != nil && s.waitingBySource[source] >= loginWaitersPerSourceMax {
+		return false
+	}
+	if s.waitingBySource == nil {
+		s.waitingBySource = make(map[netip.Addr]int)
+	}
 	s.waiting++
+	s.waitingBySource[source]++
 	return true
 }
 
-func (s *LoginSlots) stopWaiting() {
+func (s *LoginSlots) stopWaiting(source netip.Addr) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.waiting--
+	if n := s.waitingBySource[source] - 1; n <= 0 {
+		delete(s.waitingBySource, source)
+	} else {
+		s.waitingBySource[source] = n
+	}
 }
 
 // next answers the signal of the next free slot, and when the oldest slot passes

@@ -123,3 +123,99 @@ func TestWaitersAreBoundedAndStop(t *testing.T) {
 		}
 	})
 }
+
+// VALIDATES: a full waiter pool never prevents a new source from evicting a
+// source that holds more slots or a slot past loginGrace.
+// PREVENTS: an attacker filling loginWaitersMax silent connections to lock out
+// legitimate logins even when slots are evictable.
+func TestAttackerWaitersDoNotBlockLegitimateEviction(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		slots := NewLoginSlots(2)
+		first, _, _ := enter(t, slots, "192.0.2.1:1")
+		_, _, _ = enter(t, slots, "192.0.2.1:2")
+		slots.waiting = loginWaitersMax
+
+		_, leave, ok := enter(t, slots, "192.0.2.2:1")
+		if !ok || !first.closed {
+			t.Fatalf("eviction blocked by waiter cap: ok=%v first.closed=%v", ok, first.closed)
+		}
+		leave()
+
+		single := NewLoginSlots(1)
+		stale, _, _ := enter(t, single, "192.0.2.10:1")
+		time.Sleep(loginGrace)
+		single.waiting = loginWaitersMax
+
+		_, leaveSingle, ok := enter(t, single, "192.0.2.20:1")
+		if !ok || !stale.closed {
+			t.Fatalf("stale slot eviction blocked by waiter cap: ok=%v stale.closed=%v", ok, stale.closed)
+		}
+		leaveSingle()
+	})
+}
+
+// VALIDATES: one source IP may hold at most 32 waiting connections, leaving
+// the rest of the global waiter pool available to other sources.
+// PREVENTS: one attacker IP exhausting all 256 global login waiters.
+func TestWaitersAreCappedPerSource(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const perSourceCap = 32
+		slots := NewLoginSlots(1)
+		_, leaveHeld, ok := enter(t, slots, "192.0.2.1:1")
+		if !ok {
+			t.Fatal("initial slot not granted")
+		}
+
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		attackerIP := netip.MustParseAddr("192.0.2.2")
+		done := make(chan bool, perSourceCap)
+		for i := range perSourceCap {
+			peer := netip.AddrPortFrom(attackerIP, uint16(1000+i)).String()
+			go func() {
+				leave, entered := slots.Enter(ctx, &loginConn{peer: peer}, nil)
+				if entered {
+					leave()
+				}
+				done <- entered
+			}()
+		}
+		synctest.Wait()
+
+		// The 33rd waiter from the same source must be refused immediately.
+		extraCtx, extraCancel := context.WithTimeout(ctx, time.Millisecond)
+		defer extraCancel()
+		extraStart := time.Now()
+		if leaveExtra, extraOK := slots.Enter(extraCtx, &loginConn{peer: "192.0.2.2:9999"}, nil); extraOK {
+			leaveExtra()
+			t.Fatal("source exceeded per-source waiter cap of 32")
+		}
+		if waited := time.Since(extraStart); waited != 0 {
+			t.Fatalf("33rd waiter waited %s instead of immediate refusal", waited)
+		}
+
+		// Another source must still be allowed to wait and claim the freed slot.
+		otherEntered := make(chan bool, 1)
+		go func() {
+			leave, entered := slots.Enter(t.Context(), &loginConn{peer: "192.0.2.3:1"}, nil)
+			if entered {
+				leave()
+			}
+			otherEntered <- entered
+		}()
+		synctest.Wait()
+
+		leaveHeld()
+		cancel()
+		for range perSourceCap {
+			<-done
+		}
+		if !<-otherEntered {
+			t.Fatal("second source was blocked from waiting")
+		}
+		synctest.Wait()
+		if slots.waiting != 0 || len(slots.waitingBySource) != 0 {
+			t.Errorf("waiter leak: waiting=%d bySource=%d", slots.waiting, len(slots.waitingBySource))
+		}
+	})
+}
