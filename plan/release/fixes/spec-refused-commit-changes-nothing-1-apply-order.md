@@ -2,13 +2,13 @@
 
 | Field | Value |
 |-------|-------|
-| Status | design |
+| Status | ready |
 | Scope | plugin |
 | Priority | P1 |
 | Subsystem | daemon |
 | Release reason | A commit that fails while it is applied is undone in no order, so a plugin can go back onto the backend of the refused commit. The owner ruled on 2027-01-01 that a commit that fails leaves everything as it was. |
 | RFC gaps | - |
-| Depends | `plan/release/fixes/spec-vrrp-follows-a-commit.md` lands before this one or with it ("Known Limitations") |
+| Depends | - |
 | Phase | - |
 | Handoff | - |
 | Updated | 2027-01-02 |
@@ -43,8 +43,8 @@ This spec builds that order for the plugins that apply whole sections, and the u
 Goal: plugins that apply whole sections apply in one order ("One order"). First come the plugins that the commit stops and that nothing else needs, then the others by their dependencies, then the routing protocols, and last what the commit stops and a kept plugin used. After a failure they go back in the reverse of that order, one at a time. A plugin that cannot go back restarts before the next one goes back.
 
 Not in this spec:
-- Plugins whose undo puts nothing back. This spec asks them to go back in their place in the order, and they keep what they applied. LDP is one (`plan/release/fixes/spec-ldp-follows-a-commit.md`). `ddos-local` (`pendingConfig.rollback` in `internal/plugins/ddos/local/register.go`), `vrrp` and `ntp` are others: their undo only drops the config that waits for its apply. VRRP has its own spec (`plan/release/fixes/spec-vrrp-follows-a-commit.md`). No spec owns the other two ("Known Limitations").
-- VRRP in a commit that moves its interface to another device, such as one that takes VPP away. It is the work of the same spec ("Known Limitations").
+- Plugins whose undo puts nothing back. This spec asks them to go back in their place in the order, and they keep what they applied. LDP is one (`plan/release/fixes/spec-ldp-follows-a-commit.md`). `ddos-local` (`pendingConfig.rollback` in `internal/plugins/ddos/local/register.go`) and `ntp` are others: their undo only drops the config that waits for its apply, and no spec owns them ("Known Limitations"). `vrrp` currently applies its groups in `groupKeeper.applyCommit` after acceptance (`plan/release/fixes/spec-vrrp-follows-a-commit.md`), so its undo only drops pending config too; after Thomas's 2027-01-02 ruling (`plan/records/ruling-a-commit-succeeds-only-when-its-work-is-done.md`), `spec-vrrp-follows-a-commit.md` will be redesigned after this spec lands so VRRP starts its groups inside the commit, undoes them on rollback, and fails the commit on refusal.
+- VRRP in a commit that moves its interface to another device, such as one that takes VPP away. While VRRP still applies in `groupKeeper.applyCommit` after acceptance, it runs after VPP has stopped; when `plan/release/fixes/spec-vrrp-follows-a-commit.md` is redesigned after this spec lands to start its groups inside the commit and fail the commit on refusal, it will own VRRP across that transition ("Known Limitations").
 - A commit that the hub rejects after every plugin accepted it. Its way back is the work of `plan/release/fixes/spec-refused-commit-changes-nothing-3-start-on-the-running-config.md`, and stays as it is today ("Known Limitations").
 
 ## Required Reading
@@ -122,6 +122,9 @@ Not in this spec:
 |----------|---------|--------------|-------------------|---------|-----------------------------------|
 | `docs/architecture/config/transaction-protocol.md` | Design decisions | decision of 2027-01-01 | "A commit or a reload that fails leaves everything as it was, so everything is checked before anything is changed. Thomas said (typed): "Yes, we should always have things left as they were if the commits fail. So we should check things beforehand to ensure that it's fine. I believe the protocol we have allows us to do multiple passes of checks if required". The rest of this row is the main session's reading, not his words: the rule holds for the kernel, VPP and every plugin, a plugin that the commit starts included; a check has no side effect, so a further pass is added where one pass cannot see everything; and a failure during the apply is undone to the same state" | departs | The new order makes VPP refuse a return that works today: one that moves the firewall back to VPP while the DDoS protection, or `anomaly shape`, still has a rule in it (R-3). The rejected commit then stays in part. It is under "Documents departed from". For the rest, this spec does one part of the decision: when a plugin fails while it applies, all are asked to go back, in the reverse order. Two parts stay as they are today, and child 3 does them: a plugin that the commit starts acts before the checks, and a commit that the hub rejects after every plugin accepted it can stay in part. Some plugins put nothing back when they are asked ("Known Limitations") |
 | `docs/architecture/config/transaction-protocol.md` | Design decisions | decision of 2026-04-07 | "Plugins apply a configuration change in the order they depend on each other, and undo it in the reverse order. A plugin starts to apply only after the plugins it depends on have finished. Plugins that do not depend on each other can apply at the same time. This is the design of 2026-04-07. On 2027-01-01 Thomas ordered (typed): "Put your design back where it should be and let's make sure that we have code, we follow the design". The wording of the order is the one of the page of 2026-04-07, shortened by the main session" | departs | The plugins that are kept or arrive apply dependencies first, and every undo is the reverse. Four groups apply before something they depend on, which the decision forbids: BGP filters before BGP, other kept plugins before the routing protocol they depend on, plugins that the commit stops ("One order"), and what lets go of a VPP that the commit takes away. All four are under "Documents departed from" |
+| `docs/architecture/config/transaction-protocol.md` | Design decisions | decision of 2027-01-02 | "A commit succeeds only when its work is done. When one part cannot be done, Ze refuses the whole commit, puts everything back, and says what failed, so that the operator can take that part out, commit the rest, and try that part again. Thomas was asked what a commit of a VRRP group does when the group cannot start yet: accept it and report the group that waits, refuse it, or only check first that VPP is connected. He was told that Ze accepts it today, and the main session recommended that. He answered: "We can never ever accept a commit and not do the work. That would be absolutely stupid because people expect the outcome to be there because the commit succeeded", and "we should refuse everything all back and then explain what failed so the customer can remove what failed, commit what work and try again with the section we failed. That's the only acceptable way we can do something"" | departs | R-7 preserves today's pre-existing `ErrBackendNotReady` wait for `traffic` while `interface` waits for VPP startup (when a commit turns VPP on and limits a VPP interface such as `uplink.100` that `interface` has not created yet, `traffic` accepts and warns with `doctor-traffic-pending` until the interface appears instead of refusing the commit; already recorded as open in `plan/records/ruling-a-commit-succeeds-only-when-its-work-is-done.md`). See "Documents departed from" |
+| `docs/architecture/config/transaction-protocol.md` | Design decisions | decision of 2027-01-02 | "keeps one exception: a commit with a missing network card is accepted, provided the commit's own answer names the missing card." | agrees | Missing-card behavior is unchanged by apply order |
+| `docs/architecture/config/transaction-protocol.md` | Design decisions | decision of 2027-01-02 | "keeps two exceptions for routing-dependent plugins: BGP filters keep applying before BGP" | agrees | BGP filters and the other kept plugins that depend on a routing protocol stay before it in part 2, as Thomas approved on 2027-01-02 (`plan/records/ruling-apply-order-routing-exceptions.md`) |
 | `docs/architecture/config/transaction-protocol.md` | Apply order | `internal/component/config/transaction` | "(`registry.TopologicalTiers`). Plugins in tier 0 have no dependencies in the" | agrees | Part 2 of the list comes from the three kinds of edge that this function reads. The server makes the list, because it knows which registration each process runs |
 | `docs/architecture/config/transaction-protocol.md` | Apply order | `internal/component/config/transaction` | "sections by participant name. So the deadline above is the sum of all budgets." | agrees | The sections get the order of the list. One node still applies at a time, so the deadline stays the sum |
 | `docs/architecture/config/transaction-protocol.md` | 1. Design Principles | `internal/component/config/transaction` | "The engine does not manage per-plugin dependency graphs at runtime." | departs | The engine orders the section applies by the graph it already has for starts and stops |
@@ -203,7 +206,7 @@ Not in this spec:
 | `docs/architecture/diagnostics/production-diagnostics.md` | Design decisions | decision of 2026-12-31 | "Proactive dataplane drift sweep interval is" | agrees | The drift check does not change |
 | `docs/architecture/diagnostics/production-diagnostics.md` | Design decisions | decision of 2026-12-31 | "`fib-kernel` `AF_MPLS` and `fib-vpp` (IP + MPLS)" | agrees | The drift check does not change |
 | `docs/architecture/diagnostics/production-diagnostics.md` | Design decisions | decision of 2026-12-31 | "Dataplane drift checks use one subsystem name" | agrees | The drift check does not change |
-| `docs/architecture/diagnostics/production-diagnostics.md` | Design decisions | decision of 2027-01-01 | "Drift is checked periodically, and by hand once" | agrees | The drift check does not change |
+| `docs/architecture/diagnostics/production-diagnostics.md` | Design decisions | decision of 2027-01-02 | "Automatic and general drift sweeps run periodically" | agrees | The drift check does not change |
 | `docs/architecture/plugin/feature-gates.md` | Design decisions | decision of 2026-12-19 | "`ze_exabgp` is a dependent gate of `ze_bgp`:" | agrees | No build tag changes |
 | `docs/architecture/plugin/feature-gates.md` | Design decisions | decision of 2026-12-21 | "Every shipped optional feature is default-on" | agrees | No build tag changes |
 | `docs/architecture/storage-backends.md` | Design decisions | decision of 2026-12-01 | "Configuration restore uses the active saved" | agrees | What a restore reads does not change |
@@ -220,6 +223,7 @@ Not in this spec:
 | `docs/plugin-development/metrics.md` | Design decisions | decision of 2027-01-01 | "beside a total, because Prometheus works it out" | agrees | No metric changes |
 | `docs/architecture/address-group-owner.md` | Design decisions | decision of 2026-12-11 | "Replace `firewall domain-group` with an address" | agrees | No address group changes |
 | `docs/architecture/address-group-owner.md` | Design decisions | decision of 2026-12-14 | "Move the bounded change log for sourced address" | agrees | No address group changes |
+| `docs/architecture/address-group-owner.md` | Design decisions | decision of 2027-01-02 | "When a downloaded address list (URL, DNS, country, or IRR) has no stored data at startup or after a clear" | agrees | Address-group cold-start handling is unchanged by apply order |
 | `docs/architecture/exabgp-bridge.md` | Design decisions | decision of 2026-12-04 | "A peer with `rib from disable` answers a route" | agrees | The bridge does not change |
 | `docs/architecture/exabgp-bridge.md` | Design decisions | decision of 2026-12-03 | "Use the 5.0 format for API 4 neighbor inspection." | agrees | The bridge does not change |
 | `docs/architecture/exabgp-bridge.md` | Design decisions | decision of 2026-11-23 | "An ExaBGP script is an ordinary bus endpoint" | agrees | The bridge does not change |
@@ -588,7 +592,9 @@ Three things give the operation that place:
 
 No routing protocol needs VPP to let go: what it had in VPP goes with VPP. Today VPP stops before them too, because every section that does not route comes before routing. The operation runs the same apply as the section of `vpp` does today (`cfgTx.Apply`), so what the stop itself does is unchanged.
 
-`vrrp` applies after `vpp` today, because of its name. No other plugin of part 2 was found that does. With this spec it applies before VPP stops, and can meet the TAP. A link event does not repair that: what `watchLinks` reports only starts or stops the state machine of a group. Only `engine.apply` makes the macvlan and the sockets of a group, and it runs at a commit. The cure is the work of `plan/release/fixes/spec-vrrp-follows-a-commit.md` ("Known Limitations").
+`vrrp` applies after `vpp` today, because of its name. No other plugin of part 2 was found that does. With this spec it applies before VPP stops, and that changes nothing: its apply only keeps the new groups (`groupKeeper.applyCommit`, `internal/plugins/vrrp/groupkeeper.go`). Its worker builds them when Ze has accepted the commit, when VPP has stopped and the card is back.
+
+A commit that removes the `vpp` block is accepted since 0755b01eae. Before it, `parseStartupSections` (`internal/component/vpp/startup_feature.go`) refused the empty section that Ze sends for a removed block, so only `enabled false` took VPP away.
 
 Whether Ze sets up the card itself when it comes back is the work of `plan/release/fixes/spec-iface-apply-on-device-appear.md`. Today that waits for the next commit.
 
@@ -629,9 +635,9 @@ Today the interfaces go back before VPP runs. Their apply is then owed, and when
 
 1. When VPP has started again since the commit applied, `switchBack` applies the earlier config as at a start, where nothing is there yet. Ze does the same after any restart of VPP (`oweFullApply`). The component counts the restarts already (`dataplaneEpoch`), but not while its config is on the kernel. It now counts those too, and the undo compares the count with the one from when the commit applied.
 2. When it went back to VPP, it tells the followers after that apply, also when VPP refused an interface, as after any restart. While the apply is owed it tells nobody, because the end of an owed apply does. The early signal of step 1 does not count as this one.
-3. Ze watches the interfaces of the backend that it goes back to. `backendFor` loads a backend for a commit and for its undo, and it starts the monitor of what it loads (`StartMonitor`), before the apply. A second start does nothing. When VPP does not answer yet, the connect event starts the monitor, as after any restart.
+3. **Done in 3421b10ce0.** Ze watches the interfaces of the backend that it goes back to. `backendFor` loads a backend for a commit and for its undo through `takeBackend` (`internal/component/iface/backend_switch.go`). That one ends the monitor of the old backend before the switch, and starts the monitor of the active one after it (`watchLinksOf`). When VPP does not answer yet, the connect event starts the monitor, as after any restart. Any other failure gives `doctor-iface-monitor` and does not fail the commit.
 
-**The third point also cures a fault of today.** Only a start of Ze and a new connection to VPP start the monitor (`OnConfigure`, `reconcileOnVPPEvent`). So after an accepted commit that moves the interfaces between the kernel and VPP, Ze hears no link that goes up or down, until VPP connects again or Ze restarts. On VPP, the next commit that adds an address also fails after 5 seconds, because it waits for the event of that address (`iface-add-address-settles-addr-added`). This is by reading, not run. Under the order of today the undo starts the monitor, because VPP connects after the interfaces are back. Under the new order VPP connects before, so without this point the undo would leave Ze deaf too.
+**The third point also cured a fault of an accepted commit.** Before it, only a start of Ze and a new connection to VPP started the monitor. So after a commit that moved the interfaces between the kernel and VPP, Ze heard no link that went up or down, until VPP connected again or Ze restarted. Under the new order VPP connects before the undo of the interfaces, so without this point the undo would leave Ze deaf too.
 
 | Question | Answer |
 |---|---|
@@ -649,7 +655,7 @@ Today the interfaces go back before VPP runs. Their apply is then owed, and when
 | `fib-vpp` | It opens its writer and sends every route again. A route over an interface that is not there is lost | It does the same again (`restartWithMode`), and the interface is there |
 | `static`, for the routes of a routing table of their own. The others go through `fib-vpp` | Nothing, when it had applied the refused config: its undo comes after the interfaces. Otherwise it skips a route over an interface that is not there | It tries each route again, the skipped ones too (`reinstallAfterVPPRestart`) |
 | `ike` | Nothing. It applied before VPP stopped, so it has nothing on VPP then. Its undo opens VPP after the interfaces | Nothing, and it could not cure it: `onDataplaneRestored` does nothing at a second signal of the same connection. So `ike` needs its place before the stop of VPP |
-| `vrrp` on VPP | Nothing, when it had applied the refused config. Otherwise its apply fails on the interface that is not there | It applies its groups again (`reapplyAfterRestore`) |
+| `vrrp` on VPP | Nothing that lasts. It keeps the groups of the config that Ze accepted last. One whose interface is not there fails | It applies its groups again (`reapplyAfterRestore`). Without it, its worker does when the undo has ended, and repeats |
 | PPPoE access | It fails on the interface that is not there, and tries again by itself after a wait that grows (`runLifecycleWorker`) | Nothing more |
 
 The answer of the commit does not wait for the followers. So rules and limits can come back after the operator has the answer. When VPP refuses them, Ze warns with `doctor-firewall-reapply` or `doctor-traffic-reapply`, as today. AC-16 tests both.
@@ -695,7 +701,7 @@ No wire changes. `SendConfigApply` and `SendConfigRollback` keep their fields, a
 | R-7 | The list makes Ze refuse a commit that turns VPP on and limits the traffic of an interface that Ze makes there | `traffic` names an interface that is not present in VPP | The cure in "A commit that turns VPP on", and AC-12 | open |
 | R-8 | A kept or new plugin takes something that a leaving plugin of part 4 still holds, such as a port. What a plugin of part 1 holds is free by then. Today the names decide. No real pair was found, and not every plugin was searched | The commit is refused, and the error names the address that is in use | The operator makes two commits: the removal, then the new address | open |
 | R-9 | The firewall or `traffic` leaves after VPP has stopped, and Ze warns about rules or limits that no VPP holds | `doctor-firewall-pending` or `doctor-traffic-left-behind` after a commit that removes `vpp` | The cure in "What leaves after VPP has stopped", AC-3. Nil settings and a start with VPP disabled count as unknown | open |
-| R-10 | `vrrp` applies before VPP stops, and not after it as today. So it meets the TAP of its interface, or no device, and nothing but a later commit makes its group again on the card | A group that is configured is not in `show vrrp` after a commit that takes VPP away. The log says that the group does not start until the configuration is applied again | `plan/release/fixes/spec-vrrp-follows-a-commit.md` owns the cure, and lands before this spec or with it ("Known Limitations") | open |
+| R-10 | `vrrp` applies before VPP stops, and not after it as today. So it meets the TAP of its interface, or no device, and nothing but a later commit makes its group again on the card | A group that is configured is not in `show vrrp` after a commit that takes VPP away. `ze doctor` shows `doctor-vrrp-group-waiting` | Cured by spec-vrrp-follows-a-commit: VRRP builds its groups when the commit has ended. `TestVRRPFollowsTheCardBackToLinux` (`internal/le/test/deployment`) proves it on a real VPP, with the order of today ("Known Limitations") | closed |
 | R-11 | A commit that takes VPP away fails, and the undo starts VPP before the interfaces go back to it. The followers of the interfaces are told too early, and then not again. A tunnel or a WireGuard interface is not made, and the undo fails. Nothing watches the interfaces of VPP any more | `doctor-traffic-interface-missing` names an interface that exists. A link of VPP goes down and no event comes. Or the `Rollback:` lines name `interface` | The cure in "When such a commit fails", and AC-16 | open |
 
 ## Wiring Test
@@ -741,7 +747,7 @@ No wire changes. `SendConfigApply` and `SendConfigRollback` keep their fields, a
 | `TestEmptyApplySucceedsWhenZeStoppedVPP` (`internal/plugins/firewall/vpp` and `internal/plugins/traffic/vpp`) | AC-3 and R-9: an apply of nothing succeeds when Ze has stopped VPP. It answers as today for a VPP that is only not connected, and when rules or limits are left | |
 | `TestOnlyAStopByACommitSaysThatVPPIsStopped` (`internal/component/vpp`) | R-9: each row of the table in "What leaves after VPP has stopped" as a case: nil settings, a start with VPP disabled, a commit that stops VPP, and a VPP that starts again after it | |
 | `TestWhatHasNotAppliedComesBackWithVPP` (`internal/component/plugin/all`) | AC-16, the three cases, with the real engine of `interface` and the real VPP backends over the VPP of `internal/test/vppstub`. A fake engine that signals after the interfaces would stay green without the cure. The test reads what VPP has: the interfaces, the rules, the limit. It waits for that state, and not for a time. It is shown red three times: without the call that tells the followers, with the earlier config compared with itself, and without the monitor | |
-| `TestBackendOfACommitIsWatched` (`internal/component/iface`) | AC-16: the monitor runs after an accepted change of the backend in each direction, after its undo, and after `leaveBackend`. A backend that is not ready does not fail the commit | |
+| `TestBackendOfACommitIsWatched` (`internal/component/iface`) | AC-16: the monitor runs after an accepted change of the backend in each direction, after its undo, and after `leaveBackend`. A backend that is not ready does not fail the commit | It is there since 3421b10ce0, and drives `backendFor`: a switch, one that fails, a backend that is not ready, and a monitor that does not start. The undo and `leaveBackend` have no case of their own yet |
 | `TestReturnToVPPTellsTheFollowers` (`internal/component/iface`) | R-11: `switchBack` after a restart of VPP and without one, from an undo and from `leaveBackend`. Every interface is there when a follower runs. An apply that is owed tells at its end only, and a return to the kernel tells nobody | |
 | `TestCycleRefusesACommitAndNotAReturn` (`internal/component/plugin/server`) | AC-15 | |
 | `TestInterfacesSayWhetherTheyWaitForVPP` (`internal/component/iface`) | AC-12: each row of the table of reasons as a case, and a VPP that connects while the commit is open | |
@@ -870,11 +876,11 @@ registrations + which plugins the commit stops
 
 ### Documents departed from
 
-There are six. Two are from decisions of Thomas, two from sentences of the traffic control page, and two from sentences of the transaction page.
+There are seven. Three are from decisions of Thomas, two from sentences of the traffic control page, and two from sentences of the transaction page.
 
 **The first is from the decision of 2026-04-07**, his design of the order:
 
-- The BGP filters, and the other plugins that use a routing protocol, are questions 1 and 2 below.
+- The BGP filters, and the other plugins that use a routing protocol, are questions 1 and 2 below (settled as exceptions by Thomas on 2027-01-02, `plan/records/ruling-apply-order-routing-exceptions.md`).
 - Where a plugin goes that the commit removes is the main session's reading of his design, and not his words. His design builds in the order of the dependencies and undoes in the reverse order. A removal is an undo, so the plugin lets go before what it stands on. When something kept was using the plugin, that one has to let go first, so the plugin goes last. In example 1 the control-plane protection goes first. The plugin that writes the routes goes last: OSPF takes its routes out of it before. VPP is a case of its own, in example 2: it stops after what the commit moves away from it, and before the routing protocols, because they need its network cards back in Linux.
 
 **The second is from the decision of 2027-01-01**, that a commit that fails leaves everything as it was. His design of the order causes it. It begins with a commit that Ze accepts today and then refuses. A router blocks an attack, and one commit ends the blocking and moves the firewall to VPP:
@@ -919,10 +925,13 @@ So it needs a plugin that applies in two steps, and one undo order for operation
 
 **The fifth and the sixth** are sentences that stood on the page of 2026-04-07 too, beside the order that it gives. The decision row of that date settles them. They are about a plugin that waits for an event of another one, such as an interface that appears. Read alone they deny the order, so they change.
 
+**The seventh** is from the decision of 2027-01-02 ("A commit succeeds only when its work is done"): R-7 preserves today's pre-existing `ErrBackendNotReady` wait for `traffic` while `interface` waits for VPP startup. When a commit turns VPP on and configures limits on an interface such as `uplink.100` that `interface` has not made in VPP yet, `traffic` accepts the commit and raises `doctor-traffic-pending` until the interface appears, rather than refusing the commit. That pre-existing wait is already recorded as open in `plan/records/ruling-a-commit-succeeds-only-when-its-work-is-done.md`.
+
 | Page and section | Before | After |
 |---|---|---|
 | `docs/architecture/config/transaction-protocol.md`, Design decisions, 2026-04-07 | "A plugin starts to apply only after the plugins it depends on have finished", without exception | The same, with four exceptions. (1) BGP filters apply before BGP. (2) The other kept plugins that depend on a routing protocol apply before it until somebody moves them. (3) A plugin that the commit removes lets go before the plugins it depends on, as in an undo. It goes first, and last when a kept plugin was using it. (4) When the commit takes VPP away, VPP stops after what moves away from it, and before the routing protocols |
 | The same page, Design decisions, 2027-01-01 | "A commit or a reload that fails leaves everything as it was", without exception | The same, with one exception. A return that moves the firewall back to VPP fails while the DDoS protection or `anomaly shape` has a rule that VPP refuses. At the end of a confirm window the new config then stays whole. After a late rejection a part of it stays |
+| The same page, Design decisions, 2027-01-02 ("A commit succeeds only when its work is done") | A commit succeeds only when its work is done; if one part cannot be done yet, the whole commit is refused | Preserves today's pre-existing `ErrBackendNotReady` wait (already recorded as open in `plan/records/ruling-a-commit-succeeds-only-when-its-work-is-done.md`): when a commit turns VPP on and `interface` waits for VPP startup, `traffic` accepts a limit on a pending VPP interface such as `uplink.100` and warns with `doctor-traffic-pending` until the interface appears |
 | `docs/architecture/config/transaction-protocol.md`, 1. Design Principles | "The engine does not manage per-plugin dependency graphs at runtime." | The engine applies and undoes sections in the order of the dependencies. It does not wait for an event on behalf of a plugin |
 | The same page, Phase 2: Apply | The engine "does not track inter-plugin dependencies during apply" | A plugin applies after the plugins that its registration names. It can still wait for an event |
 | `docs/architecture/traffic/fw-7-traffic-vpp.md`, An interface that cannot be served | An interface that does not exist "fails a commit as a whole" | The same, except while the interfaces wait for VPP. The commit is then accepted, with a warning until the limits are in VPP |
@@ -979,8 +988,8 @@ The router ends the same way. These plugins are meant:
 
 | # | Choice | Options | Decision |
 |---|--------|---------|----------|
-| 1 | May the BGP filters change before BGP? | Yes (recommended): no session runs with the old filter, and the page names the exception. No: they change after BGP | |
-| 2 | May the other plugins stay where they are for now? | Yes (recommended): the page says that this part is unfinished, and "Known Limitations" keeps it. No: this spec moves them too, each with a test | |
+| 1 | May the BGP filters change before BGP? | Yes (recommended): no session runs with the old filter, and the page names the exception. No: they change after BGP | "ok" on 2027-01-02 (`plan/records/ruling-apply-order-routing-exceptions.md`) |
+| 2 | May the other plugins stay where they are for now? | Yes (recommended): the page says that this part is unfinished, and "Known Limitations" keeps it. No: this spec moves them too, each with a test | "ok" on 2027-01-02 (`plan/records/ruling-apply-order-routing-exceptions.md`) |
 
 ## Implementation Steps
 
@@ -1008,25 +1017,7 @@ By reading: `restoreReload` calls `restoreOriginalJournals`, whose `runRecoveryS
 
 It takes a commit that changes both settings, and an attack at the moment of the return. Today the names let such a return pass. It departs from the decision of 2027-01-01, and "Documents departed from" says why no cheap cure was found. No spec owns it.
 
-**A VRRP group and a commit that takes VPP away (R-10).** VPP drives the card of `uplink`, and a VRRP group runs on it. One commit removes `vpp` and moves the interfaces to the kernel. The group does not start on the card, and the router stops backing the virtual address. By reading, there are two causes:
-
-| Cause | Producing function | Since when |
-|---|---|---|
-| A group on the kernel needs a macvlan, and the interface component makes it only when the commit has ended. VRRP waits 10 seconds for it inside the commit, gives up, and does not try again. It is so for each group that a commit adds on the kernel | `waitDevicePresent`, `internal/plugins/vrrp/register.go`. `registryWaits`, `internal/component/iface/register.go` | Today |
-| VRRP applies before VPP stops. It meets the TAP of `uplink`, or no device | `engine.apply`, `internal/plugins/vrrp/engine.go` | With this spec |
-
-`plan/release/fixes/spec-vrrp-follows-a-commit.md` owns both: VRRP applies its groups when the commit has ended. It lands before this spec or with it. Otherwise a router that removes `vpp` and keeps a group loses the group until a later commit.
-
-With the order of today, the operator can commit the group once more. A commit that changes nothing does not reach VRRP, so one value of the group has to change:
-
-```
-set interface ethernet uplink unit 0 ipv4 vrrp group gateway priority 150
-commit
-```
-
-The macvlan is there by then, and the group starts. This holds for the order of today only, where VRRP applies after VPP has stopped: it asks for the macvlan on the card, and gets it at the end of the first commit.
-
-With the order of this spec, VRRP asks before VPP stops. It asks for the macvlan on the TAP, or for none. The name of the macvlan comes from the index of the device under it (`deviceName`), so one for the TAP does not serve the card. By reading, the second commit is then the first that asks for it on the card, and it ends as the first one does today: the group does not start. So the landing order matters. If this spec landed alone, one more commit would not be enough.
+**A VRRP group and a commit that takes VPP away (R-10).** VPP drives the card of `uplink`, and a VRRP group runs on it. One commit removes `vpp` and moves the interfaces to the kernel. The group runs on the card when that commit has ended, and no second commit is needed. `spec-vrrp-follows-a-commit` did this work: VRRP currently builds its groups in `groupKeeper.applyCommit` after acceptance (`internal/plugins/vrrp/groupkeeper.go`), when VPP has stopped, so it meets no TAP in either order. The group is away from the stop of VPP until then. `TestVRRPFollowsTheCardBackToLinux` (`internal/le/test/deployment`) proves it with the order of today. It runs again when this spec has changed the order. After Thomas's 2027-01-02 ruling (`plan/records/ruling-a-commit-succeeds-only-when-its-work-is-done.md`), `plan/release/fixes/spec-vrrp-follows-a-commit.md` will be redesigned after this spec lands so VRRP starts its groups inside the commit and fails the commit on refusal.
 
 **A limit on a card of VPP.** A router limits the traffic of `uplink`, a card that VPP drives. One commit switches VPP off and moves the limit to the kernel. `traffic control` applies before VPP stops, and Linux does not have the card yet. With `vpp lcp enabled`, which is the default, the limit goes on the TAP of `uplink`, and goes with it when VPP stops. Without it, the commit is refused, because the interface does not exist. It is so today too. The operator makes two commits. First VPP goes off, without the limit:
 
@@ -1048,15 +1039,14 @@ commit
 
 No spec owns the limit that is accepted and then goes with the TAP. `plan/release/fixes/spec-iface-apply-on-device-appear.md` sets up the card when it comes back, and does not name the limits of `traffic control`.
 
-**An undo that puts nothing back.** LDP has its own spec. The undo of these three only drops the config that waits for its apply, and the SDK calls it only when that config was applied already. So they stay on the refused commit, as today:
+**An undo that puts nothing back.** LDP has its own spec. The undo of these two only drops the config that waits for its apply, and the SDK calls it only when that config was applied already. So they stay on the refused commit, as today:
 
 | Plugin | What stays after a commit that another plugin refused | Producing function |
 |---|---|---|
 | `ddos-local` | The commit sets `response-level alert`, and the apply takes the rule of a running attack out. The attack is not blocked any more, and Ze only reports it | `pendingConfig.rollback`, `internal/plugins/ddos/local/register.go` |
-| `vrrp` | The groups and priorities of the refused commit | The `OnConfigRollback` handler, `internal/plugins/vrrp/register.go` |
 | `ntp` | The time servers of the refused commit | The `OnConfigRollback` handler, `internal/plugins/ntp/register.go` |
 
-VRRP has its own spec, `plan/release/fixes/spec-vrrp-follows-a-commit.md`: when VRRP applies only after an accepted commit, a refused one leaves nothing of it. No spec owns `ddos-local` and `ntp`. They need one, for all plugins that do this: `ddos-flowspec` has the same undo, and `ddos-flowtriq`, `ddos-observe`, `anomaly-detect`, `anomaly-observe` and `traffic-usage` have one that does nothing. What these six apply was not read.
+VRRP currently applies only after an accepted commit (`groupKeeper.applyCommit`), so a refused one leaves nothing of it; after Thomas's 2027-01-02 ruling (`plan/records/ruling-a-commit-succeeds-only-when-its-work-is-done.md`), `plan/release/fixes/spec-vrrp-follows-a-commit.md` will be redesigned after this spec lands so VRRP starts its groups inside the commit, undoes them on rollback, and fails the commit on refusal. No spec owns `ddos-local` and `ntp`. They need one, for all plugins that do this: `ddos-flowspec` has the same undo, and `ddos-flowtriq`, `ddos-observe`, `anomaly-detect`, `anomaly-observe` and `traffic-usage` have one that does nothing. What these six apply was not read.
 
 An external program is placed by its name alone, as if it depended on nothing: the order does not read the dependencies of its Stage 1 declaration.
 
