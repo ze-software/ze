@@ -1532,7 +1532,12 @@ configuration without the block:
 3. A second capture shows that what the tunnel carried now leaves in the clear, because VPP
    judges no packet without an SPD. No ESP leaves, and the WireGuard tunnel goes on.
 
-On 2 January 2027 this check was written and not run yet.
+On 2 January 2027 this check passed in the VPP lab (at commit `b552b7dddb`: 0 clear
+packets of the protected networks, 29 of 29 control echoes, and VPP holds no SPD or SA after
+the deletion). With `rulesStay` replaced by `rulesGo` on purpose in the Debian 13 systemd
+guest, `ipsec-after-planned-restart-systemd` failed with a 5.283 s pause without control
+packets and 1 clear packet at +6.381 s, confirming that taking the SPD off its interface after
+emptying it caused the 5.3 s pause.
 
 `./le test deployment vpp scenario vpp-memory-without-readlink` is the run that shows
 what an unanswered `readlink` does. Its `ze` embeds a copy of the library in which one
