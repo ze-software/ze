@@ -184,7 +184,8 @@ func TestFullTableOfSentRoutesIsReported(t *testing.T) {
 // handleSent.
 func TestRouteSentWithAFullTableIsNotSentAgain(t *testing.T) {
 	peer := netip.MustParseAddr("192.0.2.10")
-	attrs := []byte{0x40, 1, 1, 0, 0x40, 2, 6, 2, 1, 0, 0, 0xfd, 0xe8, 0x40, 3, 4, 198, 51, 99, 77}
+	// No other test stores a block of this size, so none left room for it in the table.
+	attrs := slices.Concat([]byte{0x40, 1, 1, 0, 0x40, 2, 6, 2, 1, 0, 0, 0xfd, 0xe8, 0x40, 3, 4, 198, 51, 99, 77}, communitiesAttr(0, 400))
 	prefix := []byte{24, 198, 51, 100}
 	parsed := func(t *testing.T) *Event {
 		event := nativeSentEvent(t, peer, 1, 101, family.IPv4Unicast, prefix, attrs, false, false)
