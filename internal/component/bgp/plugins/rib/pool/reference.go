@@ -57,6 +57,10 @@ func MakeLists[L comparable](giveBack func(L)) *attrtable.Lists[L] {
 // left because a reader can still see them.
 func DrainForTest() int { return tables.DrainForTest() }
 
+// SettleForTest brings the tables to what they hold at rest, and answers false
+// when a reader prevents it.
+func SettleForTest() bool { return tables.SettleForTest() }
+
 // release gives one reference back. One that names none has nothing to give
 // back. The table refuses a wrong one, changes nothing and logs it, and no
 // caller can repair that, so there is no answer.

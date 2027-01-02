@@ -322,8 +322,10 @@ func (v *Values[K]) Release(ref ValueRef[K]) error {
 	return v.cells.giveBack(ref.split())
 }
 
-// GiveBack is Release for a reference that a list held. Only the function that
-// NewLists was given calls it. A reference that names none, which a list has for
+// GiveBack is Release for a reference that a list held or was to hold. It frees
+// nothing itself and leaves a long queue to the worker. The function that NewLists
+// was given calls it, and so does the package rib/storage for a list that it could
+// not store or that it changes. A reference that names none, which a list has for
 // an attribute its routes lack, has nothing to give back. A wrong one changes
 // nothing, and is in the log as it is for Release.
 func (v *Values[K]) GiveBack(ref ValueRef[K]) {

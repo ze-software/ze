@@ -111,6 +111,7 @@ No root Go package; all runner, mock, fixture, and test-plugin packages live in 
 - `sessionpath` — Resolves per-AI-session build and test artifact paths.
 - `sessionroute` — Gives a test of a management-path risk check the session route that the daemon resolves: the data plane names the FIB writer, and the Loc-RIB names the protocol.
 - `sim` — Fake clock and network interface implementations for deterministic simulation tests.
+- `storecost` — Routes of a recorded MRT table, and heap and time measurement, for the benchmarks of the BGP route stores.
 - `syslog` — UDP syslog capture server (`package testsyslog`) for functional tests.
 - `templcheck` — Static verification of generated `.templ` component packages.
 - `testcond` — OS- and environment-conditional test-skipping helpers, a copy of the test binary another uid can start, and whether a stopped process can still run.

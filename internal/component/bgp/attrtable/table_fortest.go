@@ -43,3 +43,19 @@ func (v *cells) limitForTest(limit uint32) uint32 {
 	}
 	return before
 }
+
+// SettleForTest shortens every queue to its length at rest, as the worker does
+// before it sleeps, and answers false when a reader keeps one longer. Each queue
+// still holds up to queueRest entries then, as in a router.
+func (g *Group) SettleForTest() bool {
+	taken, _, long := g.round(queueRest)
+	for long {
+		if came, _ := g.move(); came == epochHeld {
+			if taken == 0 {
+				break
+			}
+		}
+		taken, _, long = g.round(queueRest)
+	}
+	return !long
+}

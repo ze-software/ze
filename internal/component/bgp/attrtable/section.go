@@ -24,9 +24,10 @@ const (
 	sectionShift = 40 // the hash bits that an Index leaves free
 	// queueRest is how many released items may wait in a section at rest. Memory
 	// bounds it: they stay until more are released, whatever their size. With 16,
-	// a table keeps at most about 17 MB of the longest values, and as much again
-	// in values that waiting lists hold. No reader depends on it: the epochs
-	// protect a reader at any length of the queue.
+	// a table keeps at most about 22 MB of the longest values: 16 sections with 16
+	// entries each, of ValueOctetsMax octets (16 * 16 * 87,380 = 22,369,280). It
+	// can keep as much again in values that waiting lists hold. No reader depends
+	// on it: the epochs protect a reader at any length of the queue.
 	queueRest = 16
 	// releaseTurns is the most turns one release takes.
 	releaseTurns = 2
