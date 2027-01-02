@@ -284,7 +284,6 @@ These changes give no warning:
   route under an iBGP one
 - a change to another peer, when the next hop is the address of a peer that did not give
   the route. BGP takes that peer for the one that did
-- another value for a TCP MD5 password
 - a change inside a filter that the peer names, or to the route targets of the instance.
   BGP judges its own configuration alone
 - a change to a block under `bgp` that a plugin owns, such as a `healthcheck` that withdraws

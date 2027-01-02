@@ -377,8 +377,8 @@ description or one more route to announce. A new static route gives a warning to
 covers your address and would take over from the route you use now.
 
 No warning is not a promise that you stay connected. Ze gives none when you change the route
-that leads to the next hop of your route, the content of a filter that the peer names, a
-`bgp healthcheck`, or the value of a TCP MD5 password. It gives none when you correct a static
+that leads to the next hop of your route, the content of a filter that the peer names, or a
+`bgp healthcheck`. It gives none when you correct a static
 route that did not work before, for the first static route of a router that had none, or for a
 change in another network instance from which your route is leaked.
 When you are not sure, use `commit monitored` or `commit confirmed`.

@@ -39,8 +39,6 @@ const (
 	bgpKeyGroup       = "group"
 	bgpKeyShutdown    = "shutdown"
 	bgpKeyUpdate      = "update"
-	bgpKeyMD5         = "md5"
-	bgpKeyPassword    = "password"
 	bgpKeyDescription = "description"
 )
 
@@ -395,24 +393,14 @@ func bgpRiskLayerChanged(before, after map[string]any) bool {
 	return !reflect.DeepEqual(old, next)
 }
 
-// bgpRiskLayer copies what bgpRiskLayerChanged compares. It keeps that a TCP MD5 password
-// is set, and not its value: a new or a removed password is a change, and another value
-// is none.
+// bgpRiskLayer copies what bgpRiskLayerChanged compares, including TCP MD5 password
+// values. Warnings never include configured values.
 func bgpRiskLayer(layer map[string]any) map[string]any {
 	compared := make(map[string]any, len(layer))
 	for key, value := range layer {
 		if !bgpRiskIgnored[key] {
 			compared[key] = value
 		}
-	}
-	connection, _ := layer[bgpKeyConnection].(map[string]any)
-	md5, _ := connection[bgpKeyMD5].(map[string]any)
-	if _, set := md5[bgpKeyPassword]; set {
-		md5 = maps.Clone(md5)
-		md5[bgpKeyPassword] = true
-		connection = maps.Clone(connection)
-		connection[bgpKeyMD5] = md5
-		compared[bgpKeyConnection] = connection
 	}
 	return compared
 }

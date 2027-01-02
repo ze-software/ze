@@ -113,10 +113,10 @@ bgp {
 		}
 	})
 
-	t.Run("md5 password change alone emits zero warnings and leaks no secret", func(t *testing.T) {
-		cand := riskEdit(t, running, "bgp-secret-value", "rotated-secret-value")
+	t.Run("unrelated peer md5 password change emits zero warnings", func(t *testing.T) {
+		cand := riskEdit(t, running, "remote { ip 192.0.2.99; }", "remote { ip 192.0.2.99; } md5 { password other-secret; }")
 		if got := judge(t, cand, origin("bgp", "192.0.2.1", "198.51.100.0/24")); len(got) != 0 {
-			t.Fatalf("expected 0 warnings for md5-only change, got %#v", got)
+			t.Fatalf("expected 0 warnings for unrelated peer md5 change, got %#v", got)
 		}
 	})
 
@@ -154,6 +154,11 @@ bgp {
 		{
 			name:     "remove the password of the matching peer",
 			mutate:   func(t *testing.T) string { return riskEdit(t, running, "md5 { password bgp-secret-value; }", "") },
+			wantCode: riskCodeBGPPolicyChanged,
+		},
+		{
+			name:     "change the password of the matching peer",
+			mutate:   func(t *testing.T) string { return riskEdit(t, running, "bgp-secret-value", "rotated-secret-value") },
 			wantCode: riskCodeBGPPolicyChanged,
 		},
 		{

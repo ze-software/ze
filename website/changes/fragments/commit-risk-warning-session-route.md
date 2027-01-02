@@ -35,7 +35,6 @@ Some changes can still cut you off with no warning:
 - a change in another network instance, when the route to you is leaked from there
 - a change to the route that leads to the next hop of your route
 - a change inside a filter that the BGP peer names
-- another value for the TCP MD5 password of the BGP peer
 - a change to a `bgp healthcheck` that withdraws the prefix your answers go to
 - a static route that did not work before and that you correct
 - the first static route of a router that had none
