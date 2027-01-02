@@ -1,0 +1,102 @@
+# Test: does `ze config validate` refuse a discard that has an order between two tunnels and
+#       names only what one brings for the other, with an order that it then accepts?
+#
+# QUESTION: a hub has 198.18.0.0/16 on its own side. spoke-a is 198.18.1.0/24 at 2000 and
+# spoke-b 198.18.2.0/24 at 1000. `spokes-apart` is a discard between the two networks.
+#   1. At order 1500 the tunnel of spoke-b takes what spoke-a sends before the discard is
+#      tried. Is it refused, with both peers and the order 999?
+#   2. Is the same configuration accepted at order 999?
+# WHY NOT A UNIT TEST: TestDiscardBetweenTwoTunnels judges the rule. This is the offline door:
+# the parse, the verifier of the ike plugin, and the three lines that an operator reads.
+#
+# VALIDATES: AC-8 of spec-ipsec-forward-entry-hides-another-tunnel.
+# PREVENTS: an operator who wants his spokes apart and commits an entry that stops nothing.
+#
+# MUTATION: dropping discardBetweenTunnelsRefusals from spdOrderRefusals
+# (internal/component/ike/engine/spd_order.go) accepts the first configuration.
+
+stdin=between:terminator=EOF_BETWEEN
+vpn {
+	ipsec {
+		unmatched discard
+		policy spokes-apart {
+			action discard
+			direction both
+			order 1500
+			local { prefix 198.18.1.0/24; }
+			remote { prefix 198.18.2.0/24; }
+		}
+		esp-group esp-default { lifetime 3600; proposal 1 { encryption aes256; hash sha256; } }
+		ike-group ike-default { key-exchange ikev2; lifetime 28800; proposal 1 { dh-group 14; encryption aes256; hash sha256; } }
+		site-to-site {
+			peer spoke-a {
+				ike-group ike-default
+				esp-group esp-default
+				connection-type respond
+				local-address 127.0.0.2
+				remote-address 127.0.0.1
+				policy-priority 2000
+				traffic-selector 1 { local { prefix 198.18.0.0/16; } remote { prefix 198.18.1.0/24; } }
+				authentication { mode pre-shared-secret; pre-shared-secret test-key-1234; }
+			}
+			peer spoke-b {
+				ike-group ike-default
+				esp-group esp-default
+				connection-type respond
+				local-address 127.0.0.2
+				remote-address 127.0.0.3
+				policy-priority 1000
+				traffic-selector 1 { local { prefix 198.18.0.0/16; } remote { prefix 198.18.2.0/24; } }
+				authentication { mode pre-shared-secret; pre-shared-secret test-key-1234; }
+			}
+		}
+	}
+}
+EOF_BETWEEN
+
+stdin=before:terminator=EOF_BEFORE
+vpn {
+	ipsec {
+		unmatched discard
+		policy spokes-apart {
+			action discard
+			direction both
+			order 999
+			local { prefix 198.18.1.0/24; }
+			remote { prefix 198.18.2.0/24; }
+		}
+		esp-group esp-default { lifetime 3600; proposal 1 { encryption aes256; hash sha256; } }
+		ike-group ike-default { key-exchange ikev2; lifetime 28800; proposal 1 { dh-group 14; encryption aes256; hash sha256; } }
+		site-to-site {
+			peer spoke-a {
+				ike-group ike-default
+				esp-group esp-default
+				connection-type respond
+				local-address 127.0.0.2
+				remote-address 127.0.0.1
+				policy-priority 2000
+				traffic-selector 1 { local { prefix 198.18.0.0/16; } remote { prefix 198.18.1.0/24; } }
+				authentication { mode pre-shared-secret; pre-shared-secret test-key-1234; }
+			}
+			peer spoke-b {
+				ike-group ike-default
+				esp-group esp-default
+				connection-type respond
+				local-address 127.0.0.2
+				remote-address 127.0.0.3
+				policy-priority 1000
+				traffic-selector 1 { local { prefix 198.18.0.0/16; } remote { prefix 198.18.2.0/24; } }
+				authentication { mode pre-shared-secret; pre-shared-secret test-key-1234; }
+			}
+		}
+	}
+}
+EOF_BEFORE
+
+cmd=foreground:seq=1:exec=ze config validate -:stdin=between:exit=1
+expect=stdout:contains=vpn ipsec policy spokes-apart (discard, order 1500) does not stop what the tunnel of site-to-site peer spoke-a brings for site-to-site peer spoke-b
+expect=stdout:contains=The policy-priority of spoke-b is 1000, so its tunnel takes these packets before the discard is tried
+expect=stdout:contains=set vpn ipsec policy spokes-apart order 999
+
+cmd=foreground:seq=2:exec=ze config validate -:stdin=before:exit=0
+expect=stdout:contains=configuration valid

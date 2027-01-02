@@ -1,0 +1,86 @@
+# Test: does a start with a discard between two tunnels go on, and do the log and the doctor
+#       say that the discard stops nothing?
+#
+# QUESTION: a commit refuses this configuration (test/parse/ipsec-discard-between-tunnels.ci).
+# A start refuses nothing. Does Ze start with it, log the refusal at Error under
+# config-plugin-verify, and does the doctor report the same under that code?
+# WHY NOT A UNIT TEST: TestDiscardBetweenTwoTunnels reads the log line of the function. Only a
+# daemon shows that its start calls it and goes on, and that the doctor runs the verifier.
+#
+# VALIDATES: AC-9 of spec-ipsec-forward-entry-hides-another-tunnel.
+# PREVENTS: a router that starts with an entry that does not work and tells nobody.
+#
+# MUTATION: dropping discardBetweenTunnelsRefusals from spdOrderRefusals logs nothing, and the
+# doctor is silent.
+
+# bpf: the default `vpn ipsec application-override deny` loads a cgroup setsockopt guard.
+option=needs-linux:caps=net-admin,bpf
+# Serialize against every other real-XFRM ipsec test: the SPD is NODE-WIDE.
+option=exclusive:group=ipsec-xfrm
+option=env:var=ze_test_ike_port:value=$PORT2
+option=env:var=ze_log_ike:value=info
+option=timeout:value=90s
+
+tmpfs=between.conf:refused=config-plugin-verify:terminator=EOF_CONF
+bus {
+	endpoint engine-steps {
+		external {
+			run "le mock engine-steps ./engine-steps.json";
+		}
+		encoding json;
+	}
+}
+
+vpn {
+	ipsec {
+		unmatched discard
+		policy spokes-apart {
+			action discard
+			direction both
+			order 1500
+			local { prefix 198.18.1.0/24; }
+			remote { prefix 198.18.2.0/24; }
+		}
+		esp-group esp-default { lifetime 3600; proposal 1 { encryption aes256; hash sha256; } }
+		ike-group ike-default { key-exchange ikev2; lifetime 28800; proposal 1 { dh-group 14; encryption aes256; hash sha256; } }
+		site-to-site {
+			peer spoke-a {
+				ike-group ike-default
+				esp-group esp-default
+				connection-type respond
+				local-address 127.0.0.2
+				remote-address 127.0.0.1
+				policy-priority 2000
+				traffic-selector 1 { local { prefix 198.18.0.0/16; } remote { prefix 198.18.1.0/24; } }
+				authentication { mode pre-shared-secret; pre-shared-secret test-key-1234; }
+			}
+			peer spoke-b {
+				ike-group ike-default
+				esp-group esp-default
+				connection-type respond
+				local-address 127.0.0.2
+				remote-address 127.0.0.3
+				policy-priority 1000
+				traffic-selector 1 { local { prefix 198.18.0.0/16; } remote { prefix 198.18.2.0/24; } }
+				authentication { mode pre-shared-secret; pre-shared-secret test-key-1234; }
+			}
+		}
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze start between.conf:timeout=75s
+
+# The daemon is up, and the entry is in the kernel as it was written.
+command=show vpn ipsec dataplane policy | json
+expect=output:matches="action": ?"discard",[^}]*"direction": ?"out",[^}]*"dst": ?"198\.18\.2\.0/24",[^}]*"priority": ?1500,[^}]*"role": ?"operator":timeout=30
+
+command=show doctor config between.conf | json
+expect=output:matches="code": ?"config-plugin-verify",[^}]*spokes-apart \(discard, order 1500\) does not stop what the tunnel of site-to-site peer spoke-a brings for site-to-site peer spoke-b:timeout=25
+
+expect=exit:code=0
+expect=stderr:contains=engine-steps: all steps passed
+expect=stderr:contains=spokes-apart (discard, order 1500) does not stop what the tunnel of site-to-site peer spoke-a brings for site-to-site peer spoke-b
+expect=stderr:contains=config-plugin-verify
+reject=stderr:pattern=panic recovered
+reject=stderr:pattern=fatal error
