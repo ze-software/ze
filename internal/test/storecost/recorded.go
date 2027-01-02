@@ -186,7 +186,8 @@ func (r *Route) takeAttributes(attributes []byte) error {
 		start := iterator.Offset()
 		code, _, value, ok := iterator.Next()
 		if !ok {
-			r.Attributes = append(kept, attributes[start:]...)
+			kept = append(kept, attributes[start:]...)
+			r.Attributes = kept
 			break
 		}
 		if code == attribute.AttrMPUnreachNLRI {

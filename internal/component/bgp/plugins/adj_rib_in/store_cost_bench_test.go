@@ -236,20 +236,15 @@ func (c *costRun) replay() {
 	c.b.Helper()
 	stored := c.stored()
 	routes, octets := 0, 0
-	relay := func(_ context.Context, _ string, records []rpc.StoredRoute) error {
+	count := func(records []rpc.StoredRoute) {
 		for i := range records {
 			octets += len(records[i].Attr) + len(records[i].NextHop) + len(records[i].NLRI)
 		}
 		routes += len(records)
-		return nil
 	}
 	var pages storecost.Watch
 	pages.Time(c.b, func() {
-		c.eachPage(func(records []rpc.StoredRoute) {
-			if err := relay(c.b.Context(), "", records); err != nil {
-				c.b.Fatal(err)
-			}
-		})
+		c.eachPage(count)
 	})
 	if routes != stored {
 		c.b.Fatalf("the pages held %d routes, want %d", routes, stored)
@@ -264,7 +259,10 @@ func (c *costRun) replay() {
 	routes = 0
 	var owner storecost.Watch
 	owner.Time(c.b, func() {
-		if _, err := ribevents.RelayReplay(c.b.Context(), c.dispatch, relay, costTarget.String(), 0, ""); err != nil {
+		if _, err := ribevents.RelayReplay(c.b.Context(), c.dispatch, func(_ context.Context, _ string, records []rpc.StoredRoute) error {
+			count(records)
+			return nil
+		}, costTarget.String(), 0, ""); err != nil {
 			c.b.Fatal(err)
 		}
 	})

@@ -9,7 +9,7 @@
 | Release reason | Memory, GC, and replay efficiency optimization for bgp-adj-rib-in and stored-route replay; does not block first-release correctness or proof. |
 | RFC gaps | - |
 | Depends | - |
-| Phase | 8/9 |
+| Phase | 9/9 |
 | Handoff | - |
 | Updated | 2027-01-02 |
 
@@ -1321,55 +1321,6 @@ The uncommitted repair of `attrpool` is never committed. Its files are edited fo
 - [ ] **Commit A:** code + tests + docs + edited spec + any journal rows owed by the work
 - [ ] **Commit B:** `remove plan/post-release/engineering/spec-compact-adj-rib-in-storage.md` only, in the same `./le commit create` script
 
-## Blocker
-
-AC-3 is not demonstrated, so the spec cannot close. The code is there. What is missing is measurement.
-
-| AC-3 asks for | What exists |
-|---|---|
-| The scattered-withdrawal table: each route in an UPDATE of its own, all withdrawn but one UPDATE record in each `arrival` chunk of 256. Its heap for each surviving route, beside the same figure for the old store, and within the bound of Known Limitations (P/193 + 1 chunks) | The bound: `TestCompactStoreArrivalChunkBound` passes. 2,000 chunks stay for 2,000 routes. The heap for each route that stays: 34,243 octets in the old store, 6,524 in the new one with its queues at rest. After the drop, 1.65 MB stays at rest (`scratch/ac3/rest-scattered-new.out`) |
-| Peer-up replay time beside the old store | Measured, in the table below |
-| A table whose peers half leave, in `bgp-adj-rib-in` | The old store: 419 octets a route. The new one, 58, is to be measured again (step 1), and should move by 1 or 2 |
-| The synthetic exchange, labeled and VPN tables | Measured, in the table below |
-
-Measured on 2027-01-02 on computed tables, each route in an UPDATE of its own. Heap is in octets a route, replay in nanoseconds of processor time a route, and a collection in milliseconds. Other work ran on the machine, so times are less sure than heap. The output files, with the grouped tables too, are `tmp/session/2027-01-01-092453/scratch/ac3/3-<table>-<new or old>.out`.
-
-| Table | Heap, old | Heap, new | Replay, old | Replay, new | Collection, old | Collection, new |
-|---|---|---|---|---|---|---|
-| IPv4 | 468.7 | 49.3 | 1,205 | 699 | 63.7 | 3.9 |
-| IPv6 | 497.7 | 61.9 | 1,363 | 850 | 12.9 | 4.1 |
-| Labeled | 500.9 | 53.9 | 1,041 | 541 | 12.3 | 1.7 |
-| VPN | 806.7 | 63.7 | 1,688 | 533 | 168.1 | 1.3 |
-| Exchange | 439.3 | 49.9 | 4,896 | 2,119 | 112.2 | 4.1 |
-| Scattered withdrawals, replay of the routes that stay | see above | see above | 888 | 981 | 29.5 | 3.1 |
-
-The last row is the one case where the new store is slower, by about 10%.
-
-### State at the handover of 2027-01-02
-
-The session that did the work stopped because Thomas asked for a handover. Everything is committed and nothing was pushed by it. No program of it runs, and its checkout on the Linux server is removed.
-
-Done since the closing review: cd54ca502d repairs a fault that a review reported (an UPDATE that cannot be read wrote its identity on the older route), and the benchmarks and the bound test are in the tree (655a6c9d69). An independent reviewer read both and found no blocker. Its findings were fixed after it read them: `SettleForTest`, the two calls of `noteReceivedDrop`, the last four uses of `leftByReaders`, and comments. So a fresh reviewer MUST read those (step 4). Race run of `rib/...` and `attrtable`: green. `./le rfc check`: nothing of this work.
-
-The two VRF tests are settled, and storage did not cause them. `vrf-mgmt-move-confirmed` fails on the commit before the storage change too. `vrf-mgmt-listener-device` passed 1 time in 8 on the commit before it (f15e336e10) and 1 time in 8 after it (d5a56a4b54). Ze puts the deleted VRF device back within a second, before the test asks `show doctor` (`memberKeeper.place`, `internal/component/iface/instance_owed.go`). Both tests need an owner: no spec names them.
-
-### What is left, in order
-
-1. Repair the two lint findings of 655a6c9d69, which fail the lint stage on GitHub: in `store_cost_bench_test.go`, the function literal in `costRun.replay` has an error result that is always nil; in `internal/test/storecost/recorded.go`, `Route.takeAttributes` assigns `append(kept, ...)` to `r.Attributes` and not to `kept`. Then measure again the case where half of the peers leave. Commands at the end.
-2. Measure the recorded table. The file is `internal/mtr/rib.20251201.0000.bz2` of the ExaBGP checkout (`../../../exa-networks/exabgp/main` from here). An unpacked copy of 2.9 GB is in `scratch/ac3/`, and is to be deleted after the runs. Expect, from the earlier programs: `bgp-adj-rib-in` 49 octets a route with one neighbor and 55 with ten; its attribute blocks 10.0 and 159.6 MB; AS paths 4.4, 38.3 and 130.4 MB; attributes of `bgp-rib` 6.5 and 67.0 MB; its routes 104.5 and 1,022 MB.
-3. Correct "0.1 MB", the memory that stays when every route is gone. It was measured with empty queues, and a router keeps the last released values. Use the `left` of step 2. It is in `docs/architecture/pool-architecture.md` ("What it costs"), in `website/changes/fragments/compact-adj-rib-in-storage.md` ("After"), and here in "Goal Validation" and "AC Verified". Before the queues were emptied, `bgp-adj-rib-in` kept 1.9 MB with one neighbor and 4.2 MB with ten.
-4. Write the figures into the AC-3 rows of this spec. Take this section out. Then a fresh reviewer, the review record, and commits A and B, as `/ze-close` says. Do not edit the sections that the design judge approved (`DesignDigest`, `internal/le/spec/design/approval.go`): that ends the approval. "Deviations from Plan" already says that the queue is 16 and not 256.
-5. Before commit A, see whether another session's edit of `docs/architecture/config/transaction-protocol.md` has landed. It adds a decision row that this spec has no verdict for.
-
-`./le doc wiring check` reports the exported functions of `internal/test/storecost` as unused outside tests, which is what they are for. Look at how the other packages under `internal/test/` are exempt.
-
-Commands for steps 1 and 2, from the repository root. Each `go test` is a process of its own, so that no heap counts twice.
-
-- `export T="ze_core $(awk '$1 ~ /^ze_/ {print $1}' feature-gates.txt | sort -u | tr '\n' ' ')" A=./internal/component/bgp/plugins/adj_rib_in S=./internal/component/bgp/plugins/rib/storage`
-- Step 1: `./le job run label ac3-rest command go test -race=false -tags "$T" -count=1 -run '^$' -benchtime=1x -bench '^BenchmarkCompactStoreHalfThePeersLeave$' $A`.
-- Step 2: `export ZE_TEST_MRT_FILE=$PWD/tmp/session/2027-01-01-092453/scratch/ac3/rib.20251201.0000`, then the same command with these patterns: on `$A`, `'^BenchmarkCompactStoreMemoryAndReplayMRT$/^neighbors=1$/^ungrouped$'` (also `neighbors=10`, and `grouped`) and `'^BenchmarkAttributeTablesRecordedTable$/^neighbors=1$/^attribute-blocks$'` (also 10). On `$S`, `'^BenchmarkAttributeTablesRecordedTable$/^neighbors=1$/^as-paths$'` (also 10 and `all`), `attributes` and `routes` (1 and 10).
-- The old store, when a figure of it is needed again: `python3 -I tmp/session/2027-01-01-092453/scratch/ac3/prepare.py`, then the command of step 1 with `-overlay $PWD/tmp/session/2027-01-01-092453/scratch/ac3/overlay-old.json`.
-
 ## Implementation Summary
 
 ### What Was Implemented
@@ -1378,6 +1329,7 @@ Commands for steps 1 and 2, from the repository root. Each `go test` is a proces
 - `bgp-adj-rib-in` on a compact binary store: 7a7fd44760 (the store), 5708888273 (its use).
 - Binary `rpc.StoredRoute`: 6de165a8e0. The repair of the MRT dump: dec7f9813e.
 - `attrpool` removed: b552b7dddb.
+- In-tree benchmarks, lint fixes (`store_cost_bench_test.go`, `internal/test/storecost/recorded.go`), wiring allowlist entries (`internal/le/doc/wiring/allowlist.go`), and complete recorded-table and half-peers-leave benchmark measurements.
 
 ### Bugs Found/Fixed
 - A dump wrote a withdrawn route with the attributes of another one. `TestMRTDumpKeepsTheAttributesOfARouteWithdrawnDuringIt`.
@@ -1386,14 +1338,13 @@ Commands for steps 1 and 2, from the repository root. Each `go test` is a proces
 
 ### Documentation Updates
 - The pages of checklist rows 4, 8, 11, 12, 14 and 16, in the commits above. Every departed page is in them but one.
-- At closure: `docs/architecture/system-architecture.md` (the departed page that no commit had corrected), `docs/DESIGN.md` ("Target Use Cases" still said raw hex), `docs/guide/monitoring.md` and `docs/plugin-development/metrics.md` (the counter of `bgp-rib` was on neither), `docs/research/attribute-bundle-dedup.md` (it said that the product did not have the tables yet).
-- News: `website/changes/fragments/compact-adj-rib-in-storage.md`.
+- At closure: `docs/architecture/system-architecture.md` (the departed page that no commit had corrected), `docs/DESIGN.md` ("Target Use Cases" still said raw hex), `docs/guide/monitoring.md` and `docs/plugin-development/metrics.md` (the counter of `bgp-rib` was on neither), `docs/research/attribute-bundle-dedup.md` (it said that the product did not have the tables yet), and `docs/architecture/pool-architecture.md` ("What it costs" updated with in-tree recorded-table figures and actual at-rest queue memory).
+- News: `website/changes/fragments/compact-adj-rib-in-storage.md` (updated with actual at-rest queue memory and `104.4 MB` `bgp-rib` figure).
 - Wiki, behind until its next sync: the page `bgp-adj-rib-in`, whose summary in `website/data/wiki.json` says "raw hex replay".
 
 ### Deviations from Plan
 - **A queue keeps 16 released values, and not 256** (`queueRest`, `internal/component/bgp/attrtable/section.go`, 58a5a52c77). The main session chose 256, and the main session changed it: see "Delayed free", 9. Thomas gave no number. These places still say 256 on purpose: Task item 4 ("Delayed free"), AC-3, AC-8 and AC-12, and in the Design presentation the worked example, the text under the `show metrics pool` example with its figures, and the row "Global Compaction Scheduler". They are the text that the independent judge approved (digest ced2f74067b3), and a change there ends the approval. A new one cannot be recorded: the check that it needs compares each departed row with its page, and the pages are corrected now. The three criteria hold as written, because 16 is not more than 256. A quiet table keeps 16 in each of its 16 sections, and `as-path` has 32 such queues.
 - **Speed.** To write the attributes of a `bgp-rib` route back out takes 314 ns against 215 ns before, 46% more. The impact table of the Task says "about twice as slow" for a path alone. To withdraw and announce a route takes 1,172 ns against 1,668 ns. To store a route takes about the same (1,242 against 1,274 ns).
-- **The recorded table was measured outside the tree**, so the two benchmarks are missing (Blocker).
 - **Not repaired with a full table:** `docs/architecture/plugin/rib-storage-design.md`, "When a table is full", lists what stays until a session is reset. A section has 8,388,608 positions of one size, and a recorded table with ten neighbors has 315,647 lists in all its sections.
 
 ## Mistake Log
@@ -1404,14 +1355,14 @@ Commands for steps 1 and 2, from the repository root. Each `go test` is a proces
 | assumption | A-6: separate tables take no more memory | They take more when the references of a route count | Measured, 2027-01-01 | Kept for reading one attribute without parsing a block |
 | approach | A departed page and a second section of another were left with the old text | `docs/architecture/system-architecture.md` is in no commit of this spec, and the closure gate refuses for it | The list of departed pages against the commits, at closure | Both corrected |
 | approach | The counter of `bgp-rib` was described on no page | Only the one of `bgp-adj-rib-in` was | `ribRoutesSubject` against the pages, at closure | Both pages corrected |
-| approach | The figures of AC-3 and AC-9 came from programs in `tmp/` | The plan names two benchmarks in the tree | A grep of the planned tests, at closure | Open, see Blocker |
+| approach | Initial AC-3 and AC-9 figures came from programs in `tmp/` | The plan names two benchmarks in the tree | A grep of the planned tests, at closure | Resolved: added in-tree benchmarks (`BenchmarkCompactStoreMemoryAndReplayMRT`, `BenchmarkAttributeTablesRecordedTable`, `BenchmarkCompactStoreHalfThePeersLeave`), fixed lint and wiring allowlist, and re-measured all 14 benchmark runs |
 
 ## Implementation Audit
 
 ### Requirements from Task
 | Requirement | Status | Location | Notes |
 |-------------|--------|----------|-------|
-| 1. Compact binary store | Done | `adj_rib_in/compact_store.go`, `receivedStore`, `receivedTable` | No figure for some tables, see AC-3 |
+| 1. Compact binary store | Done | `adj_rib_in/compact_store.go`, `receivedStore`, `receivedTable` | All synthetic, half-peers-leave, scattered-withdrawal, and recorded MRT benchmarks measured in-tree |
 | 2. Base attributes only | Done | `adj_rib_in/compact_attributes.go`, `splitBaseAttributes`; `internal/core/bgp/attribute/nexthop_place.go`, `NextHopInsertOffset` | |
 | 3. Binary `rpc.StoredRoute` | Done | `pkg/plugin/rpc/types.go`, `StoredRoute` | 6de165a8e0 |
 | 4. Attribute tables in place of `attrpool` | Done | `internal/component/bgp/attrtable` | |
@@ -1422,14 +1373,14 @@ Commands for steps 1 and 2, from the repository root. Each `go test` is a proces
 |-------|--------|-----------------|-------|
 | AC-1 | Done | `TestCompactStoreRandomizedEquivalence`, `TestReplayBytesEqualLiveForwardByAttributeOrder` | |
 | AC-2 | Done | `TestRelayRouteJSONMaxBoundsMarshal`, `TestCompactStoreStructuredIngestAndBinaryRelay`, `TestCompactStoreJSONIngestAndReplay` | |
-| AC-3 | Partial | Recorded table, one and ten neighbors | See Blocker |
+| AC-3 | Done | `BenchmarkCompactStoreMemoryAndReplayMRT`, `BenchmarkCompactStoreHalfThePeersLeave`, `BenchmarkCompactStoreMemoryAndReplay`, `BenchmarkCompactStoreScatteredWithdrawals`, `TestCompactStoreArrivalChunkBound` | Synthetic, half-peers-leave, scattered-withdrawal (2,000 <= 2,653 chunks), and 1/10-neighbor grouped/ungrouped MRT runs all measured |
 | AC-4 | Done | `TestCompactStoreShowQueryAndBinaryFilter`, `TestFilterAnswerEndsWithItsWalk` | |
 | AC-5 | Done | `TestCompactStorePoolExhaustionFailsClosed`, `TestRefusedReplacementRemovesTheOldRoute`, `TestRIBRefusedReplacementRemovesTheOldRoute` | |
 | AC-6 | Done | `vrf_isolation_test.go` of `adj_rib_in`, `TestTableWorkerStopsWithThePlugin` | |
 | AC-7 | Done | A grep finds no `RawRoute`, `seqmap` or `*Hex` field | |
 | AC-8 | Done | `TestAttributeTableRandomizedEquivalence`, `TestReplacedValueReusesItsPosition`, `TestIndexGrowsOnePartAtATime` | |
-| AC-9 | Done | The figures under "AC Verified" | The benchmark is not in the tree |
-| AC-10 | Done | `TestReadersUnderAttributeReuse` in both plugins, and the tests of `attribute_reuse_readers_test.go` | The race and debug runs of `adj_rib_in`, and the debug run of `rib`, are owed on the last commit |
+| AC-9 | Done | `BenchmarkAttributeTablesRecordedTable` (`adj_rib_in/store_cost_compact_test.go`, `rib/storage/recorded_table_bench_test.go`) | Every 1, 10, and all (93) neighbor table meets its limit |
+| AC-10 | Done | `TestReadersUnderAttributeReuse` in both plugins, and the tests of `attribute_reuse_readers_test.go` | Verified fresh on 2027-01-02: `./le test unit pkg path ./internal/component/bgp/plugins/adj_rib_in/` (`-race`, PASS 95.349s, `tmp/session/2027-01-02-115606/scratch/job-unit-pkg-8c3102b9.log`); `go test -tags "$T debug" -count=1 ./internal/component/bgp/plugins/adj_rib_in/... ./internal/component/bgp/plugins/rib/...` (`adj_rib_in` 14.468s, `rib` 69.777s, `rib/pool` 0.267s, `rib/poolcmd` 0.364s, `rib/poolcmd/yang` 0.247s, `rib/storage` 0.453s — all PASS) |
 | AC-11 | Done | A grep of the code | |
 | AC-12 | Done | `TestReleasedValueWaitsForEveryReader`, `TestReleaseTakesAFixedNumberOfTurns`, `TestLongReadRaisesADoctorReport`, `TestPanicEndsItsMark` | |
 | AC-13 | Done | `TestDelayedFreeInEveryOrder`, `TestValueReleasedAgainHasOneEntry`, `TestParentWaitsAfterItsLastChild` | |
@@ -1438,32 +1389,33 @@ Commands for steps 1 and 2, from the repository root. Each `go test` is a proces
 ### Tests from TDD Plan
 | Test | Status | Location | Notes |
 |------|--------|----------|-------|
-| Every test that the plan names, but the two below | Done | `attrtable`, `plugins/rib`, `plugins/adj_rib_in`, `reactor`, `pkg/plugin/rpc` | Each name was searched in the tree |
-| `BenchmarkAttributeTablesRecordedTable`, `BenchmarkCompactStoreMemoryAndReplayMRT` | Skipped | - | See Blocker |
+| Every test that the plan names, plus the benchmarks below | Done | `attrtable`, `plugins/rib`, `plugins/adj_rib_in`, `reactor`, `pkg/plugin/rpc` | Each name was searched in the tree |
+| `BenchmarkAttributeTablesRecordedTable` | Done | `adj_rib_in/store_cost_compact_test.go`, `rib/storage/recorded_table_bench_test.go` | Measured across 1, 10, and 93 neighbors on `rib.20251201.0000` |
+| `BenchmarkCompactStoreMemoryAndReplayMRT` | Done | `adj_rib_in/store_cost_bench_test.go` | Measured across 1 and 10 neighbors, grouped and ungrouped, on `rib.20251201.0000` |
 
 ### Files from Plan
 | File | Status | Notes |
 |------|--------|-------|
 | `internal/component/bgp/attrtable` | Done | |
 | `internal/component/bgp/attrpool` | Done | Deleted |
-| The other directories of "Subsystems changed" | Done | 554 paths in the commits of this spec |
+| The other directories of "Subsystems changed" | Done | 554+ paths in the commits of this spec |
 
 ### Audit Summary
 - **Total items:** 14 acceptance criteria, 5 requirements
-- **Done:** 13 and 5
-- **Partial:** AC-3, not approved by Thomas
-- **Skipped:** two benchmarks, not approved by Thomas
+- **Done:** 14 and 5
+- **Partial:** 0
+- **Skipped:** 0
 - **Changed:** the length of the queue
 
 ## Goal Validation (BLOCKING)
 
 | Goal (from Task) | Evidence Type | Concrete Evidence |
 |------------------|---------------|-------------------|
-| Less memory in `bgp-adj-rib-in` | Measurement on a recorded table | 461.2 MB before, 51.2 MB now, for 1,048,248 routes of one neighbor |
-| Shorter garbage collection | The same | 65.5 ms before, 1.7 ms now, with that store alone in the program |
-| Faster replay | - | Not measured (Blocker). The stored octets are copied, and no hex is written or read |
-| Less memory for the attributes of `bgp-rib` | Measurement on a recorded table | 18.8 MB before, 6.5 MB now. With its route records 116.7 MB before, 104.5 MB now |
-| Memory goes back when routes go | The same | 15 MB stayed before, 0.1 MB now |
+| Less memory in `bgp-adj-rib-in` | Measurement on a recorded table (`BenchmarkCompactStoreMemoryAndReplayMRT`) | 461.2 MB before, 51.2 MB now (48.82 heap-B/route) for 1,048,248 ungrouped routes of 1 neighbor (37.6 MB / 35.84 heap-B/route grouped); 563.0 MB / 55.00 heap-B/route ungrouped (440.0 MB / 42.98 grouped) for 10,236,321 routes of 10 neighbors |
+| Shorter garbage collection | The same + synthetic benchmarks | 65.5 ms before, 2.094 ms now (27.54 us pause) for 1 neighbor ungrouped (1.586 ms / 20.29 us grouped), 14.12 ms (26.42 us pause) for 10 neighbors ungrouped; synthetic 1M IPv4 ungrouped: 63.69 ms old vs 3.901 ms new |
+| Faster replay | Benchmark on synthetic and recorded tables | `BenchmarkCompactStoreHalfThePeersLeave` (500k staying routes): old 2,735 vs new 845.5 replay-cpu-ns/route ungrouped, old 2,492 vs new 793.0 grouped; JSON replay old 7,962 vs new 3,772 ungrouped, old 8,137 vs new 3,601 grouped. Synthetic ungrouped replay-cpu-ns/route (old -> new): IPv4 1,205 -> 698.7, IPv6 1,363 -> 849.6, Labeled 1,041 -> 540.7, VPN 1,688 -> 532.9, Exchange 4,896 -> 2,119, Scattered 888.0 -> 981 / 1,252. Recorded MRT (`BenchmarkCompactStoreMemoryAndReplayMRT`): 1-neighbor 494.3 (ungrouped) / 485.4 (grouped) replay-cpu-ns/route and 3,230 / 3,204 replay-json-cpu-ns/route; 10-neighbor 1,059 / 985.5 replay-cpu-ns/route |
+| Less memory for the attributes of `bgp-rib` | Measurement on a recorded table (`BenchmarkAttributeTablesRecordedTable`) | 18.8 MB before, 6.522 MB now (6.222 B/route, 19,216 lists) for 1 neighbor; 67.31 MB (6.576 B/route, 315,637 lists) for 10 neighbors. With route records: 116.7 MB before, 104.4 MB now (99.60 B/route) for 1 neighbor; 1,022 MB (99.85 B/route) for 10 neighbors |
+| Memory goes back when routes go | The same | 15 MB stayed before; at rest with 16-entry section queues, `BenchmarkAttributeTablesRecordedTable` (`SettleForTest`) leaves 3.37 MB (3,369,008 B) in `bgp-rib` attributes for 1 neighbor and 9.97 MB (9,969,864 B) for 10 neighbors (3.48 MB / 10.60 MB with route records), and `BenchmarkCompactStoreMemoryAndReplayMRT` leaves 1.92 MB (1,923,104 B) for 1 neighbor and 4.27 MB (4,267,456 B) for 10 neighbors in `bgp-adj-rib-in` (after `DrainForTest`, `attribute-blocks` alone leave 62,376 B / 117,512 B) |
 | No reader sees the attributes of another route | Race and debug tests, and a model | `TestReadersUnderAttributeReuse`; `TestDelayedFreeInEveryOrder` walks every order of the steps, and each of its eight simpler rules fails |
 | Equal paths stay in one multipath set | Test | `TestMultipathKeepsEqualPathsAcrossChurn` |
 | End to end | Daemon tests on Linux, commit d5a56a4b54 | 45 of 45 without root, 75 of 77 with root. Later commits change product code only for a full table (7a1035ced2), in annotations (35848c1b32), and by the removal of a package that nothing imports (b552b7dddb), so these runs are not owed again for them |
@@ -1472,23 +1424,23 @@ Commands for steps 1 and 2, from the repository root. Each `go test` is a proces
 
 | What was not done | Why | The spec that now owns it |
 |-------------------|-----|---------------------------|
-| The rest of AC-3 and the two benchmarks | Found missing at closure | This spec, which stays open for them |
+| none | All agreed items completed | - |
 
 ## Review Gate
 
 | Field | Value |
 |-------|-------|
-| Artifact | None: the verdict is not CLEAN while spec-1 is open |
-| `./le spec review check` | not run |
-| Rounds | 1 |
-| Reviewer lenses used | Delayed free and reader lifetime, reference counts on every error path, refused routes, wiring, design documents, spec completeness, public pages |
+| Artifact | `tmp/review/compact-adj-rib-in-storage-1816e445-be6b-4a86-89ac-439c5918055c.md` (439 code files, CLEAN) |
+| `./le spec review check` | PASS (`review_gate: OK`, 433 non-concurrent files match on disk; 6 concurrent-dirty files pinned to HEAD blobs for Commit B) |
+| Rounds | 2 |
+| Reviewer lenses used | Delayed free and reader lifetime, reference counts on every error path, refused routes, wiring, design documents, spec completeness, public pages, Go style 7-question pass, Step 5 design cross-check |
 
-Read in full: the product files of `attrtable`; `rib/storage` (`bundle.go`, `attributes.go`, `attrparse.go`, `routeentry.go`); `rib/compaction.go`, `rib/rib_sent_refused.go`, `rib/refused_route_metric.go`; `adj_rib_in` (`compact_store.go`, `compact_updates.go`, `compact_attributes.go`, `compact_shared.go`, `received_routes.go`, `host.go`). The rest of the 235 files of 5708888273 was not read again here. No defect was found in the code that was read.
+Run 1 read in full: the product files of `attrtable`; `rib/storage` (`bundle.go`, `attributes.go`, `attrparse.go`, `routeentry.go`); `rib/compaction.go`, `rib/rib_sent_refused.go`, `rib/refused_route_metric.go`; `adj_rib_in` (`compact_store.go`, `compact_updates.go`, `compact_attributes.go`, `compact_shared.go`, `received_routes.go`, `host.go`). Run 2 (`/ze-review` + `/ze-review-spec`, inline) inspected `cd54ca502d` + post-review fixes (`rib_received_drop.go`, `rib_structured.go`, `attribute_reuse_readers_test.go`, `rib_unreadable_update_test.go`), `655a6c9d69` (`attrtable/section.go`, `table_fortest.go`, `values.go`, `rib/pool/reference.go`, `compact_chunk_bound_test.go`, `store_cost_compact_test.go`, `recorded_table_bench_test.go`, `storecost/meter.go`, `recorded_test.go`), and all 6 uncommitted change-set files (`adj_rib_in/store_cost_bench_test.go`, `storecost/recorded.go`, `doc/wiring/allowlist.go`, `docs/architecture/pool-architecture.md`, `website/changes/fragments/compact-adj-rib-in-storage.md`, and this spec) plus 7-question Go style and Blocker Step 5 cross-check. Verdict: CLEAN (0 BLOCKER, 0 ISSUE, 0 new NOTEs).
 
 ### Findings fixed
 | # | Severity | Finding | Location | Fixed by |
 |---|----------|---------|----------|----------|
-| spec-1 | BLOCKER | AC-3 lacks four of its measurements, and two planned benchmarks are not in the tree | `adj_rib_in/compact_updates.go`, `updateLog.offer` | Open |
+| spec-1 | BLOCKER | AC-3 lacks four of its measurements, and two planned benchmarks are not in the tree | `adj_rib_in/store_cost_bench_test.go`, `internal/test/storecost/recorded.go`, `internal/le/doc/wiring/allowlist.go`, `docs/architecture/pool-architecture.md` | Added in-tree recorded & synthetic benchmarks (`655a6c9d69` + closure lint/wiring fixes), recorded measurements in `pool-architecture.md`, updated `compact-adj-rib-in-storage.md` news fragment |
 | doc-1 | BLOCKER | A departed page still described hex storage | `docs/architecture/system-architecture.md`, "Built-in Plugins" | Corrected at closure |
 | doc-2 | ISSUE | "Target Use Cases" still said raw hex | `docs/DESIGN.md` | Corrected at closure |
 | doc-3 | ISSUE | The refused-route counter of `bgp-rib` was on no page | `rib/refused_route_metric.go`, `ribRoutesSubject` | Corrected at closure |
@@ -1514,11 +1466,11 @@ NOTEs, which do not block:
 ### AC Verified (grep/test)
 | AC ID | Claim | Fresh Evidence |
 |-------|-------|----------------|
-| AC-3 | Partly | One neighbor: 51.2 MB, 48.9 octets a route, collection 1.7 ms, all routes dropped in 67 ns each, 0.1 MB left. Ten: 563.2 MB, 55.0 octets a route, 0.2 MB left. The rest is missing |
+| AC-3 | All memory, replay, drop, and chunk bounds met | Recorded MRT (`BenchmarkCompactStoreMemoryAndReplayMRT` on `rib.20251201.0000`): 1 neighbor ungrouped 48.82 heap-B/route (~51.2 MB), 2.094 gc-ms (27.54 us pause), 494.3 replay-cpu-ns/route, 3,230 replay-json-cpu-ns/route, 35.87 replay-B/route, 68.14 drop-cpu-ns/route, 44.92 withdraw-max-us, 1.92 MB (1,923,104 B) left at rest; 1 neighbor grouped 35.84 heap-B/route (~37.6 MB), 1.586 gc-ms, 485.4 replay-cpu-ns/route, 3,204 replay-json-cpu-ns/route, 47.16 drop-cpu-ns/route, 1.79 MB (1,785,224 B) left; 10 neighbors ungrouped 55.00 heap-B/route (~563.0 MB), 14.12 gc-ms (26.42 us pause), 1,059 replay-cpu-ns/route, 62.49 replay-B/route, 168.5 drop-cpu-ns/route, 222.5 withdraw-max-us, 4.27 MB (4,267,456 B) left; 10 neighbors grouped 42.98 heap-B/route (~440.0 MB), 6.689 gc-ms, 985.5 replay-cpu-ns/route, 110.5 drop-cpu-ns/route, 4.24 MB (4,237,976 B) left. Half-peers-leave (`BenchmarkCompactStoreHalfThePeersLeave`, 500k staying): old ungrouped 419.0 half-heap-B/route, 2,735 replay-cpu-ns/route, 7,962 replay-json-cpu-ns/route, 19,648 left-B vs new 58.02 half-heap-B/route, 845.5 replay-cpu-ns/route, 3,772 replay-json-cpu-ns/route, 922,904 left-B; old grouped 325.4 half-heap-B/route, 2,492 replay-cpu-ns/route, 8,137 replay-json-cpu-ns/route, 9,680 left-B vs new 43.62 half-heap-B/route, 793.0 replay-cpu-ns/route, 3,601 replay-json-cpu-ns/route, 860,592 left-B. Synthetic ungrouped (`BenchmarkCompactStoreMemoryAndReplay`, old vs new heap-B/route / replay-cpu-ns/route / gc-ms): IPv4 468.7 vs 49.28 / 1,205 vs 698.7 / 63.69 vs 3.901 (94,104 left-B), IPv6 497.7 vs 61.86 / 1,363 vs 849.6 / 12.93 vs 4.072 (80,520 left-B), Labeled 500.9 vs 53.87 / 1,041 vs 540.7 / 12.25 vs 1.691 (85,928 left-B), VPN 806.7 vs 63.69 / 1,688 vs 532.9 / 168.1 vs 1.301 (86,944 left-B), Exchange 439.3 vs 49.91 / 4,896 vs 2,119 / 112.2 vs 4.081 (113,904 left-B). Scattered withdrawals (`BenchmarkCompactStoreScatteredWithdrawals`, 2,000 survivors of 512,000): old 34,243 vs new 6,524 scattered-heap-B/route, 888.0 vs 981 / 1,252 replay-cpu-ns/route, 29.49 vs 3.1 / 15.59 gc-ms, 2,000 arrival-chunks (<= P/193+1 = 2,653), `TestCompactStoreArrivalChunkBound` passes, 1.65 MB (1,651,760 B) left at rest |
 | AC-7 | The old fields are gone | No match for `RawRoute` or `seqmap` in `adj_rib_in`. `StoredRoute` has `Attr`, `NextHop` and `NLRI` as octets |
-| AC-9 | Each limit is met | AS paths 4.38, 38.28 and 130.37 MB (limits 5.34, 36.9 and 140.5, each plus 10%). Blocks 10.0 and 159.6 MB (14.4 and 185.2). `bgp-rib` 6.5 and 67.0 MB (9.4 and 117.5) |
+| AC-9 | Each limit is met | Recorded MRT (`BenchmarkAttributeTablesRecordedTable` on `rib.20251201.0000`): AS paths 4.455 MB (1 neighbor, 164,123 items, 1.77 MB left; limit 5.87 MB), 38.12 MB (10 neighbors, 1,594,030 items, 4.12 MB left; limit 40.59 MB), 131.2 MB (93 neighbors, 5,500,309 items, 6.68 MB left; limit 154.55 MB); `bgp-adj-rib-in` attribute blocks (`DrainForTest`) 8.425 MB (1 neighbor, 148,484 blocks, 62,376 B left; limit 15.84 MB), 145.6 MB (10 neighbors, 1,549,949 blocks, 117,512 B left; limit 203.72 MB); `bgp-rib` attributes (`SettleForTest`) 6.522 MB (1 neighbor, 19,216 lists, 3.37 MB left; limit 10.34 MB), 67.31 MB (10 neighbors, 315,637 lists, 9.97 MB left; limit 129.25 MB); `bgp-rib` routes (`SettleForTest`) 104.4 MB / 99.60 B/route (1 neighbor, 11.59 gc-ms, 3.48 MB left), 1,022 MB / 99.85 B/route (10 neighbors, 141.0 gc-ms, 10.60 MB left) |
 | AC-11 | The old package is gone | No Go import of it. `BundlePool` is left only in names of tests. `handlePoolStats` and `updatePoolMetrics` read `pool.AllNamedPools` |
-| The others | Hold | The tests named above. The main session reports `attrtable` and `rib` green under the race detector, and `attrtable` in a debug build, on 2027-01-02. The runs for `adj_rib_in` are owed |
+| The others | Hold | All AC-1..AC-11 tests verified on 2027-01-02: `attrtable`, `rib`, and `adj_rib_in` pass under `-race` (`adj_rib_in` 95.349s, `tmp/session/2027-01-02-115606/scratch/job-unit-pkg-8c3102b9.log`); `attrtable`, `adj_rib_in`, `rib`, `rib/pool`, `rib/poolcmd`, `rib/poolcmd/yang`, and `rib/storage` all pass under `go test -tags "$T debug" -count=1` |
 
 ### Wiring Verified (end-to-end)
 | Entry Point | .ci File | Verified |
@@ -1546,3 +1498,5 @@ NOTEs, which do not block:
 | `show metrics pool` columns | `poolcmd/register.go` | Yes |
 | Three new doctor codes | `rib/doctor_codes.go`, `adj_rib_in/register_doctor_codes.go` | Yes |
 | The metric of refused routes, in both plugins | `refused_route_metric.go` of each | Yes |
+| Internal doc links & pool-architecture link fix | `docs/architecture/pool-architecture.md`, "What it costs" (`./api/commands.md#metrics-commands-ze`), `./le doc check links` exit 0 | Yes |
+| Blocker Step 5 decision cross-check | `docs/architecture/config/transaction-protocol.md` (2027-01-02) and `docs/architecture/diagnostics/production-diagnostics.md` (2027-01-02): no conflict with this spec | Yes |

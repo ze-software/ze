@@ -2,9 +2,9 @@
 spec: compact-adj-rib-in-storage
 topic: BGP
 feature: bgp-protocol
-pages: docs/features/bgp-protocol.md, docs/features/plugins.md, docs/guide/command-reference.md, docs/guide/command-catalogue.md, docs/guide/monitoring.md, docs/guide/health-checks.md, docs/guide/network-instances.md, docs/guide/plugins.md, docs/guide/route-reflection.md
-compare: website/compare/bgp.md
-checked: website/compare/bgp/selection.md, website/compare/nos.md, website/compare/nos/routing.md, website/developers/index.md, website/use-cases/flowspec-injection/index.md, website/use-cases/route-server/index.md, website/use-cases/transit-edge-rpki/index.md
+pages: docs/features/bgp-protocol.md, docs/guide/command-reference.md, docs/guide/monitoring.md, docs/guide/health-checks.md, docs/guide/network-instances.md, docs/guide/plugins.md, docs/guide/route-reflection.md
+compare: website/compare/bgp.md, website/compare/bgp/selection.md
+checked: website/compare/nos.md, website/compare/nos/routing.md, website/developers/index.md, website/use-cases/flowspec-injection/index.md, website/use-cases/route-server/index.md, website/use-cases/transit-edge-rpki/index.md
 found-by: review
 ---
 
@@ -25,10 +25,11 @@ the attributes of another route.
 ## After
 
 The second copy is binary and takes about 49 bytes for each route: 51 MB for the same
-table. The first copy takes 104.5 MB, where it took 116.7 MB. When all routes are
-withdrawn, 0.1 MB stays. Ze stores each set of attributes once, also when thousands of
-routes use it, and frees it once no command or route change still reads it. There is
-nothing to configure.
+table. The first copy takes 104.4 MB, where it took 116.7 MB. When all routes are
+withdrawn, 3.4 MB stays in `bgp-rib` and 1.9 MB in `bgp-adj-rib-in` (the last released
+values kept in each section's queue). Ze stores each set of attributes once, also when
+thousands of routes use it, and frees it once no command or route change still reads it.
+There is nothing to configure.
 
 These figures are from one recorded RouteViews table, measured in the two stores
 outside a running router. With ten neighbors and 10,236,321 routes, the two stores took

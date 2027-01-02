@@ -19,6 +19,7 @@ const (
 	goldenResponse  = "internal/test/golden/response.go"
 	goldenRoutes    = "internal/test/golden/routes.go"
 	goldenPortcheck = "internal/test/golden/portcheck.go"
+	storecost       = "internal/test/storecost/meter.go"
 	templcheck      = "internal/test/templcheck/templcheck.go"
 	rsvpteEvents    = "internal/plugins/rsvpte/events.go"
 	isisEvents      = "internal/plugins/isis/events.go"
@@ -137,6 +138,14 @@ var wiringAllowlist = map[allowKey]bool{
 	// routewatch, router-advertisement and kernel route importer packages. It
 	// takes testing.T, so it can have no caller outside a test.
 	{Path: "internal/test/userns/userns_linux.go", Name: "EnterAsRoot"}: true,
+
+	// internal/test/storecost is a benchmark-only measurement helper package
+	// called from *_test.go benchmarks in adj_rib_in and rib/storage, with no
+	// production caller.
+	{Path: storecost, Name: "LiveHeap"}:         true,
+	{Path: storecost, Name: "ReportHeap"}:       true,
+	{Path: storecost, Name: "ReportLeft"}:       true,
+	{Path: storecost, Name: "ReportCollection"}: true,
 
 	// The emit-without-subscribe check (wiring_emit.go) reads the entries below.
 	// Each names a typed topic handle by the file and the variable that

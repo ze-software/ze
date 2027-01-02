@@ -121,7 +121,7 @@ It answers one row per table in
 `pool.AllNamedPools()` order, which is by name: `live-slots`, `waiting-slots`,
 `free-slots`, `live-bytes`, `waiting-bytes`, `free-bytes`, `intern`, `hits` and
 `dedup-rate`, then the `count` of rows and the `total-*` sums. What each key
-tells an operator is in [the command page](api/commands.md#metrics-commands-ze).
+tells an operator is in [the command page](./api/commands.md#metrics-commands-ze).
 <!-- source: internal/component/bgp/plugins/rib/poolcmd/pool_stats.go -- handlePoolStats -->
 <!-- source: internal/component/bgp/plugins/rib/pool/reference.go -- AllNamedPools -->
 
@@ -195,11 +195,11 @@ are those with the most routes.
 
 | What is stored | 1 neighbor, 1,048,248 routes | 10 neighbors, 10,236,321 routes | 93 neighbors, 37,469,414 routes |
 |----------------|------------------------------|---------------------------------|---------------------------------|
-| AS paths | 4.4 MB | 38.3 MB | 130.4 MB |
-| All attributes of `bgp-rib`, AS paths included | 6.5 MB | 67.0 MB | not measured |
-| `bgp-rib` with its route records and prefixes | 104.5 MB, 100 octets a route | 1,022 MB, 100 octets a route | not measured |
-| Attribute blocks of `bgp-adj-rib-in` | 10.0 MB | 159.6 MB | not measured |
-| `bgp-adj-rib-in` with its route records, each route in an UPDATE of its own | 51.2 MB, 49 octets a route | 563.2 MB, 55 octets a route | not measured |
+| AS paths | 4.5 MB | 38.1 MB | 131.2 MB |
+| All attributes of `bgp-rib`, AS paths included | 6.5 MB | 67.3 MB | not measured |
+| `bgp-rib` with its route records and prefixes | 104.4 MB, 100 octets a route | 1,022 MB, 100 octets a route | not measured |
+| Attribute blocks of `bgp-adj-rib-in` | 8.4 MB | 145.6 MB | not measured |
+| `bgp-adj-rib-in` with its route records, each route in an UPDATE of its own | 51.2 MB, 49 octets a route | 563.0 MB, 55 octets a route | not measured |
 
 The storage before this one, on the same table with one neighbor:
 
@@ -207,8 +207,8 @@ The storage before this one, on the same table with one neighbor:
 |---|---|---|
 | `bgp-adj-rib-in`, all routes | 461.2 MB | 51.2 MB |
 | `bgp-rib`, attributes alone | 18.8 MB | 6.5 MB |
-| `bgp-rib`, all routes | 116.7 MB | 104.5 MB |
-| Attribute memory that stays when every route is gone | 15 MB | 0.1 MB |
+| `bgp-rib`, all routes | 116.7 MB | 104.4 MB |
+| Attribute memory that stays when every route is gone | 15 MB | 3.4 MB in `bgp-rib` (10.0 MB with ten neighbors) and 1.9 MB in `bgp-adj-rib-in` (4.3 MB with ten), the 16 released values kept at rest in each section's queue |
 | `bgp-rib`, withdraw and announce one route | 1,668 ns of processor time | 1,172 ns |
 | `bgp-rib`, write the attributes of one route back as octets | 215 ns | 314 ns |
 
