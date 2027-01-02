@@ -23,7 +23,7 @@ func holdTestBatch(t *testing.T, id uint64, peers ...string) string {
 	t.Helper()
 	events := make([]string, 0, len(peers))
 	for _, peer := range peers {
-		events = append(events, `{"type":"state","peer":{"address":"`+peer+`"},"state":"up"}`)
+		events = append(events, `{"type":"state","peer":{"remote":{"address":"`+peer+`"}},"state":"up"}`)
 	}
 	payload, err := json.Marshal(map[string][]string{"events": events})
 	require.NoError(t, err)
