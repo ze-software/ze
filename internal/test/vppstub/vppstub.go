@@ -308,6 +308,15 @@ func RunCLI(args []string) int {
 		lateIfaces = append(lateIfaces, spec)
 		return nil
 	})
+	var noCarriers []vppStubNoCarrier
+	flags.Func("no-carrier", "take the link of <port> away while <path> exists: <port>:while=<path> (repeatable)", func(value string) error {
+		spec, err := parseVPPStubNoCarrier(value)
+		if err != nil {
+			return err
+		}
+		noCarriers = append(noCarriers, spec)
+		return nil
+	})
 	var modules Modules
 	modules.registerFlags(flags)
 	if err := flags.Parse(args); err != nil {
@@ -336,7 +345,7 @@ func RunCLI(args []string) int {
 		writeVPPStubStderr(vppStubErrPrefix, err.Error())
 		return 2
 	}
-	if err := runVPPStubWithLateIfaces(*socketPath, *logPath, time.Duration(*deadlineSeconds*float64(time.Second)), *verbose, *strict, silent, &statsCfg, lateIfaces, modules); err != nil {
+	if err := runVPPStubWithInterfaces(*socketPath, *logPath, time.Duration(*deadlineSeconds*float64(time.Second)), *verbose, *strict, silent, &statsCfg, lateIfaces, noCarriers, modules); err != nil {
 		writeVPPStubStderr(vppStubErrPrefix, err.Error())
 		return 1
 	}
@@ -355,6 +364,7 @@ type Options struct {
 	StatsErrorBumpFile   string
 	Inject               []string
 	LateIfaces           []string
+	NoCarriers           []string
 	InitialIPTables      []uint32
 	OmitMessages         []string
 	Modules              Modules
@@ -388,6 +398,7 @@ func startWithConfigs(
 	initialIPTables []uint32,
 	omitMessages []string,
 	lateIfaces []vppStubLateIface,
+	noCarriers []vppStubNoCarrier,
 	modules Modules,
 	ownDir string,
 ) (*Server, error) {
@@ -434,6 +445,8 @@ func startWithConfigs(
 	}
 	state.silent = silent
 	state.interfaces.lateIfaces = slices.Clone(lateIfaces)
+	state.interfaces.noCarriers = slices.Clone(noCarriers)
+	state.interfaces.initNoCarrier()
 
 	srv := &Server{
 		socketPath: socketPath,
@@ -492,12 +505,15 @@ func startWithConfigs(
 
 	srv.wg.Go(func() { srv.closeOnDone(runCtx) })
 	srv.wg.Go(func() { srv.serve(runCtx) })
+	if len(noCarriers) > 0 {
+		srv.wg.Go(func() { srv.watchNoCarriers(runCtx) })
+	}
 	return srv, nil
 }
 
 // Start launches an in-process GoVPP binary-API emulator ready to accept
 // connections on SocketPath() before returning.
-func Start(ctx context.Context, opts Options) (*Server, error) {
+func Start(ctx context.Context, opts Options) (*Server, error) { //nolint:gocritic // hugeParam: Start takes Options by value for existing callers
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -562,7 +578,19 @@ func Start(ctx context.Context, opts Options) (*Server, error) {
 		lateIfaces = append(lateIfaces, spec)
 	}
 
-	srv, err := startWithConfigs(ctx, socketPath, logPath, opts.Deadline, opts.Verbose, opts.Strict, silent, statsCfg, opts.InitialIPTables, opts.OmitMessages, lateIfaces, opts.Modules, ownDir)
+	var noCarriers []vppStubNoCarrier
+	for _, value := range opts.NoCarriers {
+		spec, parseErr := parseVPPStubNoCarrier(value)
+		if parseErr != nil {
+			if ownDir != "" {
+				_ = os.RemoveAll(ownDir)
+			}
+			return nil, parseErr
+		}
+		noCarriers = append(noCarriers, spec)
+	}
+
+	srv, err := startWithConfigs(ctx, socketPath, logPath, opts.Deadline, opts.Verbose, opts.Strict, silent, statsCfg, opts.InitialIPTables, opts.OmitMessages, lateIfaces, noCarriers, opts.Modules, ownDir)
 	if err != nil {
 		if ownDir != "" {
 			_ = os.RemoveAll(ownDir)
@@ -786,13 +814,13 @@ func watchVPPStubSignals(ctx context.Context, sigCh <-chan os.Signal, srv *Serve
 }
 
 func runVPPStub(socketPath, logPath string, deadline time.Duration, verbose, strict bool, silent vppStubSilence, statsCfg *vppStubStatsConfig) error {
-	return runVPPStubWithLateIfaces(socketPath, logPath, deadline, verbose, strict, silent, statsCfg, nil, Modules{})
+	return runVPPStubWithInterfaces(socketPath, logPath, deadline, verbose, strict, silent, statsCfg, nil, nil, Modules{})
 }
 
-func runVPPStubWithLateIfaces(socketPath, logPath string, deadline time.Duration, verbose, strict bool, silent vppStubSilence, statsCfg *vppStubStatsConfig, lateIfaces []vppStubLateIface, modules Modules) error {
+func runVPPStubWithInterfaces(socketPath, logPath string, deadline time.Duration, verbose, strict bool, silent vppStubSilence, statsCfg *vppStubStatsConfig, lateIfaces []vppStubLateIface, noCarriers []vppStubNoCarrier, modules Modules) error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
-	srv, err := startWithConfigs(ctx, socketPath, logPath, deadline, verbose, strict, silent, statsCfg, nil, nil, lateIfaces, modules, "")
+	srv, err := startWithConfigs(ctx, socketPath, logPath, deadline, verbose, strict, silent, statsCfg, nil, nil, lateIfaces, noCarriers, modules, "")
 	if err != nil {
 		return err
 	}
@@ -841,7 +869,29 @@ func readVPPFrame(reader *bufio.Reader) ([]byte, error) {
 	return body, err
 }
 
-func writeVPPFrame(writer io.Writer, payload []byte) error {
+// vppStubConn serializes frame writes on one accepted client connection so
+// asynchronous link-carrier events never interleave with replies or dumps.
+type vppStubConn struct {
+	net.Conn
+	writeMu sync.Mutex
+}
+
+func (c *vppStubConn) writeFrame(payload []byte) error {
+	c.writeMu.Lock()
+	defer c.writeMu.Unlock()
+	return writeRawVPPFrame(c.Conn, payload)
+}
+
+func (c *vppStubConn) writeEventFrame(payload []byte, timeout time.Duration) error {
+	c.writeMu.Lock()
+	defer c.writeMu.Unlock()
+	_ = c.Conn.SetWriteDeadline(time.Now().Add(timeout)) //nolint:errcheck // best-effort per-event write timeout.
+	err := writeRawVPPFrame(c.Conn, payload)
+	_ = c.Conn.SetWriteDeadline(time.Time{}) //nolint:errcheck // restore blocking writes on subscriber connection.
+	return err
+}
+
+func writeRawVPPFrame(writer io.Writer, payload []byte) error {
 	header := make([]byte, 16)
 	binary.BigEndian.PutUint32(header[8:12], uint32(len(payload))) //nolint:gosec // frame allocation already bounds length to int.
 	if _, err := writer.Write(header); err != nil {
@@ -849,6 +899,13 @@ func writeVPPFrame(writer io.Writer, payload []byte) error {
 	}
 	_, err := writer.Write(payload)
 	return err
+}
+
+func writeVPPFrame(writer io.Writer, payload []byte) error {
+	if c, ok := writer.(*vppStubConn); ok {
+		return c.writeFrame(payload)
+	}
+	return writeRawVPPFrame(writer, payload)
 }
 
 func (state *vppStubState) reply(name string, context uint32, body []byte) ([]byte, error) {
@@ -901,12 +958,13 @@ func (state *vppStubState) requestHeader(id uint16) int {
 }
 
 func serveVPPClient(state *vppStubState, connection net.Conn) error {
+	conn := &vppStubConn{Conn: connection}
 	defer func() {
-		state.events.remove(connection)
-		state.dadEvents.remove(connection)
-		state.vrrpEvents.remove(connection)
+		state.events.remove(conn)
+		state.dadEvents.remove(conn)
+		state.vrrpEvents.remove(conn)
 	}()
-	reader := bufio.NewReader(connection)
+	reader := bufio.NewReader(conn)
 	for {
 		frame, err := readVPPFrame(reader)
 		if errors.Is(err, io.EOF) {
@@ -967,7 +1025,7 @@ func serveVPPClient(state *vppStubState, connection net.Conn) error {
 			if err != nil {
 				return err
 			}
-			if err := writeVPPFrame(connection, reply); err != nil {
+			if err := writeVPPFrame(conn, reply); err != nil {
 				return err
 			}
 			continue
@@ -975,7 +1033,7 @@ func serveVPPClient(state *vppStubState, connection net.Conn) error {
 			return fmt.Errorf("unknown stub fault kind %d for %s", fault, name)
 		}
 		reqBody := frame[headerLength:]
-		handled, dumpErr := state.serveConnectionScopedOrDump(connection, name, contextID, reqBody)
+		handled, dumpErr := state.serveConnectionScopedOrDump(conn, name, contextID, reqBody)
 		if dumpErr != nil {
 			if !errors.Is(dumpErr, errVPPStubUnhandled) {
 				return dumpErr
@@ -1003,7 +1061,7 @@ func serveVPPClient(state *vppStubState, connection net.Conn) error {
 			return err
 		}
 		if body != nil {
-			if err := writeVPPFrame(connection, body); err != nil {
+			if err := writeVPPFrame(conn, body); err != nil {
 				return err
 			}
 		}

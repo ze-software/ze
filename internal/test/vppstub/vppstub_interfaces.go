@@ -9,6 +9,7 @@
 package vppstub
 
 import (
+	"context"
 	"encoding/binary"
 	"fmt"
 	"io"
@@ -111,6 +112,25 @@ func parseVPPStubLateIface(value string) (vppStubLateIface, error) {
 	return vppStubLateIface{Name: name, When: when}, nil
 }
 
+type vppStubNoCarrier struct {
+	Name  string
+	While string
+}
+
+func parseVPPStubNoCarrier(value string) (vppStubNoCarrier, error) {
+	name, whilePath, found := strings.Cut(value, ":while=")
+	if !found {
+		return vppStubNoCarrier{}, fmt.Errorf("vpp stub: --no-carrier %q must have form <port>:while=<path>", value)
+	}
+	if strings.TrimSpace(name) == "" {
+		return vppStubNoCarrier{}, fmt.Errorf("vpp stub: --no-carrier %q has empty port name", value)
+	}
+	if strings.TrimSpace(whilePath) == "" {
+		return vppStubNoCarrier{}, fmt.Errorf("vpp stub: --no-carrier %q has empty trigger path", value)
+	}
+	return vppStubNoCarrier{Name: name, While: whilePath}, nil
+}
+
 // vppStubInterfaceTable is safe for concurrent use. Its zero value is an empty
 // table. It retains the interfaces this stub created and their addresses.
 type vppStubInterfaceTable struct {
@@ -124,6 +144,8 @@ type vppStubInterfaceTable struct {
 	dadDelay       float64
 	lateIfaces     []vppStubLateIface
 	lateRegistered map[string]bool
+	noCarriers     []vppStubNoCarrier
+	noCarrierDown  map[string]bool
 }
 
 type vppStubPipe struct {
@@ -286,11 +308,12 @@ func (table *vppStubInterfaceTable) mutate(
 			}
 			table.links[index] = &vppStubInterface{details: details}
 			reply.Retval, reply.SwIfIndex = 0, index
+			event = &interfaces.SwInterfaceEvent{SwIfIndex: index, Flags: 0}
 		}
 		fields["mac_address"] = net.HardwareAddr(request.MacAddress[:]).String()
 		fields[vppStubFieldSwIfIndex] = reply.SwIfIndex
 		encoded, err := reply.Marshal(nil)
-		return fields, encoded, 0, nil, err
+		return fields, encoded, 0, event, err
 	case "delete_loopback":
 		var request interfaces.DeleteLoopback
 		if len(body) < request.Size() {
@@ -336,12 +359,14 @@ func (table *vppStubInterfaceTable) mutate(
 					SubNumberOfTags:  1,
 					SubOuterVlanID:   uint16(request.VlanID), //nolint:gosec // VLAN ID is 1..4094
 					SubIfFlags:       interface_types.SUB_IF_API_FLAG_ONE_TAG | interface_types.SUB_IF_API_FLAG_EXACT_MATCH,
+					Flags:            parent.details.Flags & interface_types.IF_STATUS_API_FLAG_LINK_UP,
 					InterfaceName:    subName,
 					InterfaceDevType: parent.details.InterfaceDevType,
 					LinkMtu:          parent.details.LinkMtu,
 				}
 				table.links[index] = &vppStubInterface{details: details, isSubif: true}
 				reply.SwIfIndex = index
+				event = &interfaces.SwInterfaceEvent{SwIfIndex: index, Flags: 0}
 			} else {
 				reply.Retval = int32(api.LIMIT_EXCEEDED)
 			}
@@ -350,7 +375,7 @@ func (table *vppStubInterfaceTable) mutate(
 		fields["vlan_id"] = request.VlanID
 		fields[vppStubFieldSwIfIndex] = reply.SwIfIndex
 		encoded, err := reply.Marshal(nil)
-		return fields, encoded, 0, nil, err
+		return fields, encoded, 0, event, err
 	case "delete_subif":
 		var request interfaces.DeleteSubif
 		if len(body) < request.Size() {
@@ -436,17 +461,41 @@ func (table *vppStubInterfaceTable) mutate(
 		if link, exists := table.links[request.SwIfIndex]; exists {
 			wantUp := request.Flags&interface_types.IF_STATUS_API_FLAG_ADMIN_UP != 0
 			needsParentUp := link.isSubif || link.isPipeEnd
-			if needsParentUp && wantUp && !table.parentAdminUpLocked(link.details.SupSwIfIndex) {
+			switch {
+			case needsParentUp && wantUp && !table.parentAdminUpLocked(link.details.SupSwIfIndex):
 				reply.Retval = int32(api.INVALID_SUB_SW_IF_INDEX)
-			} else {
-				newFlags := request.Flags & interface_types.IF_STATUS_API_FLAG_ADMIN_UP
-				if newFlags != 0 {
+			case needsParentUp:
+				oldFlags := link.details.Flags
+				var newFlags interface_types.IfStatusFlags
+				if wantUp {
+					newFlags |= interface_types.IF_STATUS_API_FLAG_ADMIN_UP
+				}
+				if table.parentLinkUpLocked(link.details.SupSwIfIndex) {
 					newFlags |= interface_types.IF_STATUS_API_FLAG_LINK_UP
 				}
 				link.details.Flags = newFlags
-				event = &interfaces.SwInterfaceEvent{
-					SwIfIndex: request.SwIfIndex,
-					Flags:     newFlags,
+				if (oldFlags & interface_types.IF_STATUS_API_FLAG_ADMIN_UP) != (newFlags & interface_types.IF_STATUS_API_FLAG_ADMIN_UP) {
+					event = &interfaces.SwInterfaceEvent{
+						SwIfIndex: request.SwIfIndex,
+						Flags:     newFlags & interface_types.IF_STATUS_API_FLAG_ADMIN_UP,
+					}
+				}
+			default:
+				oldFlags := link.details.Flags
+				var newFlags interface_types.IfStatusFlags
+				if wantUp {
+					newFlags = interface_types.IF_STATUS_API_FLAG_ADMIN_UP
+					if !table.isNoCarrierLocked(strings.TrimRight(link.details.InterfaceName, "\x00")) {
+						newFlags |= interface_types.IF_STATUS_API_FLAG_LINK_UP
+					}
+				}
+				if newFlags != oldFlags {
+					link.details.Flags = newFlags
+					table.propagateLinkUpToChildrenLocked(request.SwIfIndex, newFlags&interface_types.IF_STATUS_API_FLAG_LINK_UP != 0)
+					event = &interfaces.SwInterfaceEvent{
+						SwIfIndex: request.SwIfIndex,
+						Flags:     newFlags,
+					}
 				}
 			}
 		} else {
@@ -776,9 +825,13 @@ func (state *vppStubState) emitSwInterfaceEvent(event *interfaces.SwInterfaceEve
 		if err != nil {
 			continue
 		}
-		_ = sub.conn.SetWriteDeadline(time.Now().Add(vppStubEventWriteWait)) //nolint:errcheck // best-effort per-event write timeout.
-		err = writeVPPFrame(sub.conn, frame)
-		_ = sub.conn.SetWriteDeadline(time.Time{}) //nolint:errcheck // restore blocking writes on subscriber connection.
+		if sc, ok := sub.conn.(*vppStubConn); ok {
+			err = sc.writeEventFrame(frame, vppStubEventWriteWait)
+		} else {
+			_ = sub.conn.SetWriteDeadline(time.Now().Add(vppStubEventWriteWait)) //nolint:errcheck // best-effort per-event write timeout.
+			err = writeVPPFrame(sub.conn, frame)
+			_ = sub.conn.SetWriteDeadline(time.Time{}) //nolint:errcheck // restore blocking writes on subscriber connection.
+		}
 		if err != nil {
 			state.events.remove(sub.conn)
 		}
@@ -806,6 +859,125 @@ func (table *vppStubInterfaceTable) parentAdminUpLocked(supSwIfIndex uint32) boo
 		return false
 	}
 	return parent.details.Flags&interface_types.IF_STATUS_API_FLAG_ADMIN_UP != 0
+}
+
+func (table *vppStubInterfaceTable) parentLinkUpLocked(supSwIfIndex uint32) bool {
+	parent, exists := table.links[interface_types.InterfaceIndex(supSwIfIndex)]
+	if !exists {
+		return false
+	}
+	return parent.details.Flags&interface_types.IF_STATUS_API_FLAG_LINK_UP != 0
+}
+
+func (table *vppStubInterfaceTable) propagateLinkUpToChildrenLocked(parentIdx interface_types.InterfaceIndex, linkUp bool) {
+	for idx, link := range table.links {
+		if idx == parentIdx {
+			continue
+		}
+		if link.details.SupSwIfIndex != uint32(parentIdx) {
+			continue
+		}
+		if !link.isSubif {
+			if !link.isPipeEnd {
+				continue
+			}
+		}
+		if linkUp {
+			link.details.Flags |= interface_types.IF_STATUS_API_FLAG_LINK_UP
+		} else {
+			link.details.Flags &^= interface_types.IF_STATUS_API_FLAG_LINK_UP
+		}
+	}
+}
+
+func (table *vppStubInterfaceTable) initNoCarrier() {
+	table.mu.Lock()
+	defer table.mu.Unlock()
+	if len(table.noCarriers) == 0 {
+		return
+	}
+	if table.noCarrierDown == nil {
+		table.noCarrierDown = make(map[string]bool, len(table.noCarriers))
+	}
+	for _, spec := range table.noCarriers {
+		_, err := os.Stat(spec.While)
+		table.noCarrierDown[spec.Name] = err == nil
+	}
+}
+
+func (table *vppStubInterfaceTable) isNoCarrierLocked(name string) bool {
+	if table.noCarrierDown == nil {
+		return false
+	}
+	return table.noCarrierDown[name]
+}
+
+func (table *vppStubInterfaceTable) applyCarrierState(name string, down bool) *interfaces.SwInterfaceEvent {
+	table.mu.Lock()
+	defer table.mu.Unlock()
+	if table.noCarrierDown == nil {
+		table.noCarrierDown = make(map[string]bool)
+	}
+	if table.noCarrierDown[name] == down {
+		return nil
+	}
+	table.noCarrierDown[name] = down
+	for _, link := range table.links {
+		if link.isSubif {
+			continue
+		}
+		if link.isPipeEnd {
+			continue
+		}
+		if strings.TrimRight(link.details.InterfaceName, "\x00") != name {
+			continue
+		}
+		if link.details.Flags&interface_types.IF_STATUS_API_FLAG_ADMIN_UP == 0 {
+			return nil
+		}
+		if down {
+			if link.details.Flags&interface_types.IF_STATUS_API_FLAG_LINK_UP == 0 {
+				return nil
+			}
+			link.details.Flags &^= interface_types.IF_STATUS_API_FLAG_LINK_UP
+			table.propagateLinkUpToChildrenLocked(link.details.SwIfIndex, false)
+			return &interfaces.SwInterfaceEvent{
+				SwIfIndex: link.details.SwIfIndex,
+				Flags:     0,
+			}
+		}
+		if link.details.Flags&interface_types.IF_STATUS_API_FLAG_LINK_UP != 0 {
+			return nil
+		}
+		link.details.Flags |= interface_types.IF_STATUS_API_FLAG_LINK_UP
+		table.propagateLinkUpToChildrenLocked(link.details.SwIfIndex, true)
+		return &interfaces.SwInterfaceEvent{
+			SwIfIndex: link.details.SwIfIndex,
+			Flags:     interface_types.IF_STATUS_API_FLAG_LINK_UP,
+		}
+	}
+	return nil
+}
+
+const vppStubCarrierPollInterval = 25 * time.Millisecond
+
+func (s *Server) watchNoCarriers(runCtx context.Context) {
+	ticker := time.NewTicker(vppStubCarrierPollInterval)
+	defer ticker.Stop()
+	specs := s.state.interfaces.noCarriers
+	for {
+		select {
+		case <-runCtx.Done():
+			return
+		case <-ticker.C:
+			for _, spec := range specs {
+				_, err := os.Stat(spec.While)
+				if ev := s.state.interfaces.applyCarrierState(spec.Name, err == nil); ev != nil {
+					s.state.emitSwInterfaceEvent(ev)
+				}
+			}
+		}
+	}
 }
 
 // address runs under the table lock. Duplicate adds retain one address and

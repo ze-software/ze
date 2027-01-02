@@ -106,6 +106,7 @@ type vppFWStartOpts struct {
 	vppExtra     string
 	inject       []string
 	ports        []vppFWStubPort
+	noCarriers   []string
 	withObserver bool
 }
 
@@ -179,6 +180,9 @@ func startVPPFWRig(ctx context.Context, opts vppFWStartOpts) (rig *vppFWRig, sto
 			there = created.latePortFile()
 		}
 		stubArgs = append(stubArgs, "--late-iface", port.name+":when="+there)
+	}
+	for _, spec := range opts.noCarriers {
+		stubArgs = append(stubArgs, "--no-carrier", spec)
 	}
 	bundle, err := installVPPStubBundle(dir, socket, "", logPath, vppFWStubLifetime, false, stubArgs...)
 	if err != nil {

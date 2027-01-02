@@ -19,5 +19,6 @@ func init() {
 	Register("vpp/vpp-firewall-one-unanswered", vppFWOneUnanswered)
 	Register("vpp/firewall-vpp-follows-mac-match", vppFWFollowsMACMatch)
 	Register("vpp/firewall-vpp-card-arrives", vppFWCardArrives)
+	Register("vpp/vpp-link-follows-the-cable", vppLinkFollowsTheCable)
 	Register(vppFWObserverFixture, vppFWIfaceObserver)
 }
