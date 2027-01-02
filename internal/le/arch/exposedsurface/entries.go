@@ -259,6 +259,7 @@ var entries = []Entry{
 		Sites: []Site{
 			{"internal/component/l2tp/ppp/kernel/ipv6.go", "ipv6Carrier.ReadRS"},
 			{"internal/component/l2tp/ppp/kernel/ipv6.go", "ipv6Carrier.ReadDHCPv6"},
+			{"internal/component/l2tp/ppp/kernel/ipv6_linux.go", "openOriginalIPv6Conn"},
 		},
 		Transport: "ICMPv6 and UDP 547 inside a PPP session",
 		Default:   "with a PPP session",
@@ -314,6 +315,7 @@ var entries = []Entry{
 		Name: "DHCPv4 client",
 		Sites: []Site{
 			{"internal/plugins/iface/dhcp/dhcp_v4_exchange_linux.go", "newV4UnicastClient"},
+			{"internal/plugins/iface/dhcp/dhcp_v4_exchange_linux.go", "v4UnicastConn.ReadFrom"},
 		},
 		Transport: "UDP 68",
 		Default:   "off until an interface asks for DHCP",
@@ -394,9 +396,12 @@ var entries = []Entry{
 			{"internal/component/traceroute/cmd/probe_round.go", "doProbeRound"},
 			{"internal/component/traceroute/cmd/stream.go", "streamProbeRound"},
 			{"internal/component/traceroute/cmd/traceroute.go", "doTracerouteCtx"},
+			{"internal/component/traceroute/cmd/traceroute.go", "ipv4TTLConn.ReadFrom"},
+			{"internal/component/traceroute/cmd/traceroute.go", "ipv6TTLConn.ReadFrom"},
 			{"internal/component/mtu/cmd/search.go", "wireProber.probe"},
 			{"internal/core/probe/socket.go", "Socket.ReadFrom"},
 			{"internal/core/probe/socket.go", "listenRawICMP"},
+			{"internal/core/probe/socket_linux.go", "listenDatagramICMP"},
 			{"internal/core/probe/errqueue_linux.go", "DrainErrorQueue"},
 		},
 		Transport: "ICMP and ICMPv6",

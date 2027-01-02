@@ -10,10 +10,13 @@
 //
 // The scan reads syntax, not types. These calls are sites:
 //
-//	net.ListenUDP(...), x.Listen(ctx, ...)      a listener, of any package or value
-//	unix.Socket(family, unix.SOCK_RAW, ...)     a raw socket, netlink excepted
-//	unix.Recvfrom(...), c.ReadFromUDP(...)      a read of one datagram
-//	n, from, err := c.ReadFrom(b)               the same, on a packet connection
+//	net.ListenUDP(...), x.Listen(ctx, ...)           a listener, of any package or value
+//	http.ListenAndServe(...), srv.ListenAndServe()   an HTTP server listener
+//	net.FileListener(f), net.FilePacketConn(f)       a wrapped socket descriptor
+//	unix.Socket / syscall.Socket (raw or AF_PACKET)  a raw or packet socket, netlink excepted
+//	unix.Recvfrom(...), c.ReadFromUDP(...)           a read of one datagram
+//	n, from, err := c.ReadFrom(b)                    the same, on a packet connection
+//	return c.ReadFrom(b)                             in a 3-or-more-return function
 //
 // A TCP service reads from a connection that its listener accepted, so the
 // listener is its site. A reply that arrives on a connection Ze dialed has no
@@ -94,7 +97,11 @@ type Exemption struct {
 	Reason string
 }
 
-const unixPath = "golang.org/x/sys/unix"
+const (
+	netPath     = "net"
+	syscallPath = "syscall"
+	unixPath    = "golang.org/x/sys/unix"
+)
 
 // listenCalls are the functions and methods that open a socket that receives,
 // in any package. No list of packages decides, because a helper that somebody
@@ -108,6 +115,8 @@ var listenCalls = map[string]bool{
 	"ListenIP":           true,
 	"ListenPacket":       true,
 	"ListenMulticastUDP": true,
+	"ListenAndServe":     true,
+	"ListenAndServeTLS":  true,
 }
 
 // datagramReads are the methods and functions that answer one datagram.
@@ -242,17 +251,52 @@ func scanFile(path, rel string, src []byte, lines map[Site]int) error {
 		if function, isFunc := decl.(*ast.FuncDecl); isFunc {
 			site.Func = functionName(function)
 		}
-		ast.Inspect(decl, func(node ast.Node) bool {
-			if !opensOrReads(node, imports) {
-				return true
-			}
+		scanDecl(decl, imports, func(node ast.Node) {
 			if _, seen := lines[site]; !seen {
 				lines[site] = fset.Position(node.Pos()).Line
 			}
-			return true
 		})
 	}
 	return nil
+}
+
+func scanDecl(decl ast.Decl, imports map[string]string, onMatch func(ast.Node)) {
+	if fn, ok := decl.(*ast.FuncDecl); ok {
+		if fn.Body != nil {
+			scanStatements(fn.Body, imports, resultCount(fn.Type.Results), onMatch)
+		}
+		return
+	}
+	scanStatements(decl, imports, 0, onMatch)
+}
+
+func scanStatements(root ast.Node, imports map[string]string, retCount int, onMatch func(ast.Node)) {
+	ast.Inspect(root, func(node ast.Node) bool {
+		if node == nil {
+			return false
+		}
+		if lit, ok := node.(*ast.FuncLit); ok {
+			if lit.Body != nil {
+				scanStatements(lit.Body, imports, resultCount(lit.Type.Results), onMatch)
+			}
+			return false
+		}
+		if opensOrReads(node, imports, retCount) {
+			onMatch(node)
+		}
+		return true
+	})
+}
+
+func resultCount(list *ast.FieldList) int {
+	if list == nil {
+		return 0
+	}
+	total := 0
+	for _, field := range list.List {
+		total += max(len(field.Names), 1)
+	}
+	return total
 }
 
 // importNames answers the import path behind each local package name.
@@ -284,6 +328,9 @@ func functionName(function *ast.FuncDecl) string {
 	if generic, isGeneric := receiver.(*ast.IndexExpr); isGeneric {
 		receiver = generic.X
 	}
+	if generic, isGeneric := receiver.(*ast.IndexListExpr); isGeneric {
+		receiver = generic.X
+	}
 	ident, isIdent := receiver.(*ast.Ident)
 	if !isIdent {
 		return function.Name.Name
@@ -293,7 +340,7 @@ func functionName(function *ast.FuncDecl) string {
 }
 
 // opensOrReads reports whether node is a call that the package comment lists.
-func opensOrReads(node ast.Node, imports map[string]string) bool {
+func opensOrReads(node ast.Node, imports map[string]string, retCount int) bool {
 	switch node := node.(type) {
 	case *ast.AssignStmt:
 		if len(node.Lhs) < packetReadResults {
@@ -302,12 +349,15 @@ func opensOrReads(node ast.Node, imports map[string]string) bool {
 		if len(node.Rhs) != 1 {
 			return false
 		}
-		call, isCall := node.Rhs[0].(*ast.CallExpr)
-		if !isCall {
+		return isReadFromCall(node.Rhs[0])
+	case *ast.ReturnStmt:
+		if retCount < packetReadResults {
 			return false
 		}
-		selector, isSelector := call.Fun.(*ast.SelectorExpr)
-		return isSelector && selector.Sel.Name == "ReadFrom"
+		if len(node.Results) != 1 {
+			return false
+		}
+		return isReadFromCall(node.Results[0])
 	case *ast.CallExpr:
 		selector, isSelector := node.Fun.(*ast.SelectorExpr)
 		if !isSelector {
@@ -322,6 +372,15 @@ func opensOrReads(node ast.Node, imports map[string]string) bool {
 	}
 }
 
+func isReadFromCall(expr ast.Expr) bool {
+	call, isCall := expr.(*ast.CallExpr)
+	if !isCall {
+		return false
+	}
+	selector, isSelector := call.Fun.(*ast.SelectorExpr)
+	return isSelector && selector.Sel.Name == "ReadFrom"
+}
+
 // opensSocket reports whether a call opens a socket that receives.
 func opensSocket(selector *ast.SelectorExpr, args []ast.Expr, imports map[string]string) bool {
 	called := selector.Sel.Name
@@ -329,22 +388,44 @@ func opensSocket(selector *ast.SelectorExpr, args []ast.Expr, imports map[string
 	if ident, isIdent := selector.X.(*ast.Ident); isIdent {
 		from = imports[ident.Name]
 	}
-	if from == unixPath && called == "Socket" {
-		return isRawSocket(args)
+	if called == "Socket" {
+		if from == unixPath {
+			return isPacketSocket(args)
+		}
+		if from == syscallPath {
+			return isPacketSocket(args)
+		}
+	}
+	if from == netPath {
+		if called == "FileListener" {
+			return len(args) == 1
+		}
+		if called == "FilePacketConn" {
+			return len(args) == 1
+		}
+	}
+	if called == "ListenAndServe" {
+		if len(args) == 0 {
+			return true
+		}
 	}
 	return listenCalls[called] && len(args) >= listenArguments
 }
 
-// isRawSocket reports whether the arguments of unix.Socket ask for a raw socket
-// of any family but netlink, whose sender is the kernel.
-func isRawSocket(args []ast.Expr) bool {
+// isPacketSocket reports whether the arguments of unix.Socket or syscall.Socket
+// ask for a raw socket (excluding netlink, whose sender is the kernel) or a
+// cooked AF_PACKET datagram socket.
+func isPacketSocket(args []ast.Expr) bool {
 	if len(args) != 3 {
 		return false
 	}
 	if namesConstant(args[0], "AF_NETLINK") {
 		return false
 	}
-	return namesConstant(args[1], "SOCK_RAW")
+	if namesConstant(args[1], "SOCK_RAW") {
+		return true
+	}
+	return namesConstant(args[0], "AF_PACKET") && namesConstant(args[1], "SOCK_DGRAM")
 }
 
 // namesConstant reports whether expr names the constant, alone or in an or of flags.

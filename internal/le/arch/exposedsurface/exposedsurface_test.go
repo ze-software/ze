@@ -237,3 +237,77 @@ func TestExposedSurfacePassesTheTree(t *testing.T) {
 		t.Fatalf("%s", findings.Text())
 	}
 }
+
+// VALIDATES: the scan catches net/http servers, return c.ReadFrom wrappers,
+// syscall.Socket raw sockets, cooked AF_PACKET sockets, and net.FileListener /
+// net.FilePacketConn, without matching 1-arg ListenAndServe wrappers, 1-return
+// ReadFrom decoders, or DGRAM ioctl sockets.
+func TestExposedSurfaceFindsHTTPAndReturnAndSocketForms(t *testing.T) {
+	tree := writeTree(t, map[string]string{
+		"internal/sample/more.go": `package sample
+
+import (
+	"context"
+	"net"
+	"net/http"
+	"os"
+	"syscall"
+
+	"golang.org/x/sys/unix"
+)
+
+type wrapper struct{}
+
+func (wrapper) ListenAndServe(context.Context) error { return nil }
+
+type multi[A, B any] struct{ conn *net.UDPConn }
+
+func (m *multi[A, B]) readDirect() (int, net.Addr, error) {
+	return m.conn.ReadFrom(nil)
+}
+
+func httpTop() error             { return http.ListenAndServe(":8080", nil) }
+func httpTLSTop() error          { return http.ListenAndServeTLS(":8443", "c", "k", nil) }
+func httpServer(s *http.Server)  { _ = s.ListenAndServe() }
+func httpServerT(s *http.Server) { _ = s.ListenAndServeTLS("c", "k") }
+func retRead(c net.PacketConn) (int, net.Addr, error) {
+	return c.ReadFrom(nil)
+}
+func syscallRaw()           { _, _ = syscall.Socket(syscall.AF_INET, syscall.SOCK_RAW, 0) }
+func packetDgram()          { _, _ = unix.Socket(unix.AF_PACKET, unix.SOCK_DGRAM, 0) }
+func wrapFileL(f *os.File)  { _, _ = net.FileListener(f) }
+func wrapFileP(f *os.File)  { _, _ = net.FilePacketConn(f) }
+func safeWrapper(w wrapper) { _ = w.ListenAndServe(context.Background()) }
+func safeDecode(h interface{ ReadFrom([]byte) error }) error {
+	return h.ReadFrom(nil)
+}
+func safeIoctl()   { _, _ = unix.Socket(unix.AF_INET, unix.SOCK_DGRAM, 0) }
+func safeNetlink() { _, _ = syscall.Socket(syscall.AF_NETLINK, syscall.SOCK_RAW, 0) }
+`,
+	})
+
+	findings, err := Check(tree, 0, nil, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, finding := range findings {
+		got = append(got, finding.Func)
+	}
+	slices.Sort(got)
+	want := []string{
+		"httpServer",
+		"httpServerT",
+		"httpTLSTop",
+		"httpTop",
+		"multi.readDirect",
+		"packetDgram",
+		"retRead",
+		"syscallRaw",
+		"wrapFileL",
+		"wrapFileP",
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("readers %q, want %q", got, want)
+	}
+}
