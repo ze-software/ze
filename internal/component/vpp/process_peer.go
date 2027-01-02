@@ -450,7 +450,7 @@ type witnessedConnection interface{ processPeer() *processWitness }
 
 func (c *Connector) processForGenerationLocked(generation uint64) (*processWitness, error) {
 	if !c.connected {
-		return nil, errVppNotConnected
+		return nil, ErrNotConnected
 	}
 	if c.generation != generation {
 		return nil, errVppGenerationChanged

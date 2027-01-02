@@ -1,5 +1,6 @@
 // Design: docs/architecture/vrrp/vrrp-first-hop-redundancy.md -- VRRP reload conformance fixture
 // Related: register.go -- VRRP plugin registration and callbacks
+// Related: groupkeeper.go -- the configuration handlers that this fixture drives
 // Related: engine.go -- VRRP instance manager and platform seams
 
 package vrrp
@@ -20,6 +21,7 @@ import (
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
 	"github.com/ze-software/ze/internal/core/clock"
+	"github.com/ze-software/ze/internal/core/textbuf"
 	"github.com/ze-software/ze/internal/plugins/vrrp/fsm"
 	"github.com/ze-software/ze/internal/plugins/vrrp/transport"
 	"github.com/ze-software/ze/pkg/plugin/rpc"
@@ -30,10 +32,14 @@ const (
 	conformanceCallbackConfigVerify = "ze-plugin-callback:config-verify"
 	conformanceCallbackConfigApply  = "ze-plugin-callback:config-apply"
 	conformanceCallbackConfigCommit = "ze-plugin-callback:config-committed"
+	conformanceCallbackConfigEnd    = "ze-plugin-callback:config-complete"
 	conformanceCallbackConfigure    = "ze-plugin-callback:configure"
 	conformanceCallbackShareReg     = "ze-plugin-callback:share-registry"
 	conformanceCallbackExecCmd      = "ze-plugin-callback:execute-command"
 )
+
+// conformanceReceiptTimeout is the deadline that the receipt of a reload carries.
+const conformanceReceiptTimeout = 10 * time.Second
 
 func init() {
 	if err := registry.RegisterReloadConformance(pluginName, registry.ReloadConformanceFixture{
@@ -245,6 +251,8 @@ type conformanceHarness struct {
 	cancel     context.CancelFunc
 	plat       *conformanceVRRPPlatform
 	host       *backendHost
+	groups     *groupKeeper
+	commits    uint64 // Counts the reloads, so that each has an ID of its own.
 	pluginEnd  net.Conn
 	engineEnd  net.Conn
 	mux        *rpc.MuxConn
@@ -275,18 +283,30 @@ func (conformanceVRRPTimer) Reset(time.Duration) bool { return true }
 func (t conformanceVRRPTimer) C() <-chan time.Time    { return t.c }
 
 func newConformanceHarness() (registry.ReloadConformanceHarness, error) {
-	ctx, cancel := context.WithCancel(context.Background())
 	plat := newConformanceVRRPPlatform()
 	clk := conformanceVRRPClock{now: time.Date(2026, time.December, 22, 12, 0, 0, 0, time.UTC)}
-	eng := newEngine(clk, plat.platform(), conformanceVRRPDeps())
+	h, err := startConformanceHarness(newEngine(clk, plat.platform(), conformanceVRRPDeps()), plat)
+	if err != nil {
+		return nil, err
+	}
+	return h, nil
+}
+
+// startConformanceHarness runs the plugin over eng, up to its registration. The caller
+// MUST call Close on the harness.
+func startConformanceHarness(eng *engine, plat *conformanceVRRPPlatform) (*conformanceHarness, error) {
+	ctx, cancel := context.WithCancel(context.Background())
 	host := newBackendHost(eng, BackendDeps{Logger: logger}, false)
 
 	pluginEnd, engineEnd := net.Pipe()
+	groups := newGroupKeeper(host, eng.clk)
+	eng.interrupted = groups.interrupted
 	h := &conformanceHarness{
 		ctx:        ctx,
 		cancel:     cancel,
 		plat:       plat,
 		host:       host,
+		groups:     groups,
 		pluginEnd:  pluginEnd,
 		engineEnd:  engineEnd,
 		mux:        rpc.NewMuxConn(rpc.NewConn(engineEnd, engineEnd)),
@@ -309,43 +329,17 @@ func (h *conformanceHarness) runPlugin() {
 	p := sdk.NewWithConn(pluginName, h.pluginEnd)
 	defer func() { _ = p.Close() }() //nolint:errcheck // shutdown cleanup
 
-	var (
-		cfgMu          sync.Mutex
-		pendingBackend string
-		pendingSpecs   []GroupSpec
-		havePending    bool
-	)
-	p.OnConfigVerify(func(sections []sdk.ConfigSection) error {
-		backend, specs, err := parseAndVerify(sdkConfigSections(sections))
-		if err != nil {
-			return err
+	// The handlers and the worker are the ones of runVRRPEngine, over a fake platform.
+	registerGroupHandlers(p, h.groups, func() {})
+	var worker sync.WaitGroup
+	defer worker.Wait()
+	defer h.groups.halt()
+	running := false
+	p.OnStarted(func(context.Context) error {
+		if !running {
+			running = true
+			worker.Go(h.groups.run)
 		}
-		cfgMu.Lock()
-		pendingBackend, pendingSpecs, havePending = backend, specs, true
-		cfgMu.Unlock()
-		return nil
-	})
-	p.OnConfigure(func(sections []sdk.ConfigSection) error {
-		backend, specs, err := parseAndVerify(sdkConfigSections(sections))
-		if err != nil {
-			return err
-		}
-		return h.host.apply(backend, specs)
-	})
-	p.OnConfigApply(func(_ []sdk.ConfigDiffSection) error {
-		cfgMu.Lock()
-		backend, specs, ok := pendingBackend, pendingSpecs, havePending
-		havePending = false
-		cfgMu.Unlock()
-		if !ok {
-			return nil
-		}
-		return h.host.apply(backend, specs)
-	})
-	p.OnConfigRollback(func(_ string) error {
-		cfgMu.Lock()
-		pendingBackend, pendingSpecs, havePending = "", nil, false
-		cfgMu.Unlock()
 		return nil
 	})
 	p.OnExecuteCommand(func(_ string, command string, _ []string, _ string, pipe []sdk.PipeOperation) (string, any, error) {
@@ -428,25 +422,44 @@ func (h *conformanceHarness) Apply(ctx context.Context, tree map[string]any) err
 		return fmt.Errorf("vrrp build sections: %w", err)
 	}
 	if !h.started {
-		if err := h.callRPC(ctx, conformanceCallbackConfigure, rpc.ConfigureInput{Sections: sections}); err != nil {
-			return err
-		}
-		if err := h.waitRequest(ctx, "ze-plugin-engine:declare-capabilities"); err != nil {
-			return err
-		}
-		if err := h.callRPC(ctx, conformanceCallbackShareReg, rpc.ShareRegistryInput{}); err != nil {
-			return err
-		}
-		if err := h.waitRequest(ctx, "ze-plugin-engine:ready"); err != nil {
-			return err
-		}
-		if err := h.callRPC(ctx, conformanceCallbackConfigCommit, map[string]string{"transaction-id": "startup"}); err != nil {
+		if err := h.start(ctx, sections); err != nil {
 			return err
 		}
 		h.started = true
 		return nil
 	}
 
+	h.commits++
+	var id textbuf.Buffer
+	transaction := id.Str("reload-").Uint(h.commits).String()
+	if err := h.applySections(ctx, sections); err != nil {
+		return err
+	}
+	if err := h.endApply(ctx, conformanceCallbackConfigCommit, transaction); err != nil {
+		return err
+	}
+	return h.sendReceipt(ctx, transaction, true)
+}
+
+// start takes the plugin from its configuration to the end of its startup.
+func (h *conformanceHarness) start(ctx context.Context, sections []rpc.ConfigSection) error {
+	if err := h.callRPC(ctx, conformanceCallbackConfigure, rpc.ConfigureInput{Sections: sections}); err != nil {
+		return err
+	}
+	if err := h.waitRequest(ctx, "ze-plugin-engine:declare-capabilities"); err != nil {
+		return err
+	}
+	if err := h.callRPC(ctx, conformanceCallbackShareReg, rpc.ShareRegistryInput{}); err != nil {
+		return err
+	}
+	if err := h.waitRequest(ctx, "ze-plugin-engine:ready"); err != nil {
+		return err
+	}
+	return h.endApply(ctx, conformanceCallbackConfigCommit, "startup")
+}
+
+// applySections sends the check and the apply of one commit, as the engine does.
+func (h *conformanceHarness) applySections(ctx context.Context, sections []rpc.ConfigSection) error {
 	if err := h.callRPC(ctx, conformanceCallbackConfigVerify, rpc.ConfigVerifyInput{Sections: sections}); err != nil {
 		return err
 	}
@@ -454,19 +467,31 @@ func (h *conformanceHarness) Apply(ctx context.Context, tree map[string]any) err
 	for _, s := range sections {
 		diffs = append(diffs, rpc.ConfigDiffSection{Root: s.Root, Changed: s.Data})
 	}
-	if err := h.callRPC(ctx, conformanceCallbackConfigApply, rpc.ConfigApplyInput{Sections: diffs}); err != nil {
-		return err
-	}
-	return h.callRPC(ctx, conformanceCallbackConfigCommit, map[string]string{"transaction-id": "reload"})
+	return h.callRPC(ctx, conformanceCallbackConfigApply, rpc.ConfigApplyInput{Sections: diffs})
+}
+
+// endApply sends config-committed or config-rollback for a transaction.
+func (h *conformanceHarness) endApply(ctx context.Context, method, transaction string) error {
+	return h.callRPC(ctx, method, map[string]string{"transaction-id": transaction})
+}
+
+// sendReceipt sends the end of a whole commit.
+func (h *conformanceHarness) sendReceipt(ctx context.Context, transaction string, accepted bool) error {
+	return h.callRPC(ctx, conformanceCallbackConfigEnd, rpc.ConfigCompleteInput{
+		TransactionID: transaction,
+		Accepted:      accepted,
+		DeadlineMS:    time.Now().Add(conformanceReceiptTimeout).UnixMilli(),
+	})
 }
 
 func (h *conformanceHarness) Observe(ctx context.Context) (any, error) {
 	for {
+		// Asked before the views are read, so they are the ones of the settled groups.
+		ready := h.groups.settled()
 		views, err := h.observeViews(ctx)
 		if err != nil {
 			return nil, err
 		}
-		ready := true
 		for _, v := range views {
 			if v.Version == 0 {
 				ready = false

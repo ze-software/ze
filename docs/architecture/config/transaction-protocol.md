@@ -359,7 +359,11 @@ attaching candidate OPEN capabilities.
 
 After all verifications pass, the engine emits the per-plugin apply event. The
 config file is NOT written yet -- it stays unchanged until all plugins confirm.
-Plugins apply their changes from the candidate diffs.
+Plugins apply their changes from the candidate diffs. A plugin MAY keep its change in
+this phase instead, and apply it when the commit is accepted ("Completion"). VRRP does:
+other routers see what a virtual router does, and no undo takes back a resignation. Such a
+plugin can no longer refuse the commit, so it repeats what failed and reports it.
+<!-- source: internal/plugins/vrrp/groupkeeper.go -- registerGroupHandlers -->
 
 | Step | Actor | Event |
 |------|-------|-------|
@@ -527,6 +531,13 @@ finalization events:
 | All plugins applied | Engine emits `(config, committed)`; `config-committed` closes the SDK's section-apply rollback gate. Operation owners retain their undo. The hub promotes the staged candidate, then waits for declared `config-complete` callbacks before reporting acceptance. | `(config, accepted)` remains the notification for existing retirement consumers, not a completion receipt. |
 | Runtime applied, pointer promotion fails | The hub replays original operation journals in reverse applied order before reconstructing section-owned services that depend on that infrastructure. It returns publication and compensation errors together. | A durable explicit-file intent preserves unfinished publication for recovery. |
 | Rollback occurred | Config file untouched, engine emits `(config, rolled-back)`. | File still matches pre-transaction runtime. |
+
+A plugin that applies on the receipt finds its commit by the transaction ID. The apply
+carries none, and `config-committed` or `config-rollback` gives it before the next apply
+can start. The receipts of two commits can arrive in both orders, because a second commit
+can apply after the first released the transaction lock and before its receipt is sent.
+<!-- source: internal/plugins/vrrp/groupkeeper.go -- commitApplied, commitUndone, endCommit -->
+<!-- test: internal/plugins/vrrp/groupkeeper_test.go -- TestVRRPReceiptsOfTwoCommits -->
 
 Plugin apply completes the coordinator's transaction. The production hub still
 runs subsystem reload and durable publication before it accepts the configuration.

@@ -154,9 +154,10 @@ destroy one: only the config removing a group tears its instance down.
 `ResolveDevice` refuses on any resolution failure once the name carries a
 selector, and "the backend is not loaded" and "the interface listing failed" are
 among them, so an error does not mean the device is gone. Acting on it as though
-it did converts one transient netlink read into a permanent outage, because the
-resolver cache is dropped on every iface apply and `apply` runs only on a config
-event. The device actually disappearing is handled by `parentReady` and
+it did turns one transient netlink read into an outage, because the resolver cache
+is dropped on every iface apply: the group resigns, and it is down until a later
+attempt of the worker ([below](#a-group-starts-when-the-commit-has-ended)) finds the
+device. The device actually disappearing is handled by `parentReady` and
 `watchLinks`, which stand the router down and start it again with no commit and
 no macvlan churn.
 
@@ -173,7 +174,7 @@ everything and stores nothing, and `start`. That ordering is load-bearing rather
 than tidy. `reconcileOwnedDevices` fails fast on the first owned-device error in
 a pass, so one unrelated device times this group's `waitDevicePresent` out, and
 releasing first would let that destroy a working virtual router -- the same
-permanent outage the rule above forbids, arriving through the one path that
+outage the rule above forbids, arriving through the one path that
 still calls `teardown` for a binding reason. The replacement's macvlan is named
 from the NEW parent's ifindex, so it cannot collide with the one still in place.
 
@@ -190,6 +191,71 @@ nothing that still works there: the netdev the running instance is bound to no
 longer wears that name.
 
 <!-- source: internal/plugins/vrrp/engine.go -- apply, build, start, teardown -->
+
+**Two groups can want one macvlan**, because its name holds the number of the card and the
+VRID. This is the case when an interface gets another name on the same card, when a group
+gets another name, and when two groups exchange their VRIDs. The registration of the macvlan
+then goes from the old group to the new one and is never given back in between
+(`deviceHandover`): a pass of the interface component that misses it deletes the macvlan
+under the sockets of the new group, which hears no peer then and declares itself Active. The
+old group runs until Ze builds the new one, and its sockets close before the new ones open. A
+registration that no group took goes at the end of the apply. When two interfaces of the
+configuration are one card and both ask for one VRID, the group that runs keeps the macvlan
+and the other one waits with the reason.
+
+An apply leaves a group alone whose settings did not change. The state machine takes each
+configuration that it gets as a change, so a retry for one group would start the
+Active_Down_Timer and the preempt delay of every other Backup again, and a Backup would never
+take over.
+
+<!-- source: internal/plugins/vrrp/engine.go -- deviceHandover, claimDevice, reconfigure -->
+<!-- source: internal/plugins/vrrp/groups.go -- GroupSpec.Equal -->
+<!-- test: internal/plugins/vrrp/devicehandover_test.go -- TestVRRPHandsTheDeviceToARenamedInterface -->
+<!-- test: internal/plugins/vrrp/groupretry_test.go -- TestVRRPRetryLeavesABackupAlone, TestVRRPRetryLeavesThePreemptDelayAlone -->
+
+### A group starts when the commit has ended
+
+<!-- source: internal/plugins/vrrp/groupkeeper.go -- groupKeeper, registerGroupHandlers, run, pass -->
+<!-- source: internal/plugins/vrrp/backend.go -- applyGroups, groupResult -->
+<!-- test: internal/plugins/vrrp/groupkeeper_test.go -- TestVRRPAppliesWhenTheCommitIsAccepted, TestVRRPReceiptsOfTwoCommits -->
+
+What a virtual router does is seen by other routers. A group that resigns hands the
+address to a peer, and no undo takes that back. Its device also cannot come inside a
+commit, because the interface component makes registered devices when no commit is open.
+So VRRP changes no group before Ze accepted the commit, on the kernel and in VPP alike.
+
+`groupKeeper` holds the groups of the configuration that Ze accepted last, and a list of
+the commits that are open, the oldest first.
+
+| Callback | What VRRP does |
+|----------|----------------|
+| `OnConfigure` | Starts the groups in place, and keeps them as the accepted ones |
+| `OnConfigApply` | Adds the new groups to the list, with no ID yet |
+| `OnConfigCommitted` | Puts the transaction ID on the last entry |
+| `OnConfigRollback` | Puts the ID on the last entry and drops its groups. The entry stays, because other plugins have not put their configuration back yet |
+| `OnConfigComplete`, accepted | The groups of that entry become the accepted ones. The entry goes, with each one before it |
+| `OnConfigComplete`, refused | The entry goes |
+
+A receipt finds its entry by the ID, because two commits can be open: a commit B can
+apply before the receipt of a commit A arrives, and the receipt of A can come last. A
+receipt with an ID that is not in the list changes no group.
+
+One worker brings the running groups to the accepted ones, and it does nothing while the
+list has an entry. It starts when the list becomes empty, and for a group that failed it
+tries again after 1 second, then at a delay that doubles to 30 seconds. When Ze could not
+undo a refused commit, its entry stays. The running groups go on, no group starts, and the
+next commit tries the undo again.
+
+The set of groups has one writer. The engine holds the lock that the receive path needs
+only while it changes the map, and never while it waits for a device or for an instance
+to stop. The other groups hear their peers meanwhile, `show vrrp` answers, and a stop of Ze
+or a new commit ends the wait. A group whose device did not come gives its registration back.
+
+Each pass answers for each group. `doctor-vrrp-group-waiting` names an accepted group that
+does not run as the configuration says, with the last answer. It also names a group that the
+configuration no longer has and that can still serve its address. A commit is not refused for
+such a group. In VPP this holds too: a VPP that refuses a group, or that is restarting,
+does not refuse the commit, and the worker repeats.
 
 ### The YANG group list is keyed by operator name
 
@@ -222,8 +288,10 @@ The manager keys instances by (parent, unit, family, vrid). One multiplexed loop
 was rejected: the injected-clock and per-instance-timer contract wants one
 goroutine per instance. The instance count is bounded by config.
 
-One more goroutine serves all instances: it publishes the dataplane filters that the
+Two more goroutines serve all instances. One publishes the dataplane filters that the
 firewall did not take ([why it is not the instance's own](vrrp-macvlan-vmac-dataplane.md#a-filter-the-firewall-did-not-take-waits-and-is-tried-again)).
+The other starts, changes and stops the groups ([when](#a-group-starts-when-the-commit-has-ended)).
+They are two, because a publish and a wait for a device would hold each other up.
 
 ### The macvlan lives for the instance, not for mastership
 
@@ -291,12 +359,57 @@ compound `ze_vrrp && ze_vpp` import), `internal/plugins/vrrp/vpp` registers:
   `doctor-vpp-vrrp-plugin` and `vpp.RoleFeature` protection for active VRRP
   units.
 - **Scripted `vrrpOps` driver (`ops.go`, `driver.go`, `translate.go`):** Keys
-  virtual routers by `(SwIfIndex, VrID, IsIPv6)`, sweeps startup orphans,
-  unwinds partial batch failures, handles VPP restarts via
-  `incarnation.Tracker` + `iface.FollowDataplaneRestored`, drains
-  `WantVrrpVrEvents` on one long-lived goroutine to drive `ze_vrrp_state` /
-  `ze_vrrp_transitions_total` / `vrrp:state-change`, and answers `show vrrp` /
-  `show vrrp | statistics` from live `VrrpVrDump`.
+  virtual routers by `(SwIfIndex, VrID, IsIPv6)`, judges each group alone (below),
+  handles VPP restarts via `incarnation.Tracker` +
+  `iface.FollowDataplaneRestored`, drains `WantVrrpVrEvents` on one long-lived
+  goroutine to drive `ze_vrrp_state` / `ze_vrrp_transitions_total` /
+  `vrrp:state-change`, and answers `show vrrp` / `show vrrp | statistics` from
+  live `VrrpVrDump`.
+
+#### VPP gets each group alone
+
+<!-- source: internal/plugins/vrrp/vpp/driver.go -- Apply, reconcileLocked, addLocked, deleteVR, goneFromVPP, restoreAccepted -->
+<!-- source: internal/plugins/vrrp/backend.go -- ApplyError, driverReport -->
+<!-- test: internal/plugins/vrrp/vpp/driver_groups_test.go -- TestVPPDriverJudgesEachGroupAlone, TestVPPDriverRemovalIsDoneWhenVPPHasNoGroup -->
+<!-- test: internal/plugins/vrrp/backend_groups_test.go -- TestVRRPRetriesAGroupThatVPPRefused -->
+
+`Driver.Apply` takes three steps, and a group that fails stops none of them:
+
+1. It removes each group that the configuration no longer has. That resolves no name.
+2. It resolves each group of the configuration. One that cannot be resolved is left out
+   with its reason, and when it runs, it stays as it is.
+3. It adds or replaces each of the others. One that fails takes back its own parts alone.
+
+So a commit that edits `gateway` and adds `cameras` leaves `gateway` running with its new
+values when VPP refuses `cameras`. The driver answers with an `ApplyError`, which names
+each group that VPP did not take or did not remove, and `driverReport` gives each group
+its own result. The worker repeats the apply, and the repeat does not touch a group that
+runs as configured.
+
+A VPP that does not answer is the exception. Each request to it costs the full time limit
+(`ze.vpp.reply-timeout`), so the apply ends at the first one, and every group gets that
+reason. The same holds while Ze has no connection to VPP. The driver forgets nothing then:
+the process can be the same one on the next connection, and its groups never stopped. It
+gives every group again only to another process, or to one that it cannot identify.
+
+A removal is done when VPP no longer has the virtual router or its interface. The
+interface component acts first in a commit, so a bond that is deleted together with its
+group is gone when the driver removes the group, and a bond that is made again has
+another `sw_if_index`. What VPP answers to the removal there is not documented. After any
+refusal the driver therefore asks VPP which virtual routers and which interfaces it has.
+A removal stops the virtual router first. So when it fails, the driver no longer counts the
+group as running, and it starts the group again when the configuration takes it back.
+
+The driver removes virtual routers that it does not know: on its first apply to a VPP
+process, and after VPP did not confirm that the part of a failed group is gone.
+
+A VPP that restarts gets every group that Ze accepted last, also one that the earlier VPP
+refused. When a group fails in that return, the driver calls `BackendDeps.RetryGroups`.
+
+Two things stay as VPP makes them. A group that VPP refuses to remove serves its address
+until a later attempt works. And VPP cannot change a virtual router in place, so a change
+is a removal and an addition: when the addition fails, the group is gone until a later
+attempt works.
 
 ### Priority tracking reads one state, and dispatches only on a change
 

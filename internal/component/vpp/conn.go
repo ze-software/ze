@@ -13,9 +13,12 @@ import (
 	"go.fd.io/govpp/api"
 )
 
+// ErrNotConnected is the answer of a Connector that has no connection to VPP now. It
+// says nothing about VPP: the same process can answer on the next connection.
+var ErrNotConnected = errors.New("vpp: not connected")
+
 var (
 	errVppConnectAlreadyInProgress  = errors.New("vpp: connect already in progress")
-	errVppNotConnected              = errors.New("vpp: not connected")
 	errVppConnectTimeoutNotPositive = errors.New("vpp: connect timeout must be greater than 0")
 	errVppGenerationChanged         = errors.New("vpp: connection generation changed")
 )
@@ -218,7 +221,7 @@ func (c *Connector) NewChannel() (api.Channel, error) {
 	defer c.mu.Unlock()
 
 	if !c.connected || c.conn == nil {
-		return nil, errVppNotConnected
+		return nil, ErrNotConnected
 	}
 
 	ch, err := c.conn.NewAPIChannel()
@@ -253,10 +256,10 @@ func (c *Connector) ConnectionGeneration() (uint64, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if !c.connected {
-		return 0, errVppNotConnected
+		return 0, ErrNotConnected
 	}
 	if c.conn == nil {
-		return 0, errVppNotConnected
+		return 0, ErrNotConnected
 	}
 	return c.generation, nil
 }
@@ -285,10 +288,10 @@ func (c *Connector) NewStreamForGeneration(ctx context.Context, generation uint6
 // public methods would permit Close/Connect between the two observations.
 func (c *Connector) newStreamLocked(ctx context.Context, options ...api.StreamOption) (api.Stream, error) {
 	if !c.connected {
-		return nil, errVppNotConnected
+		return nil, ErrNotConnected
 	}
 	if c.conn == nil {
-		return nil, errVppNotConnected
+		return nil, ErrNotConnected
 	}
 	stream, err := c.conn.NewStream(ctx, options...)
 	if err != nil {

@@ -20,11 +20,11 @@ func TestConnectorStreamRefusesUnavailableContextConnection(t *testing.T) {
 	if stream, err := connector.NewStream(ctx); stream != nil || !errors.Is(err, context.Canceled) {
 		t.Fatalf("canceled context: stream=%v error=%v", stream, err)
 	}
-	if stream, err := connector.NewStream(context.Background()); stream != nil || !errors.Is(err, errVppNotConnected) {
+	if stream, err := connector.NewStream(context.Background()); stream != nil || !errors.Is(err, ErrNotConnected) {
 		t.Fatalf("disconnected: stream=%v error=%v", stream, err)
 	}
 	connector.connected = true
-	if stream, err := connector.NewStream(context.Background()); stream != nil || !errors.Is(err, errVppNotConnected) {
+	if stream, err := connector.NewStream(context.Background()); stream != nil || !errors.Is(err, ErrNotConnected) {
 		t.Fatalf("missing connection: stream=%v error=%v", stream, err)
 	}
 }

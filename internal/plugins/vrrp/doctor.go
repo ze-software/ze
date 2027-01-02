@@ -5,7 +5,8 @@
 // (ai/rules/repo-maintenance.md, ai/rules/plugins.md). The
 // transport owns doctor-vrrp-raw-socket; the iface kernel backend owns
 // doctor-iface-macvlan. This file owns what the CONFIG can be wrong about, and the
-// two runtime checks: a peer's checksum mode, and a filter the firewall did not take.
+// three runtime checks: a peer's checksum mode, a filter the firewall did not take, and
+// a group that does not run as the configuration says.
 //
 // The config check re-runs the plugin's own verifier rather than re-implementing the
 // rules: one rule set means `ze doctor` and a commit can never disagree.
@@ -32,12 +33,84 @@ const (
 	codeVRRPConfigInvalid    = "doctor-vrrp-config-invalid"
 	codeVRRPChecksumMismatch = "doctor-vrrp-checksum-mismatch"
 	codeVRRPFilterWaiting    = "doctor-vrrp-filter-waiting"
+	codeVRRPGroupWaiting     = "doctor-vrrp-group-waiting" //nolint:gosec // G101: a diagnostic code, no credential
 
 	// The runtime doctor checks declared at Stage 1 and answered from the plugin's
 	// doctor callback (engine.answerDoctorCheck).
 	checksumMismatchCheckName = "vrrp-checksum-mismatch"
 	filterWaitingCheckName    = "vrrp-filter-waiting"
+	// runVRRPEngine answers this one, from the groups that Ze accepted.
+	groupWaitingCheckName = "vrrp-group-waiting" //nolint:gosec // G101: the name of a check, no credential
 )
+
+// fixShowInterface shows whether the interface of a waiting group has its card.
+const fixShowInterface = "ze show interface"
+
+// groupWaitingCheckDecl declares the runtime check that reports an accepted group that
+// does not run as the configuration says.
+func groupWaitingCheckDecl() rpc.DoctorCheckDecl {
+	return rpc.DoctorCheckDecl{
+		Name:  groupWaitingCheckName,
+		Phase: rpc.DoctorPhaseRuntime,
+		Codes: []string{codeVRRPGroupWaiting},
+	}
+}
+
+// groupWaitingFindings renders each group that waits, each removed group that can still
+// serve, and the failure to remove a virtual router that no group explains.
+func groupWaitingFindings(status groupStatus) []rpc.DoctorCheckDiagnostic {
+	out := make([]rpc.DoctorCheckDiagnostic, 0, len(status.waiting)+len(status.removed)+1)
+	add := func(message, fix string) {
+		out = append(out, rpc.DoctorCheckDiagnostic{
+			Code:     codeVRRPGroupWaiting,
+			Severity: string(diagnostic.SeverityWarning),
+			Message:  message,
+			Fix:      fix,
+		})
+	}
+	for i := range status.waiting {
+		group := &status.waiting[i]
+		var msg textbuf.Buffer
+		msg.Str(group.spec.operatorName()).Str(" does not run as the configuration says. ").
+			Str(status.commit.waitText())
+		if group.err != nil {
+			msg.Str(" Last answer: ").Err(group.err)
+		}
+		add(msg.String(), fixShowInterface)
+	}
+	for i := range status.removed {
+		group := &status.removed[i]
+		var msg textbuf.Buffer
+		msg.Str(group.spec.operatorName()).
+			Str(": the configuration no longer has this group, and Ze could not remove it, so it can still serve its address. ").
+			Str(status.commit.waitText()).Str(" Last answer: ").Err(group.err)
+		add(msg.String(), fixShowVRRP)
+	}
+	if status.setErr != nil {
+		var msg textbuf.Buffer
+		msg.Str("Ze could not remove a VRRP virtual router that the configuration does not have, ").
+			Str("so it can still serve its address. ").
+			Str(status.commit.waitText()).Str(" Last answer: ").Err(status.setErr)
+		add(msg.String(), fixShowVRRP)
+	}
+	return out
+}
+
+// waitText says what the next attempt for a group waits for.
+func (w commitWait) waitText() string {
+	switch w {
+	case commitWaitNone:
+		return "Ze tries again by itself."
+	case commitWaitOpen:
+		return "A commit is open, and Ze changes no group until it has ended. If this stays, VRRP did not learn that it was accepted, or Ze refused it and could not undo it: commit again, and the groups follow."
+	case commitWaitUndone:
+		return "A refused commit is not undone yet, and Ze changes no group until it is. The next commit tries the undo again."
+	case commitWaitUnspecified:
+		return "Ze does not know what it waits for."
+	default:
+		panic("BUG: vrrp: unknown commit wait")
+	}
+}
 
 // filterWaitingCheckDecl declares the runtime check that reports a dataplane filter
 // that the firewall did not take or did not remove.
@@ -107,9 +180,14 @@ func (e *engine) routerNames() map[string]string {
 func (in *instance) operatorName() string {
 	in.mu.Lock()
 	defer in.mu.Unlock()
+	return in.spec.operatorName()
+}
+
+// operatorName is the group in the words of the configuration.
+func (g GroupSpec) operatorName() string {
 	var tb textbuf.Buffer
-	return tb.Str("VRRP group ").Str(in.spec.Name).Str(" (VRID ").Uint8(in.spec.VRID).
-		Str(") on ").Str(in.spec.Interface).Str(" unit ").Str(in.spec.Unit).String()
+	return tb.Str("VRRP group ").Str(g.Name).Str(" (VRID ").Uint8(g.VRID).
+		Str(") on ").Str(g.Interface).Str(" unit ").Str(g.Unit).String()
 }
 
 // checksumMismatchCheckDecl declares the runtime check that reports IPv4 VRRPv3
@@ -144,6 +222,12 @@ var vrrpDiagnosticCodes = []diagnostic.CodeMeta{
 		Title:       "The firewall did not take a VRRP filter",
 		Description: "A VRRP group asked the firewall to add or remove one of its three filters, and the firewall refused or did not answer. The group stays in the election and keeps its state meanwhile. backup-discard stops a backup forwarding frames sent to the virtual MAC, accept-mode stops a master accepting packets sent to the virtual address, and address-owner stops the parent interface answering for the virtual address with its physical MAC. Ze tries again by itself, after 1 second at first and every 30 seconds at the longest, and the finding clears when the firewall takes the change. The message carries the firewall's last answer: a table it names is the one to correct, and it can belong to another feature.",
 		Examples:    []string{exampleDoctorJSON, exampleShowDiagPrefix + codeVRRPFilterWaiting, fixShowVRRP},
+	},
+	{
+		Code:        codeVRRPGroupWaiting,
+		Title:       "A VRRP group does not run as the configuration says",
+		Description: "Ze accepted the configuration of a VRRP group, and the group does not run, or runs on the device or with the settings it had before. A commit does not wait for its groups and is not refused for them, so the group is started after the commit. The message names the last answer: the interface can have no network card, the device with the virtual MAC address can be missing, or VPP can have refused the group or be restarting. It can also name a commit that is open. When that stays, VRRP did not learn that the commit was accepted, or Ze refused the commit and could not undo it, and another commit cures both. The finding also names a group that the configuration no longer has and that Ze could not remove, because it can still serve its address. Until the finding clears, this router does not serve the virtual address of a group that never started. Ze tries again by itself, after 1 second at first and every 30 seconds at the longest.",
+		Examples:    []string{exampleDoctorJSON, exampleShowDiagPrefix + codeVRRPGroupWaiting, fixShowInterface},
 	},
 }
 

@@ -302,13 +302,45 @@ type recordedEvent struct {
 	reason string
 }
 
+// requireRefusedGroup requires that err names one group, with the answer of VPP, and no
+// group that is left behind.
+func requireRefusedGroup(t *testing.T, err error, name string, answer error) {
+	t.Helper()
+	failed, ok := errors.AsType[*vrrp.ApplyError](err)
+	if !ok {
+		t.Fatalf("Apply = %v, want an *vrrp.ApplyError", err)
+	}
+	wantFailed(t, failed.NotApplied, name, answer)
+	if len(failed.NotRemoved) != 0 {
+		t.Errorf("groups left behind = %v, want none", failed.NotRemoved)
+	}
+	if failed.Stray != nil {
+		t.Errorf("stray failure = %v, want none", failed.Stray)
+	}
+}
+
+// requireVRs requires that VPP has the virtual routers of keys and no other.
+func requireVRs(t *testing.T, ops *fakeVRRPOps, keys ...VRKey) {
+	t.Helper()
+	ops.mu.Lock()
+	defer ops.mu.Unlock()
+	if len(ops.vrs) != len(keys) {
+		t.Fatalf("VPP has %d virtual routers, want %d", len(ops.vrs), len(keys))
+	}
+	for _, key := range keys {
+		if ops.vrs[key] == nil {
+			t.Fatalf("VPP has no virtual router %v", key)
+		}
+	}
+}
+
 // TestVPPVRRPDriverApplyUpdateDeleteUndo verifies the VPP VRRP driver's
 // reconciliation lifecycle against a scripted vrrpOps double.
 //
 // VALIDATES: spec-vrrp-7 AC-3, AC-4 -- initial orphan sweep, create ordering
 // (add -> track -> start), zero-op idempotent re-apply, in-place update with
-// metric cleanup, partial-failure unwind on StartStop/TrackIf error leaving
-// zero VPP orphans, delete stopping before deleting, and VPP restart replay
+// metric cleanup, a group that VPP refuses on StartStop/TrackIf taking back its
+// own parts alone and leaving zero VPP orphans, delete stopping before deleting, and VPP restart replay
 // via incarnation.Tracker + iface.FollowDataplaneRestored.
 // PREVENTS: orphaned VPP virtual routers on startup or failed apply, redundant
 // churn on unchanged re-applies, or stale sw_if_index values after VPP restart.
@@ -415,8 +447,8 @@ func TestVPPVRRPDriverApplyUpdateDeleteUndo(t *testing.T) {
 		t.Errorf("updated v4 interval = %d cs, want 50", got)
 	}
 
-	// (e) Partial-failure unwind: adding two new VRs where the second fails on
-	// StartStopVR unwinds both newly created VRs cleanly, leaving zero orphans.
+	// (e) One refused group: adding two new VRs where the second fails on StartStopVR
+	// takes back the second alone. The first runs, and the answer names the second.
 	extraA := validVPPv4Group()
 	extraA.Name = "extra-a"
 	extraA.VRID = 20
@@ -430,10 +462,9 @@ func TestVPPVRRPDriverApplyUpdateDeleteUndo(t *testing.T) {
 	if !errors.Is(err, errFakeStartFail) {
 		t.Fatalf("partial-failure Apply err = %v, want %v", err, errFakeStartFail)
 	}
+	requireRefusedGroup(t, err, "extra-b", errFakeStartFail)
 	ops.failStartKey = nil
-	if ops.vrCount() != 2 {
-		t.Fatalf("after unwind VR count = %d, want 2 (no orphans)", ops.vrCount())
-	}
+	requireVRs(t, ops, v4Key, VRKey{SwIfIndex: 3, VrID: 10, IsIPv6: true}, VRKey{SwIfIndex: 3, VrID: 20})
 	calls = ops.takeCalls()
 	wantUnwind := []string{
 		"add:3/20/v4",
@@ -441,14 +472,13 @@ func TestVPPVRRPDriverApplyUpdateDeleteUndo(t *testing.T) {
 		"add:3/21/v4",
 		"start:3/21/v4",
 		"del:3/21/v4",
-		"stop:3/20/v4",
-		"del:3/20/v4",
 	}
 	if !slices.Equal(calls, wantUnwind) {
 		t.Fatalf("unwind calls:\n got: %v\nwant: %v", calls, wantUnwind)
 	}
 
-	// Also verify TrackIfAddDel failure unwinds the newly added VR.
+	// A TrackIfAddDel failure takes back the added VR. extra-a is no longer in the
+	// configuration, so it leaves first.
 	extraTrack := validVPPv4Group()
 	extraTrack.Name = "extra-track"
 	extraTrack.VRID = 22
@@ -459,11 +489,14 @@ func TestVPPVRRPDriverApplyUpdateDeleteUndo(t *testing.T) {
 	if !errors.Is(err, errFakeTrackFail) {
 		t.Fatalf("track-failure Apply err = %v, want %v", err, errFakeTrackFail)
 	}
+	requireRefusedGroup(t, err, "extra-track", errFakeTrackFail)
 	ops.failTrackKey = nil
-	if ops.vrCount() != 2 {
-		t.Fatalf("after track unwind VR count = %d, want 2", ops.vrCount())
+	requireVRs(t, ops, v4Key, VRKey{SwIfIndex: 3, VrID: 10, IsIPv6: true})
+	calls = ops.takeCalls()
+	wantTrack := []string{"stop:3/20/v4", "del:3/20/v4", "add:3/22/v4", "track:3/22/v4", "del:3/22/v4"}
+	if !slices.Equal(calls, wantTrack) {
+		t.Fatalf("track-failure calls:\n got: %v\nwant: %v", calls, wantTrack)
 	}
-	ops.takeCalls()
 
 	// (f) Delete v6 removes it and clears its metrics; deleting all stops the
 	// event stream.

@@ -286,7 +286,7 @@ func TestVPPStartupCLIRefusesUnavailableTransport(t *testing.T) {
 				t.Fatal("unavailable native transport admitted startup")
 			}
 			if mode != "missing-stream" {
-				if !errors.Is(err, errVppNotConnected) {
+				if !errors.Is(err, ErrNotConnected) {
 					t.Fatal("original disconnect cause lost", err)
 				}
 			}

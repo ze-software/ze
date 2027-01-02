@@ -11,6 +11,7 @@ import (
 	"sync"
 
 	"go.fd.io/govpp/api"
+	interfaces "go.fd.io/govpp/binapi/interface"
 	"go.fd.io/govpp/binapi/interface_types"
 	vrrpbinapi "go.fd.io/govpp/binapi/vrrp"
 
@@ -31,14 +32,17 @@ type eventStream interface {
 
 // vrrpOps is the minimal GoVPP binary-API seam for VPP vrrp_plugin.so.
 // Production wires goVPPvrrpOps; unit tests inject a scripted fake.
-// Every message sent or received here MUST remain in register_startup.go's
-// StartupRuntime.Messages list.
+// Every binapi/vrrp message sent or received here MUST remain in
+// register_startup.go's StartupRuntime.Messages list. The interface messages of
+// HasInterface come from VPP's core and need no plugin.
 type vrrpOps interface {
 	ProcessIncarnation() (incarnation.Source, error)
 	AddDelVR(req *vrrpbinapi.VrrpVrAddDel) error
 	StartStopVR(req *vrrpbinapi.VrrpVrStartStop) error
 	TrackIfAddDel(req *vrrpbinapi.VrrpVrTrackIfAddDel) error
 	DumpVRs(swIfIndex interface_types.InterfaceIndex) ([]*vrrpbinapi.VrrpVrDetails, error)
+	// HasInterface reports whether VPP has an interface with this index.
+	HasInterface(swIfIndex interface_types.InterfaceIndex) (bool, error)
 	SubscribeEvents() (eventStream, error)
 }
 
@@ -147,6 +151,32 @@ func (g *goVPPvrrpOps) DumpVRs(swIfIndex interface_types.InterfaceIndex) ([]*vrr
 		out = append(out, details)
 	}
 	return out, nil
+}
+
+// HasInterface lists every interface and compares the index itself, so the answer does
+// not depend on what VPP answers for an index that it does not have.
+func (g *goVPPvrrpOps) HasInterface(swIfIndex interface_types.InterfaceIndex) (bool, error) {
+	ch, err := g.openChannel()
+	if err != nil {
+		return false, err
+	}
+	defer ch.Close()
+
+	found := false
+	rctx := ch.SendMultiRequest(&interfaces.SwInterfaceDump{SwIfIndex: invalidSwIfIndex})
+	for {
+		details := &interfaces.SwInterfaceDetails{}
+		last, err := rctx.ReceiveReply(details)
+		if err != nil {
+			return false, fmt.Errorf("SwInterfaceDump: %w", err)
+		}
+		if last {
+			return found, nil
+		}
+		if details.SwIfIndex == swIfIndex {
+			found = true
+		}
+	}
 }
 
 func (g *goVPPvrrpOps) SubscribeEvents() (eventStream, error) {

@@ -356,10 +356,10 @@ func (c *Connector) Ping(ctx context.Context) error {
 	connected := c.connected
 	c.mu.Unlock()
 	if !connected {
-		return errVppNotConnected
+		return ErrNotConnected
 	}
 	if conn == nil {
-		return errVppNotConnected
+		return ErrNotConnected
 	}
 	return probeVPPConnection(ctx, conn)
 }
@@ -397,7 +397,7 @@ func (c *Connector) ConnectionLoss() (<-chan error, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.health == nil {
-		return nil, errVppNotConnected
+		return nil, ErrNotConnected
 	}
 	return c.health.lost, nil
 }

@@ -184,13 +184,22 @@ func runVRRPEngine(conn net.Conn) int {
 		return 1
 	}
 
-	eng := newEngine(clock.RealClock{}, livePlatform(), liveDeps())
+	// The wait for a device ends when Ze stops or opens a commit, and the keeper knows
+	// both. The engine makes no device before the keeper exists.
+	var groups *groupKeeper
+	interrupted := func() error { return groups.interrupted() }
+	platform := livePlatform()
+	platform.createMacvlan = liveMacvlans(interrupted).create
+	eng := newEngine(clock.RealClock{}, platform, liveDeps())
+	eng.interrupted = interrupted
 	host := newBackendHost(eng, BackendDeps{
 		Logger:             logger,
 		RecordTransition:   recordTransition,
 		ClearMetrics:       clearMetrics,
 		PublishStateChange: publishStateChange,
+		RetryGroups:        func() { groups.retry() },
 	}, true)
+	groups = newGroupKeeper(host, eng.clk)
 
 	// Report-bus queue and liveEngine publication stay behind Stage 1
 	// completion so a Stage 1 abort launches no goroutine and never clobbers a
@@ -201,9 +210,11 @@ func runVRRPEngine(conn net.Conn) int {
 		initialized bool
 		issues      *issuequeue.Queue
 		rxStop      chan struct{}
-		rxWg        sync.WaitGroup // The advertisement dispatcher and the filter retry worker.
+		// The advertisement dispatcher, the filter retry worker and the group worker.
+		rxWg sync.WaitGroup
 	)
 	defer func() {
+		groups.halt()
 		if rxStop != nil {
 			close(rxStop)
 			rxWg.Wait()
@@ -218,58 +229,12 @@ func runVRRPEngine(conn net.Conn) int {
 		}
 	}()
 
-	// Pending-swap (the ospf model, register.go:403-450): verify parses and
-	// validates into `pending`; apply promotes it. Rollback needs no journal --
-	// discarding `pending` IS the rollback, because nothing touched the
-	// dataplane until apply ran.
-	var (
-		cfgMu          sync.Mutex
-		pendingBackend string
-		pendingSpecs   []GroupSpec
-		havePnd        bool
-	)
-
-	p.OnConfigVerify(func(sections []sdk.ConfigSection) error {
-		backend, specs, err := parseAndVerify(sdkConfigSections(sections))
-		if err != nil {
-			return err
-		}
-		cfgMu.Lock()
-		pendingBackend, pendingSpecs, havePnd = backend, specs, true
-		cfgMu.Unlock()
-		return nil
-	})
-
-	p.OnConfigure(func(sections []sdk.ConfigSection) error {
-		backend, specs, err := parseAndVerify(sdkConfigSections(sections))
-		if err != nil {
-			return err
-		}
+	registerGroupHandlers(p, groups, func() {
 		if !initialized {
 			initialized = true
 			issues = issuequeue.Start(p)
 			setIssueQueue(issues)
 		}
-		return host.apply(backend, specs)
-	})
-
-	// OnConfigure does not fire on reload; OnConfigApply is the commit step.
-	p.OnConfigApply(func(_ []sdk.ConfigDiffSection) error {
-		cfgMu.Lock()
-		backend, specs, ok := pendingBackend, pendingSpecs, havePnd
-		havePnd = false
-		cfgMu.Unlock()
-		if !ok {
-			return nil
-		}
-		return host.apply(backend, specs)
-	})
-
-	p.OnConfigRollback(func(_ string) error {
-		cfgMu.Lock()
-		pendingBackend, pendingSpecs, havePnd = "", nil, false
-		cfgMu.Unlock()
-		return nil
 	})
 
 	p.OnStarted(func(context.Context) error {
@@ -280,6 +245,7 @@ func runVRRPEngine(conn net.Conn) int {
 				rxLoopUntil(stop, eng, sharedTransport.Receive())
 			})
 			rxWg.Go(func() { filterRetryLoop(stop, eng.clk) })
+			rxWg.Go(groups.run)
 		}
 		return nil
 	})
@@ -288,7 +254,12 @@ func runVRRPEngine(conn net.Conn) int {
 		return handleCommand(host, command, pipe)
 	})
 
-	p.OnDoctorCheck(eng.answerDoctorCheck)
+	p.OnDoctorCheck(func(name string) ([]rpc.DoctorCheckDiagnostic, error) {
+		if name == groupWaitingCheckName {
+			return groupWaitingFindings(groups.status()), nil
+		}
+		return eng.answerDoctorCheck(name)
+	})
 
 	ctx, cancel := sdk.SignalContext()
 	defer cancel()
@@ -308,7 +279,7 @@ func sdkRegistration() *sdk.Registration {
 		Commands:     commandDecls(),
 		Pipes:        pipeDecls(),
 		Sends:        vrrpSends(),
-		DoctorChecks: []rpc.DoctorCheckDecl{checksumMismatchCheckDecl(), filterWaitingCheckDecl()},
+		DoctorChecks: []rpc.DoctorCheckDecl{checksumMismatchCheckDecl(), filterWaitingCheckDecl(), groupWaitingCheckDecl()},
 	}
 }
 
@@ -426,11 +397,7 @@ func livePlatform() enginePlatform {
 	return enginePlatform{
 		openInstance:  sharedTransport.OpenInstance,
 		closeInstance: sharedTransport.CloseInstance,
-		createMacvlan: macvlanCreator{
-			register: iface.RegisterOwnedMacvlan,
-			present:  kernelDevicePresent,
-			timeout:  macvlanCreateTimeout,
-		}.create,
+		createMacvlan: liveMacvlans(nil).create,
 		deleteMacvlan: func(owner, dev string) {
 			iface.UnregisterOwnedMacvlan(owner, dev)
 		},
@@ -454,14 +421,31 @@ func livePlatform() enginePlatform {
 	}
 }
 
+// liveMacvlans creates devices through the interface component and the kernel.
+// interrupted ends a wait early, and nil never does.
+func liveMacvlans(interrupted func() error) macvlanCreator {
+	return macvlanCreator{
+		register:    iface.RegisterOwnedMacvlan,
+		unregister:  iface.UnregisterOwnedMacvlan,
+		present:     kernelDevicePresent,
+		interrupted: interrupted,
+		timeout:     macvlanCreateTimeout,
+	}
+}
+
 // macvlanCreator creates a virtual-MAC macvlan through iface's owned-device
-// registry and returns only once the kernel holds the device. register and
-// present are fields so a test can model a registry that creates the device
-// late: the live values are iface.RegisterOwnedMacvlan and kernelDevicePresent.
+// registry and returns only once the kernel holds the device. Its functions are
+// fields so a test can model a registry that creates the device late.
 type macvlanCreator struct {
 	register func(owner string, spec iface.MacvlanSpec) error
-	present  func(dev string) bool
-	timeout  time.Duration
+	// unregister takes the registration back when the device did not come. Without
+	// it the interface component makes a device later that no group uses. nil leaves
+	// the registration in place.
+	unregister func(owner, dev string)
+	present    func(dev string) bool
+	// interrupted answers why the wait has to end early. nil never ends it.
+	interrupted func() error
+	timeout     time.Duration
 }
 
 // create registers the device and waits for it. The engine opens a transport
@@ -491,7 +475,27 @@ func (c macvlanCreator) create(dev, parent, owner string, mac [6]byte) error {
 	// Neighbor Advertisement it sends, exists only after this wait.
 	// RFC 9568 Section 8.1.2: "At system boot, when initializing interfaces for VRRP operation, gratuitous ARP messages MUST be delayed until both the IPv4 address and the Virtual Router MAC address are configured."
 	// RFC 9568 Section 8.2.2: "At system boot, when initializing interfaces for VRRP operation, all ND Router Advertisements, ND Neighbor Advertisements, and ND Neighbor Solicitation messages MUST be delayed until both the IPv6 address and the Virtual Router MAC address are configured."
-	return waitDevicePresent(c.present, dev, c.timeout)
+	var ended error
+	err := waitDevicePresent(func(dev string) bool {
+		// The device comes first: a group that takes over a device that is there waits
+		// for nothing, and the group before it has already left.
+		if c.present(dev) {
+			return true
+		}
+		if c.interrupted != nil {
+			ended = c.interrupted()
+		}
+		return ended != nil
+	}, dev, c.timeout)
+	if err == nil {
+		err = ended
+	}
+	if err != nil {
+		if c.unregister != nil {
+			c.unregister(owner, dev)
+		}
+	}
+	return err
 }
 
 // kernelDevicePresent reports whether the kernel holds a device named dev.
@@ -511,7 +515,7 @@ func kernelDevicePresent(dev string) bool {
 // registered macvlan. The pass is a channel wakeup plus a netlink round trip,
 // so it lands in milliseconds; this ceiling exists only so a reconcile that
 // never runs (a wedged worker, a backend that rejects the device) surfaces as a
-// named error instead of hanging the config apply forever.
+// named error, and the other groups get their turn.
 const macvlanCreateTimeout = 10 * time.Second
 
 // macvlanPollInterval paces waitDevicePresent. There is no completion signal to

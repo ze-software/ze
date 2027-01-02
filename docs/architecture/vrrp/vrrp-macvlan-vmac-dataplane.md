@@ -396,8 +396,14 @@ address-owner registry apply synchronously.
 <!-- source: internal/plugins/vrrp/dataplane_linux.go -- reassertDataplaneSysctls -->
 
 iface emits `arp_ignore`, `arp_filter` and `rp_filter` from unit config on every
-apply, which clobbers the recipe. The engine re-asserts the recipe on every config
-apply and logs any write failure.
+apply, which clobbers the recipe. VRRP writes the recipe of the running groups again in
+its own apply, which comes after the one of iface, and once more when the commit has
+ended: after a refused commit, iface has written its old configuration back by then. It
+logs any write failure. While Ze cannot read the card of a group, or the card has another
+name and the group could not move to it yet, it writes nothing for that group, because each retry would log a failure for each setting. The pass that reads the card
+writes them again.
+
+<!-- source: internal/plugins/vrrp/engine.go -- reassertRecipe -->
 
 ### ICMP redirects identify the virtual router
 

@@ -158,7 +158,7 @@ func classifyDenyACLError(err error) RaiseOutcome {
 	if errors.Is(err, core.ErrNotConnected) {
 		return RaiseNotConnected
 	}
-	if errors.Is(err, errVppNotConnected) {
+	if errors.Is(err, ErrNotConnected) {
 		return RaiseNotConnected
 	}
 	if errors.Is(err, errVppGenerationChanged) {

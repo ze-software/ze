@@ -272,7 +272,7 @@ func (s *runtimeStats) probeInitialGroups(stats StatsSettings) error {
 }
 
 func isFatalStatsSessionError(err error) bool {
-	if errors.Is(err, errVppNotConnected) {
+	if errors.Is(err, ErrNotConnected) {
 		return true
 	}
 	if errors.Is(err, errVppGenerationChanged) {
@@ -326,10 +326,10 @@ func (s *runtimeStats) publish(ctx context.Context) error {
 		return err
 	}
 	if !s.owner.connected {
-		return errVppNotConnected
+		return ErrNotConnected
 	}
 	if s.owner.conn == nil {
-		return errVppNotConnected
+		return ErrNotConnected
 	}
 	if s.owner.generation != s.generation {
 		return errVppGenerationChanged

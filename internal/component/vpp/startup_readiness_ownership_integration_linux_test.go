@@ -137,7 +137,7 @@ func TestVPPStartupRuntimeRejectsAPILossDuringStats(t *testing.T) {
 		return nil
 	}}
 	lease, err := manager.activateRuntimeStats(t.Context(), func(string) (runtimeStatsClient, error) { return client, nil })
-	if !errors.Is(err, errVppNotConnected) {
+	if !errors.Is(err, ErrNotConnected) {
 		t.Fatalf("retired API activation error=%v", err)
 	}
 	if lease != nil {

@@ -1,5 +1,6 @@
 // Design: docs/architecture/vrrp/vrrp-first-hop-redundancy.md -- VPP VRRP runtime driver
 // Related: ops.go -- GoVPP binary API operations seam
+// Related: eventworker.go -- the goroutine that drains the state changes of VPP
 // Related: translate.go -- pure GroupSpec to VPP binapi/vrrp translation
 
 package vrrpvpp
@@ -8,17 +9,20 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
-	"maps"
+	"net"
 	"slices"
 	"sync"
 	"time"
 
 	"go.fd.io/govpp/binapi/interface_types"
 	vrrpbinapi "go.fd.io/govpp/binapi/vrrp"
+	"go.fd.io/govpp/core"
 
 	"github.com/ze-software/ze/internal/component/iface"
 	"github.com/ze-software/ze/internal/component/plugin/registry"
+	vppcomp "github.com/ze-software/ze/internal/component/vpp"
 	"github.com/ze-software/ze/internal/component/vpp/incarnation"
 	"github.com/ze-software/ze/internal/core/slogutil"
 	"github.com/ze-software/ze/internal/plugins/vrrp"
@@ -32,10 +36,12 @@ const (
 )
 
 var (
-	errDriverStopped    = errors.New("vrrp-vpp: driver has been stopped")
-	errNilVRRPOps       = errors.New("vrrp-vpp: vrrpOps is required")
-	errNilIndexResolver = errors.New("vrrp-vpp: interface index resolver is required")
-	_                   = vrrp.Driver((*Driver)(nil))
+	errDriverStopped = errors.New("vrrp-vpp: driver has been stopped")
+	errNilVRRPOps    = errors.New("vrrp-vpp: vrrpOps is required")
+	// errConnectionChanged ends a pass whose connection to VPP went. The next one asks again.
+	errConnectionChanged = errors.New("the connection to VPP changed while Ze looked for its process")
+	errNilIndexResolver  = errors.New("vrrp-vpp: interface index resolver is required")
+	_                    = vrrp.Driver((*Driver)(nil))
 )
 
 type appliedVR struct {
@@ -45,6 +51,16 @@ type appliedVR struct {
 	vrKey      VRKey
 	state      fsm.State
 	since      time.Time
+	// leaving is set before Ze asks VPP to stop the virtual router, and stays when the
+	// removal fails. VPP can have stopped it then, so it never counts as running.
+	leaving bool
+}
+
+// processMemory remembers the VPP process that the driver gave its groups to.
+type processMemory interface {
+	Same(source incarnation.Source) bool
+	Record(source incarnation.Source) error
+	Close() error
 }
 
 type desiredVR struct {
@@ -54,50 +70,17 @@ type desiredVR struct {
 	translated TranslatedVR
 }
 
-// eventWorker owns one long-lived goroutine draining a VPP VrrpVrEvent stream.
-// Callers MUST call stopAndWait to close the stream and join the goroutine.
-// Safe for concurrent use.
-type eventWorker struct {
-	stream eventStream
-	stop   chan struct{}
-	done   chan struct{}
-	once   sync.Once
+// connectionMark remembers one connection to VPP. The zero value remembers none.
+type connectionMark struct {
+	known      bool
+	generation uint64
 }
 
-func startEventWorker(stream eventStream, onEvent func(*vrrpbinapi.VrrpVrEvent)) *eventWorker {
-	w := &eventWorker{
-		stream: stream,
-		stop:   make(chan struct{}),
-		done:   make(chan struct{}),
+func (m connectionMark) holds(generation uint64) bool {
+	if !m.known {
+		return false
 	}
-	go w.run(onEvent)
-	return w
-}
-
-func (w *eventWorker) run(onEvent func(*vrrpbinapi.VrrpVrEvent)) {
-	defer close(w.done)
-	events := w.stream.Events()
-	for {
-		select {
-		case <-w.stop:
-			return
-		case ev, ok := <-events:
-			if !ok {
-				return
-			}
-			if ev != nil {
-				onEvent(ev)
-			}
-		}
-	}
-}
-
-func (w *eventWorker) stopAndWait() {
-	w.once.Do(func() {
-		close(w.stop)
-		w.stream.Close()
-	})
-	<-w.done
+	return m.generation == generation
 }
 
 // Driver reconciles VRRP virtual routers into VPP's vrrp_plugin.so, watches
@@ -111,21 +94,25 @@ type Driver struct {
 	deps         vrrp.BackendDeps
 	ops          vrrpOps
 	resolveIndex func(string) (interface_types.InterfaceIndex, error)
-	process      incarnation.Tracker
+	process      processMemory
 
 	// opMu serializes Apply, Stop, and event-worker start/stop across VPP RPCs.
 	// Lock order: opMu -> mu (never mu -> opMu). handleEvent, Snapshots, and
 	// Statistics acquire only mu so event-worker joins under opMu never deadlock.
-	opMu        sync.Mutex
-	initialized bool
-	evWorker    *eventWorker
+	opMu sync.Mutex
+	// swept is set when every virtual router in VPP is one that the driver gave it.
+	swept bool
+	// connection is the one that the last pass used.
+	connection connectionMark
+	evWorker   *eventWorker
 
 	// mu guards in-memory state shared with handleEvent, Snapshots, Statistics,
 	// and reapplyAfterRestore. Never held across VPP RPCs, callbacks, or
 	// goroutine joins.
-	mu              sync.Mutex
-	applied         map[string]appliedVR
-	byVRKey         map[VRKey]string
+	mu      sync.Mutex
+	applied map[string]appliedVR
+	byVRKey map[VRKey]string
+	// lastDesired holds the accepted groups, also those that VPP did not take.
 	lastDesired     []vrrp.GroupSpec
 	stopped         bool
 	restoreFollower *iface.RestoreFollower
@@ -158,6 +145,7 @@ func newDriverWith(
 		deps:         deps,
 		ops:          ops,
 		resolveIndex: resolveIndex,
+		process:      &incarnation.Tracker{},
 		applied:      make(map[string]appliedVR),
 		byVRKey:      make(map[VRKey]string),
 	}
@@ -197,9 +185,18 @@ func (d *Driver) isStopped() bool {
 	return stopped
 }
 
-// Apply reconciles VPP's virtual routers to match specs. Resolution and
-// translation run completely before any VPP mutation; partial creation failures
-// unwind newly created VRs in reverse order so no orphan remains.
+// Apply brings VPP's virtual routers to specs, the groups of the configuration that Ze
+// accepted. It judges each group alone:
+//
+//  1. It removes each group that specs no longer has. No name is resolved for that, so
+//     an interface that VPP does not know holds no removal back.
+//  2. It resolves each group of specs. A group that cannot be resolved stays as it is.
+//  3. It adds or replaces each of the others. One that fails takes back only its own parts.
+//
+// A group that runs as specs says is not touched, so a caller may repeat Apply until it
+// answers nil. A *vrrp.ApplyError names each group that failed. Any other error says that
+// VPP did not answer: the pass ended there, because each request to such a VPP waits for
+// its full time limit.
 func (d *Driver) Apply(specs []vrrp.GroupSpec) error {
 	d.opMu.Lock()
 	defer d.opMu.Unlock()
@@ -208,243 +205,337 @@ func (d *Driver) Apply(specs []vrrp.GroupSpec) error {
 		return errDriverStopped
 	}
 
+	// The accepted groups, and not only those that VPP takes now: a VPP that restarts
+	// gets all of them.
+	d.mu.Lock()
+	d.lastDesired = slices.Clone(specs)
+	d.mu.Unlock()
+	return d.reconcileLocked(specs)
+}
+
+func (d *Driver) reconcileLocked(specs []vrrp.GroupSpec) error {
 	if err := d.checkIncarnationLocked(); err != nil {
 		return err
 	}
 
-	desiredList, desiredByKey, err := d.prepareDesired(specs)
-	if err != nil {
-		return err
-	}
-
-	if !d.initialized {
-		if err := d.sweepOrphansLocked(); err != nil {
+	var failed vrrp.ApplyError
+	if !d.swept {
+		err := d.sweepStraysLocked()
+		if noAnswer(err) {
 			return err
 		}
-		d.initialized = true
+		failed.Stray = err
 	}
 
-	if err := d.deleteRemovedOrChangedLocked(desiredByKey); err != nil {
-		return err
+	wanted := make(map[string]bool, len(specs))
+	for i := range specs {
+		wanted[specs[i].Key()] = true
+	}
+	running := d.snapshotApplied()
+	for i := range running {
+		old := &running[i]
+		if wanted[old.spec.Key()] {
+			continue
+		}
+		err := d.removeLocked(old)
+		if noAnswer(err) {
+			return err
+		}
+		if err != nil {
+			failed.NotRemoved = append(failed.NotRemoved, vrrp.GroupFailure{Spec: old.spec, Err: err})
+		}
 	}
 
-	if len(desiredList) > 0 {
+	changed := make([]desiredVR, 0, len(specs))
+	for i := range specs {
+		item, err := d.resolveGroup(&specs[i])
+		if noAnswer(err) {
+			return err
+		}
+		if err != nil {
+			failed.NotApplied = append(failed.NotApplied, vrrp.GroupFailure{Spec: specs[i], Err: err})
+			continue
+		}
+		if d.runsAsWanted(&item) {
+			continue
+		}
+		changed = append(changed, item)
+	}
+	slices.SortFunc(changed, func(a, b desiredVR) int {
+		return cmp.Compare(a.key, b.key)
+	})
+
+	watch := len(changed) > 0
+	if !watch {
+		watch = !d.idle() // A new connection to the same VPP needs a new stream.
+	}
+	if watch {
 		if err := d.ensureEventWorkerLocked(); err != nil {
 			return err
 		}
 	}
 
-	if err := d.createMissingLocked(desiredList); err != nil {
-		d.stopEventWorkerIfIdleLocked()
-		return err
+	// Every old virtual router goes before the first new one comes, because two groups
+	// can exchange their sw_if_index when their interfaces are made again.
+	ready := make([]*desiredVR, 0, len(changed))
+	for i := range changed {
+		item := &changed[i]
+		err := d.removeReplacedLocked(item.key)
+		if noAnswer(err) {
+			return err
+		}
+		if err != nil {
+			failed.NotApplied = append(failed.NotApplied, vrrp.GroupFailure{Spec: item.spec, Err: err})
+			continue
+		}
+		ready = append(ready, item)
+	}
+	for _, item := range ready {
+		err := d.addLocked(item)
+		if noAnswer(err) {
+			return err
+		}
+		if err != nil {
+			failed.NotApplied = append(failed.NotApplied, vrrp.GroupFailure{Spec: item.spec, Err: err})
+		}
 	}
 
-	d.mu.Lock()
-	d.lastDesired = slices.Clone(specs)
-	d.mu.Unlock()
-
-	if len(desiredList) == 0 {
-		d.stopEventWorkerLocked()
-	}
-	return nil
+	d.stopEventWorkerIfIdleLocked()
+	return failed.ErrorOrNil()
 }
 
+// checkIncarnationLocked forgets what the driver gave to VPP when another VPP process
+// answers now.
 func (d *Driver) checkIncarnationLocked() error {
 	incSrc, err := d.ops.ProcessIncarnation()
 	if err != nil {
-		return fmt.Errorf("vrrp-vpp: check VPP process incarnation: %w", err)
+		return fmt.Errorf("find the VPP process: %w", err)
 	}
 	if incSrc == nil {
 		return nil
 	}
-	if d.process.Same(incSrc) {
+	// Without a connection nobody knows which process answers next, so nothing is forgotten.
+	generation, err := incSrc.ConnectionGeneration()
+	if err != nil {
+		return fmt.Errorf("find the VPP process: %w", err)
+	}
+	// One connection reaches one process, also one that Ze cannot identify.
+	if d.connection.holds(generation) {
 		return nil
 	}
+	same := d.process.Same(incSrc)
+	// Same also answers false when the connection went while it looked.
+	now, err := incSrc.ConnectionGeneration()
+	if err != nil {
+		return fmt.Errorf("find the VPP process: %w", err)
+	}
+	if now != generation {
+		return errConnectionChanged
+	}
+	// The stream of state changes belongs to the connection before this one.
 	d.stopEventWorkerLocked()
+	d.connection = connectionMark{known: true, generation: generation}
+	if same {
+		return nil
+	}
+
 	d.mu.Lock()
 	clear(d.applied)
 	clear(d.byVRKey)
 	d.mu.Unlock()
-	d.initialized = false
+	d.swept = false
 	if err := d.process.Record(incSrc); err != nil {
-		d.log().Warn("vrrp-vpp: could not record VPP process lease; next apply will reconcile from scratch",
+		d.log().Warn("vrrp-vpp: Ze could not identify the VPP process, so it makes every VRRP group again after the next reconnect",
 			"error", err, "code", codeDoctorVPPVRRPPlugin, "fix", fixDoctorVPPVRRP)
 	}
 	return nil
 }
 
-func (d *Driver) prepareDesired(specs []vrrp.GroupSpec) ([]desiredVR, map[string]desiredVR, error) {
-	desiredList := make([]desiredVR, 0, len(specs))
-	desiredByKey := make(map[string]desiredVR, len(specs))
-	seenVRKey := make(map[VRKey]string, len(specs))
-
-	for i := range specs {
-		spec := specs[i]
-		device := vrrp.UnitDeviceName(spec.Interface, spec.VLANID)
-		swIfIndex, err := d.resolveIndex(device)
-		if err != nil {
-			return nil, nil, fmt.Errorf("vrrp-vpp: %s: resolve VPP interface %q: %w", spec.Describe(), device, err)
-		}
-
-		var tracked map[string]interface_types.InterfaceIndex
-		if len(spec.TrackedInterfaces) > 0 {
-			tracked = make(map[string]interface_types.InterfaceIndex, len(spec.TrackedInterfaces))
-			for _, ti := range spec.TrackedInterfaces {
-				tIdx, tErr := d.resolveIndex(ti.Name)
-				if tErr != nil {
-					return nil, nil, fmt.Errorf("vrrp-vpp: %s: resolve tracked VPP interface %q: %w", spec.Describe(), ti.Name, tErr)
-				}
-				tracked[ti.Name] = tIdx
-			}
-		}
-
-		tr, err := TranslateGroup(spec, swIfIndex, tracked)
-		if err != nil {
-			return nil, nil, fmt.Errorf("vrrp-vpp: %w", err)
-		}
-		if prev, dup := seenVRKey[tr.Key]; dup {
-			return nil, nil, fmt.Errorf("vrrp-vpp: %s collides with %q on VPP virtual router key %+v", spec.Describe(), prev, tr.Key)
-		}
-		seenVRKey[tr.Key] = spec.Key()
-
-		spec.ParentDevice = device
-		item := desiredVR{
-			key:        spec.Key(),
-			spec:       spec,
-			device:     device,
-			translated: tr,
-		}
-		desiredList = append(desiredList, item)
-		desiredByKey[item.key] = item
+// resolveGroup finds the interfaces of spec in VPP and translates it. It changes nothing.
+func (d *Driver) resolveGroup(spec *vrrp.GroupSpec) (desiredVR, error) {
+	device := vrrp.UnitDeviceName(spec.Interface, spec.VLANID)
+	swIfIndex, err := d.resolveIndex(device)
+	if err != nil {
+		return desiredVR{}, fmt.Errorf("find the interface in VPP: %w", err)
 	}
 
-	slices.SortFunc(desiredList, func(a, b desiredVR) int {
-		return cmp.Compare(a.key, b.key)
-	})
-	return desiredList, desiredByKey, nil
+	var tracked map[string]interface_types.InterfaceIndex
+	if len(spec.TrackedInterfaces) > 0 {
+		tracked = make(map[string]interface_types.InterfaceIndex, len(spec.TrackedInterfaces))
+		for _, ti := range spec.TrackedInterfaces {
+			idx, err := d.resolveIndex(ti.Name)
+			if err != nil {
+				return desiredVR{}, fmt.Errorf("find the tracked interface in VPP: %w", err)
+			}
+			tracked[ti.Name] = idx
+		}
+	}
+
+	translated, err := TranslateGroup(*spec, swIfIndex, tracked)
+	if err != nil {
+		return desiredVR{}, err
+	}
+	item := desiredVR{key: spec.Key(), spec: *spec, device: device, translated: translated}
+	item.spec.ParentDevice = device
+	return item, nil
 }
 
-func (d *Driver) sweepOrphansLocked() error {
+// runsAsWanted reports whether VPP has item already. It keeps the new spec then, because
+// that can differ in a value that VPP does not get.
+func (d *Driver) runsAsWanted(item *desiredVR) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	current, ok := d.applied[item.key]
+	if !ok {
+		return false
+	}
+	if current.leaving {
+		return false
+	}
+	if current.device != item.device {
+		return false
+	}
+	if !sameTranslatedVR(current.translated, item.translated) {
+		return false
+	}
+	current.spec = item.spec
+	d.applied[item.key] = current
+	return true
+}
+
+// sweepStraysLocked removes each virtual router that VPP has and that the driver does not
+// know: one of an earlier Ze, or a part of a group that failed. The driver sweeps again
+// until every one is gone.
+func (d *Driver) sweepStraysLocked() error {
 	details, err := d.ops.DumpVRs(invalidSwIfIndex)
 	if err != nil {
-		return fmt.Errorf("vrrp-vpp: dump existing VPP virtual routers: %w", err)
+		return fmt.Errorf("list the virtual routers of VPP: %w", err)
 	}
+	var errs []error
 	for _, det := range details {
 		if det == nil {
 			continue
 		}
-		delReq := addDelFromDetails(det, false)
-		if err := d.stopAndDeleteVR(&delReq); err != nil {
-			return fmt.Errorf("vrrp-vpp: remove orphan virtual router %+v: %w", VRKeyFromDetails(det), err)
-		}
-	}
-	return nil
-}
-
-func (d *Driver) deleteRemovedOrChangedLocked(desiredByKey map[string]desiredVR) error {
-	d.mu.Lock()
-	current := maps.Clone(d.applied)
-	d.mu.Unlock()
-
-	keys := make([]string, 0, len(current))
-	for k := range current {
-		keys = append(keys, k)
-	}
-	slices.Sort(keys)
-
-	for _, key := range keys {
-		old := current[key]
-		want, exists := desiredByKey[key]
-		if exists {
-			if old.device == want.device {
-				if sameTranslatedVR(old.translated, want.translated) {
-					continue
-				}
-			}
-		}
-		if err := d.stopAndDeleteVR(&old.translated.AddDel); err != nil {
-			return fmt.Errorf("vrrp-vpp: delete %s: %w", old.spec.Describe(), err)
-		}
-		d.mu.Lock()
-		delete(d.applied, key)
-		delete(d.byVRKey, old.vrKey)
-		d.mu.Unlock()
-		d.clearMetrics(old.spec)
-	}
-	return nil
-}
-
-func (d *Driver) createMissingLocked(desiredList []desiredVR) error {
-	created := make([]desiredVR, 0, len(desiredList))
-	now := time.Now().UTC()
-
-	for i := range desiredList {
-		item := &desiredList[i]
-		d.mu.Lock()
-		existing, alreadyApplied := d.applied[item.key]
-		if alreadyApplied {
-			existing.spec = item.spec
-			d.applied[item.key] = existing
-			d.mu.Unlock()
+		key := VRKeyFromDetails(det)
+		if _, known := d.holder(key); known {
 			continue
 		}
-		d.mu.Unlock()
-
-		addReq := item.translated.AddDel
-		if err := d.ops.AddDelVR(&addReq); err != nil {
-			return d.unwindCreatedLocked(created, fmt.Errorf("vrrp-vpp: add %s: %w", item.spec.Describe(), err))
-		}
-
-		if len(item.translated.TrackIfs) > 0 {
-			trackReq := makeTrackIfAddDel(item.translated.Key, item.translated.TrackIfs, true)
-			if err := d.ops.TrackIfAddDel(&trackReq); err != nil {
-				delErr := d.deleteVR(&addReq)
-				cause := errors.Join(fmt.Errorf("vrrp-vpp: track interfaces for %s: %w", item.spec.Describe(), err), delErr)
-				return d.unwindCreatedLocked(created, cause)
+		delReq := addDelFromDetails(det, false)
+		if err := d.stopAndDeleteVR(&delReq); err != nil {
+			err = fmt.Errorf("remove the unknown virtual router with VRID %d from VPP interface %d: %w", key.VrID, key.SwIfIndex, err)
+			if noAnswer(err) {
+				return err
 			}
+			errs = append(errs, err)
 		}
+	}
+	d.swept = len(errs) == 0
+	return errors.Join(errs...)
+}
 
-		d.mu.Lock()
-		d.applied[item.key] = appliedVR{
-			spec:       item.spec,
-			device:     item.device,
-			translated: item.translated,
-			vrKey:      item.translated.Key,
-			state:      fsm.StateInitialize,
-			since:      now,
+// holder answers the group that the driver gave to VPP under key.
+func (d *Driver) holder(key VRKey) (string, bool) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	group, ok := d.byVRKey[key]
+	return group, ok
+}
+
+// removeLocked takes one group out of VPP. On an error the driver keeps the group, so the
+// next Apply tries the removal again.
+func (d *Driver) removeLocked(old *appliedVR) error {
+	d.markLeaving(old.spec.Key())
+	if err := d.stopAndDeleteVR(&old.translated.AddDel); err != nil {
+		return fmt.Errorf("remove the group from VPP: %w", err)
+	}
+	d.forget(old.spec.Key(), old.vrKey)
+	d.clearMetrics(old.spec)
+	return nil
+}
+
+func (d *Driver) markLeaving(group string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if entry, ok := d.applied[group]; ok {
+		entry.leaving = true
+		d.applied[group] = entry
+	}
+}
+
+// removeReplacedLocked removes the virtual router that runs for group, if there is one.
+// VPP cannot change a virtual router in place.
+func (d *Driver) removeReplacedLocked(group string) error {
+	d.mu.Lock()
+	old, ok := d.applied[group]
+	d.mu.Unlock()
+	if !ok {
+		return nil
+	}
+	return d.removeLocked(&old)
+}
+
+func (d *Driver) forget(group string, key VRKey) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	delete(d.applied, group)
+	delete(d.byVRKey, key)
+}
+
+// addLocked adds one group to VPP and starts it. A group that fails takes back its own
+// parts and no others.
+func (d *Driver) addLocked(item *desiredVR) error {
+	if other, held := d.holder(item.translated.Key); held {
+		return fmt.Errorf("group %q already uses VRID %d on the same VPP interface", other, item.translated.Key.VrID)
+	}
+
+	addReq := item.translated.AddDel
+	if err := d.ops.AddDelVR(&addReq); err != nil {
+		// VPP can hold the virtual router all the same: the answer was lost, or a part
+		// of an earlier attempt is the reason for the refusal.
+		d.swept = false
+		return fmt.Errorf("add the group to VPP: %w", err)
+	}
+
+	if len(item.translated.TrackIfs) > 0 {
+		trackReq := makeTrackIfAddDel(item.translated.Key, item.translated.TrackIfs, true)
+		if err := d.ops.TrackIfAddDel(&trackReq); err != nil {
+			return d.takeBackLocked(item, fmt.Errorf("track the interfaces of the group in VPP: %w", err))
 		}
-		d.byVRKey[item.translated.Key] = item.key
-		d.mu.Unlock()
+	}
 
-		startReq := makeStartStopVR(item.translated.Key, true)
-		if err := d.ops.StartStopVR(&startReq); err != nil {
-			d.mu.Lock()
-			delete(d.applied, item.key)
-			delete(d.byVRKey, item.translated.Key)
-			d.mu.Unlock()
-			delErr := d.deleteVR(&addReq)
-			cause := errors.Join(fmt.Errorf("vrrp-vpp: start %s: %w", item.spec.Describe(), err), delErr)
-			return d.unwindCreatedLocked(created, cause)
-		}
+	// The first state event can come before the answer to the start.
+	d.mu.Lock()
+	d.applied[item.key] = appliedVR{
+		spec:       item.spec,
+		device:     item.device,
+		translated: item.translated,
+		vrKey:      item.translated.Key,
+		state:      fsm.StateInitialize,
+		since:      time.Now().UTC(),
+	}
+	d.byVRKey[item.translated.Key] = item.key
+	d.mu.Unlock()
 
-		created = append(created, *item)
+	startReq := makeStartStopVR(item.translated.Key, true)
+	if err := d.ops.StartStopVR(&startReq); err != nil {
+		d.forget(item.key, item.translated.Key)
+		return d.takeBackLocked(item, fmt.Errorf("start the group in VPP: %w", err))
 	}
 	return nil
 }
 
-func (d *Driver) unwindCreatedLocked(created []desiredVR, cause error) error {
-	errs := []error{cause}
-	for i := range slices.Backward(created) {
-		item := &created[i]
-		d.mu.Lock()
-		delete(d.applied, item.key)
-		delete(d.byVRKey, item.translated.Key)
-		d.mu.Unlock()
-		if err := d.stopAndDeleteVR(&item.translated.AddDel); err != nil {
-			errs = append(errs, fmt.Errorf("vrrp-vpp: unwind %s: %w", item.spec.Describe(), err))
-		}
+// takeBackLocked deletes the virtual router of a group that failed with cause. When VPP
+// does not confirm it, the next Apply looks for what was left.
+func (d *Driver) takeBackLocked(item *desiredVR, cause error) error {
+	if noAnswer(cause) {
+		d.swept = false
+		return cause
 	}
-	return errors.Join(errs...)
+	if err := d.deleteVR(&item.translated.AddDel); err != nil {
+		d.swept = false
+		return errors.Join(cause, fmt.Errorf("delete the part of the group that VPP took: %w", err))
+	}
+	return cause
 }
 
 func (d *Driver) ensureEventWorkerLocked() error {
@@ -453,7 +544,7 @@ func (d *Driver) ensureEventWorkerLocked() error {
 	}
 	stream, err := d.ops.SubscribeEvents()
 	if err != nil {
-		return fmt.Errorf("vrrp-vpp: subscribe to VPP VRRP events: %w", err)
+		return fmt.Errorf("subscribe to the VRRP events of VPP: %w", err)
 	}
 	d.evWorker = startEventWorker(stream, d.handleEvent)
 	return nil
@@ -469,46 +560,131 @@ func (d *Driver) stopEventWorkerLocked() {
 }
 
 func (d *Driver) stopEventWorkerIfIdleLocked() {
-	d.mu.Lock()
-	idle := len(d.applied) == 0
-	d.mu.Unlock()
-	if idle {
+	if d.idle() {
 		d.stopEventWorkerLocked()
 	}
 }
 
+// idle reports whether the driver has no virtual router in VPP.
+func (d *Driver) idle() bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return len(d.applied) == 0
+}
+
+// stopAndDeleteVR removes one virtual router. The removal is done when VPP no longer has
+// the virtual router or its interface, whatever VPP answered.
 func (d *Driver) stopAndDeleteVR(template *vrrpbinapi.VrrpVrAddDel) error {
 	key := VRKeyFromAddDel(template)
 	stopReq := makeStartStopVR(key, false)
-	if err := d.ops.StartStopVR(&stopReq); err != nil {
-		d.log().Warn("vrrp-vpp: stop virtual router before delete returned error",
-			"sw_if_index", key.SwIfIndex, "vrid", key.VrID, "ipv6", key.IsIPv6, "error", err,
-			"code", codeDoctorVPPVRRPPlugin, "fix", fixDoctorVPPVRRP)
+	stopErr := d.ops.StartStopVR(&stopReq)
+	if noAnswer(stopErr) {
+		return stopErr
 	}
-	return d.deleteVR(template)
+	deleteErr := d.deleteVR(template)
+	if deleteErr != nil {
+		return errors.Join(stopErr, deleteErr)
+	}
+	if stopErr == nil {
+		return nil
+	}
+	// Without its interface the virtual router had nothing to stop, and that is no fault.
+	exists, err := d.ops.HasInterface(key.SwIfIndex)
+	if err == nil {
+		if !exists {
+			return nil
+		}
+	}
+	d.log().Warn("vrrp-vpp: VPP deleted a VRRP group that it did not stop first, so its peers can take over late",
+		"sw_if_index", key.SwIfIndex, "vrid", key.VrID, "ipv6", key.IsIPv6, "error", errors.Join(stopErr, err),
+		"code", codeDoctorVPPVRRPPlugin, "fix", fixDoctorVPPVRRP)
+	return nil
 }
 
+// deleteVR deletes one virtual router. VPP can refuse that because the virtual router went
+// with its interface: a commit deletes a bond and its group together, or makes the bond
+// again under a new sw_if_index. The answer that VPP gives there is not documented, so an
+// error is never read for its number. The driver asks VPP what it still has.
 func (d *Driver) deleteVR(template *vrrpbinapi.VrrpVrAddDel) error {
 	delReq := *template
 	delReq.IsAdd = 0
-	return d.ops.AddDelVR(&delReq)
+	err := d.ops.AddDelVR(&delReq)
+	if err == nil {
+		return nil
+	}
+	if noAnswer(err) {
+		return err
+	}
+	gone, askErr := d.goneFromVPP(VRKeyFromAddDel(template))
+	if askErr != nil {
+		return errors.Join(err, askErr)
+	}
+	if gone {
+		return nil
+	}
+	return err
 }
 
+// goneFromVPP reports whether VPP has no virtual router under key, or no interface with
+// its index. It asks by index and not by name: an interface that got another name still
+// has its index, and its virtual router still serves the address.
+func (d *Driver) goneFromVPP(key VRKey) (bool, error) {
+	live, err := d.dumpByKey()
+	if err != nil {
+		return false, err
+	}
+	_, listed := live[key]
+	if listed {
+		exists, err := d.ops.HasInterface(key.SwIfIndex)
+		if err != nil {
+			return false, err
+		}
+		return !exists, nil
+	}
+	return true, nil
+}
+
+// noAnswer reports whether err says that VPP did not answer, and not that it refused.
+func noAnswer(err error) bool {
+	for _, silent := range []error{errVPPConnectorUnavailable, errConnectionChanged, vppcomp.ErrNotConnected, core.ErrNotConnected, core.ErrReplyTimeout, net.ErrClosed, io.EOF} {
+		if errors.Is(err, silent) {
+			return true
+		}
+	}
+	_, socketBroke := errors.AsType[*net.OpError](err)
+	return socketBroke
+}
+
+// reapplyAfterRestore gives the accepted groups to a VPP that came back. When one of them
+// fails, the plugin is asked to apply the groups again, because no commit does it.
 func (d *Driver) reapplyAfterRestore() {
+	err := d.restoreAccepted()
+	if err == nil {
+		return
+	}
+	d.log().Warn("vrrp-vpp: a VRRP group did not come back after VPP was restored",
+		"error", err, "code", codeDoctorVPPVRRPPlugin, "fix", fixDoctorVPPVRRP)
+	if d.deps.RetryGroups != nil {
+		d.deps.RetryGroups()
+	}
+}
+
+// restoreAccepted reads the accepted groups under opMu, so it never puts back the groups
+// from before an Apply that ran meanwhile.
+func (d *Driver) restoreAccepted() error {
+	d.opMu.Lock()
+	defer d.opMu.Unlock()
 	d.mu.Lock()
-	if d.stopped {
-		d.mu.Unlock()
-		return
-	}
-	desired := slices.Clone(d.lastDesired)
+	stopped := d.stopped
+	accepted := slices.Clone(d.lastDesired)
 	d.mu.Unlock()
-	if len(desired) == 0 {
-		return
+	if stopped {
+		return nil
 	}
-	if err := d.Apply(desired); err != nil {
-		d.log().Warn("vrrp-vpp: reapply VRRP after VPP dataplane restore failed",
-			"error", err, "code", codeDoctorVPPVRRPPlugin, "fix", fixDoctorVPPVRRP)
+	if len(accepted) == 0 {
+		return nil
 	}
+	return d.reconcileLocked(accepted)
 }
 
 func (d *Driver) handleEvent(ev *vrrpbinapi.VrrpVrEvent) {

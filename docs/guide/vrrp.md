@@ -420,8 +420,17 @@ A selector that names no present device, or that more than one device answers,
 runs no virtual router at all. Ze does not fall back to a device that merely
 shares the interface's name: that device is not the link you asked to protect.
 The group starts when the selector answers exactly one device, and the daemon
-logs the reason while it does not. That log line says whether the group will
-retry: a group that never started waits for the next configuration apply.
+logs the reason while it does not. Ze tries again by itself, after 1 second at first
+and every 30 seconds at the longest, and `ze doctor` names the group until it runs.
+
+A commit does not wait for its groups. Ze starts, changes and stops them when it has
+accepted the commit, so a commit that fails changes no group. A group that cannot start
+does not refuse the commit: `ze doctor` shows `doctor-vrrp-group-waiting` with the last
+answer. Meanwhile the other groups keep their state and their timers.
+
+When you give an interface another name on the same network card, its group keeps the
+macvlan. The router resigns under the old name and takes part in the election again under
+the new one.
 
 A group that is ALREADY running is never stopped by a resolution failure. Ze
 cannot tell "this NIC is gone" from "I could not read the interface list this
@@ -454,7 +463,7 @@ setup; teardown also retries settings no longer held by an active group.
 A few consequences of this mechanism are worth knowing:
 
 - **Ze owns the parent's `arp_ignore`, `arp_filter`, and `rp_filter` while a
-  group is active.** It re-asserts them on every config apply, so if you also set
+  group is active.** It re-asserts them in and after every commit, so if you also set
   those knobs on the same interface unit, ze's values win for as long as VRRP
   runs there. Do not rely on a conflicting manual setting on a VRRP interface.
 - **Two namespace-wide settings stay changed while IPv4 groups exist.**
@@ -667,11 +676,13 @@ filters link-local multicast will break the election.
 ## Diagnostics
 
 For the configuration, `ze doctor` runs the same verifier a commit runs, so the two can
-never disagree. It also asks the running daemon about checksum modes and filters.
+never disagree. It also asks the running daemon about checksum modes, filters, and groups that
+wait.
 
 | Code | Meaning |
 |------|---------|
 | `doctor-vrrp-config-invalid` | A cross-leaf rule was broken (for example `accept-mode` with `version 2`, or `track` on the address-owner group). |
+| `doctor-vrrp-group-waiting` | Ze accepted a group and it does not run as the configuration says. The message has the last answer: no network card, a missing device, VPP, or a commit that is open. It also names a group that the configuration no longer has and that Ze could not remove. Ze tries again by itself |
 | `doctor-vrrp-checksum-mismatch` | An IPv4 VRRPv3 group discarded advertisements whose checksum verified under the opposite mode (`rfc5798-compatible` vs `rfc9568`), such as a keepalived or VyOS peer sending the RFC 5798 pseudo-header checksum while Ze defaults to RFC 9568. |
 | `doctor-vrrp-filter-waiting` | The firewall did not add or remove a [dataplane filter](#operating) of a group. The message gives the effect and the firewall's answer. A table named in that answer can belong to another feature. |
 | `doctor-vrrp-raw-socket` | The raw socket VRRP needs cannot be opened, usually missing `CAP_NET_RAW`. On a host that is not Linux the transport cannot run at all, and the message names the host's OS. |

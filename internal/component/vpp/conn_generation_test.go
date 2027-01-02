@@ -13,11 +13,11 @@ import (
 // A disconnected connector cannot yield a usable ownership generation.
 func TestConnectorGenerationRequiresConnection(t *testing.T) {
 	c := NewConnector("unused")
-	if _, err := c.ConnectionGeneration(); !errors.Is(err, errVppNotConnected) {
+	if _, err := c.ConnectionGeneration(); !errors.Is(err, ErrNotConnected) {
 		t.Fatalf("generation error %v", err)
 	}
 	c.connected = true
-	if _, err := c.ConnectionGeneration(); !errors.Is(err, errVppNotConnected) {
+	if _, err := c.ConnectionGeneration(); !errors.Is(err, ErrNotConnected) {
 		t.Fatalf("missing connection error %v", err)
 	}
 }

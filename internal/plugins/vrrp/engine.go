@@ -14,7 +14,9 @@
 package vrrp
 
 import (
+	"errors"
 	"fmt"
+	"maps"
 	"net/netip"
 	"sort"
 	"sync"
@@ -58,24 +60,69 @@ type enginePlatform struct {
 
 // engine is the instance manager.
 type engine struct {
+	// applyMu admits one apply or stopAll at a time. It is held while a device is
+	// awaited and while an instance stops, so a reader MUST NOT take it.
+	applyMu sync.Mutex
+
+	// mu guards the map, for as long as one change or one copy takes. The receive
+	// path takes it for each advertisement, so nothing waits under it. Only the
+	// holder of applyMu changes the map, and it reads the map without mu.
 	mu        sync.Mutex
 	instances map[string]*instance
+
+	// recipeMu guards recipes, and keeps a teardown from restoring the settings of a
+	// device while reassertRecipe writes them.
+	recipeMu sync.Mutex
+	recipes  map[string]dataplaneRecipe
+
+	// handover moves virtual devices between groups during one apply, and is empty
+	// outside it. Only the holder of applyMu touches it.
+	handover deviceHandover
+
+	// interrupted answers why an apply has to end early, and nil when it can go on.
+	// A nil function never ends one. It MUST be set before the first apply.
+	interrupted func() error
 
 	clk      clock.Clock
 	platform enginePlatform
 	deps     engineDeps
 }
 
+// dataplaneRecipe names the devices whose sysctls one running instance needs.
+type dataplaneRecipe struct {
+	parent string
+	vmac   string
+	family string
+	// cardUnread is set while Ze cannot read the card of the group. The settings have
+	// no device then, and each write of them would fail and log.
+	cardUnread bool
+}
+
+// deviceHandover says which group each virtual device belongs to when one apply is done.
+//
+// The name of the device holds the number of the card and the VRID, so an interface that
+// got another name on the same card has its old and its new group on one device. The
+// registration of that device MUST NOT go in between: a pass of the interface component
+// that misses it deletes the device under the sockets that the new group opens.
+type deviceHandover struct {
+	heirs map[string]string // Device name to the GroupSpec.Key of its group.
+	// kept holds the owner of each registration whose group stopped and whose heir has
+	// to take it, by device name. endHandover gives back the ones that nobody took.
+	kept map[string]string
+}
+
 func newEngine(clk clock.Clock, platform enginePlatform, deps engineDeps) *engine {
 	return &engine{
 		instances: make(map[string]*instance),
+		recipes:   make(map[string]dataplaneRecipe),
 		clk:       clk,
 		platform:  platform,
 		deps:      deps,
 	}
 }
 
-// apply diffs the desired group set against the running instances.
+// apply diffs the desired group set against the running instances, and answers for
+// each group. The answer has no result for a group that an early end left out.
 //
 // Binding comes first: extraction leaves ParentDevice empty (it must stay pure
 // for `ze config validate`), so this is where each group's logical interface is
@@ -96,186 +143,374 @@ func newEngine(clk clock.Clock, platform enginePlatform, deps engineDeps) *engin
 //   - The resolver cache cannot absorb it. setMapping (iface/resolve.go) drops
 //     the whole cache on every iface config apply, so an unlucky pass gets the
 //     live answer, not a cached one.
-//   - A teardown here does not heal. It resigns the FSM with a Priority-0
-//     advertisement and removes the VIP, and apply runs only on a config event
-//     (register.go), so the group stays down until the next commit.
+//   - A teardown here costs the gateway. It resigns the FSM with a Priority-0
+//     advertisement and removes the VIP, and the group is down until a later
+//     attempt (groupkeeper.go) finds the device.
 //
 // The device genuinely disappearing is already handled, and handled better:
 // parentReady and watchParent (instance.go) stop the virtual router and start
 // it again when the device returns, with no commit and no macvlan churn. So an
 // unresolved selector over a RUNNING instance keeps the device that instance is
 // bound to, and the rest of the operator's edit still lands on it.
-func (e *engine) apply(specs []GroupSpec) {
-	e.mu.Lock()
-	defer e.mu.Unlock()
+func (e *engine) apply(specs []GroupSpec) groupReport {
+	e.applyMu.Lock()
+	defer e.applyMu.Unlock()
 
-	desired := make(map[string]GroupSpec, len(specs))
+	report := groupReport{groups: make([]groupResult, 0, len(specs))}
+	if err := e.endsEarly(); err != nil {
+		report.err, report.unjudged = err, true
+		return report
+	}
+
+	desired := make([]GroupSpec, 0, len(specs))
+	unread := make(map[string]error) // Groups whose device could not be read, by key.
+	keep := make(map[string]struct{}, len(specs))
 	for i := range specs {
 		spec := specs[i]
+		key := spec.Key()
+		keep[key] = struct{}{}
 		device, err := spec.parentDevice(e.platform.resolveDevice)
-		running := e.instances[spec.Key()]
-		switch {
-		case err == nil:
+		if err == nil {
 			spec.ParentDevice = device
-		case running != nil:
-			// Keep the device it is bound to; readiness decides whether it
-			// advertises on that device, and it re-decides on every link event.
-			spec.ParentDevice = running.spec.ParentDevice
-			logger().Warn("vrrp: parent device unresolved this pass, keeping the running virtual router where it is",
-				"interface", spec.Interface, "unit", spec.Unit, "family", spec.Family,
-				"group", spec.Name, "vrid", spec.VRID, "device", spec.ParentDevice, "error", err)
-		default:
-			// Nothing to protect and nothing to start. Say that it will not
-			// retry on its own: apply runs on a config event, so a selector
-			// answered by hardware that appears LATER needs another apply. That
-			// is unchanged by this binding -- create failed the same way on the
-			// same input before it -- and it is the honest thing to put in
-			// front of an operator whose VIP is not being served.
-			logger().Error("vrrp: group not started, its parent device is unresolved; it will not start until the configuration is applied again",
-				"interface", spec.Interface, "unit", spec.Unit, "family", spec.Family,
-				"group", spec.Name, "vrid", spec.VRID, "error", err)
+			desired = append(desired, spec)
 			continue
 		}
-		desired[spec.Key()] = spec
+		running := e.instances[key]
+		if running == nil {
+			// Nothing to protect and nothing to start.
+			report.groups = append(report.groups, groupResult{spec: spec, outcome: groupHasNoCard, err: err})
+			continue
+		}
+		// Keep the device it is bound to; readiness decides whether it advertises on
+		// that device, and it re-decides on every link event.
+		spec.ParentDevice = running.spec.ParentDevice
+		unread[key] = err
+		desired = append(desired, spec)
 	}
+
+	e.handover = deviceHandover{heirs: e.deviceHeirs(desired), kept: make(map[string]string)}
+	defer e.endHandover()
 
 	// Delete first: a removed group must release its VRID, device, and sockets
-	// before a new group could be created reusing them. Every key reaching this
-	// loop is absent from the CONFIG: an unbindable group that is running was
-	// put back into desired above, precisely so it cannot arrive here.
-	for key, in := range e.instances {
-		if _, keep := desired[key]; !keep {
-			e.teardown(key, in)
-		}
+	// before a new group could be created reusing them. One whose device goes to
+	// another group runs until that group takes it (build).
+	if err := e.removeGroups(keep, e.handover.heirs); err != nil {
+		report.err = err
+		report.groups = append(report.groups, e.notRemoved(keep, err)...)
+		return report
 	}
 
-	for key := range desired {
-		spec := desired[key]
-		if in, running := e.instances[key]; running {
-			// Does this group still belong on the netdev it already owns? The
-			// MACVLAN NAME answers it, and the ParentDevice string does not.
-			// deviceName composes that name from the parent's IFINDEX
-			// (ComposeOwnedDeviceName), so it identifies the netdev rather than
-			// whatever the kernel currently calls it.
-			//
-			// Comparing the string would read a kernel RENAME as a move. A rename
-			// preserves the ifindex, so the old and the new name compose the SAME
-			// macvlan, and the "rebuild" would register that one device and then
-			// immediately unregister it: build re-registers, teardown unregisters,
-			// and the next reconcile orphan-deletes the device and its addresses
-			// (UnregisterOwnedMacvlan, iface/device_owner.go) while the FSM still
-			// reports master. Nothing refuses that collision -- the conflict loop
-			// in RegisterOwnedMacvlan skips its OWN owner, and VRRP derives the
-			// owner FROM the device name (ownerString, instance.go), so a
-			// same-name registration is always a same-owner overwrite.
-			//
-			dev, err := deviceName(spec, e.platform.parentIfindex)
+	for i := range desired {
+		if err := e.endsEarly(); err != nil {
+			report.err = err
+			break
+		}
+		spec := desired[i]
+		report.groups = append(report.groups, e.applyGroup(&spec, unread[spec.Key()]))
+	}
+	// An heir whose card could not be read did not stop the group before it.
+	if report.err == nil {
+		report.err = e.removeGroups(keep, nil)
+	}
+	if report.err != nil {
+		report.groups = append(report.groups, e.notRemoved(keep, report.err)...)
+	}
+
+	// The pass can follow an iface config that re-emitted the parent's ARP sysctls
+	// (config_sysctl.go). Runs for unchanged instances too, since the clobber can
+	// come from an iface-only config change that leaves the VRRP group set untouched.
+	e.reassertRecipe()
+	return report
+}
+
+// endsEarly answers why the apply in hand has to stop.
+func (e *engine) endsEarly() error {
+	if e.interrupted == nil {
+		return nil
+	}
+	return e.interrupted()
+}
+
+// removeGroups stops each running group whose key is not in keep, because the
+// configuration no longer has it. It leaves the groups whose device is in spared.
+func (e *engine) removeGroups(keep map[string]struct{}, spared map[string]string) error {
+	for key, in := range e.runningInstances() {
+		if _, wanted := keep[key]; wanted {
+			continue
+		}
+		if _, goes := spared[in.dev]; goes {
+			continue
+		}
+		if err := e.endsEarly(); err != nil {
+			return err
+		}
+		e.teardown(key, in)
+	}
+	return nil
+}
+
+// notRemoved answers for each running group that is not in keep, when err ended the apply
+// before the group stopped.
+func (e *engine) notRemoved(keep map[string]struct{}, err error) []groupResult {
+	var out []groupResult
+	for key, in := range e.instances {
+		if _, wanted := keep[key]; wanted {
+			continue
+		}
+		out = append(out, groupResult{spec: in.spec, outcome: groupNotRemoved, err: err})
+	}
+	return out
+}
+
+// deviceHeirs answers which group of desired each virtual device belongs to. A group that
+// runs on a device and stays there has it before any other, and then the first group that
+// asks for it.
+func (e *engine) deviceHeirs(desired []GroupSpec) map[string]string {
+	heirs := make(map[string]string, len(desired))
+	for i := range desired {
+		key := desired[i].Key()
+		in := e.instances[key]
+		dev, err := deviceName(desired[i], e.platform.parentIfindex)
+		if in != nil {
 			if err != nil {
-				// Could not ask: NOT a rename and NOT a move. The two resolutions
-				// are independent and sit under different cache keys --
-				// ResolveDevice answered the logical name and put a device in
-				// spec.ParentDevice, then this second Resolve failed -- so
-				// spec.ParentDevice may name a device this instance's macvlan is
-				// not on, and reconfigure assigns the spec WHOLESALE.
-				//
-				// Adopting it would point parentReady at that other device on
-				// every link event (evaluateReadiness, instance.go). The device is
-				// absent, which is WHY this read failed, so readiness would go
-				// false and the master would resign and drop the VIP -- the
-				// outage the rule above forbids, reached through the branch that
-				// exists to prevent it. Keep the device the macvlan IS on.
-				spec.ParentDevice = in.spec.ParentDevice
-				logger().Warn("vrrp: could not read the parent device index this pass, keeping the running virtual router where it is",
-					"interface", spec.Interface, "unit", spec.Unit, "family", spec.Family,
-					"group", spec.Name, "vrid", spec.VRID, "device", spec.ParentDevice, "error", err)
-				in.reconfigure(spec)
+				heirs[in.dev] = key // A card that cannot be read moves no group.
 				continue
 			}
 			if dev == in.dev {
-				// Same netdev, possibly under a new name: the macvlan is already
-				// where it belongs. reconfigure adopts the new name, and the
-				// reassertDataplane loop below re-writes the per-device sysctls
-				// under the name the device now has.
-				in.reconfigure(spec)
+				heirs[dev] = key
 				continue
 			}
-			// A genuine move: a different netdev, from a re-tagged unit or a
-			// selector that now answers different hardware. The macvlan, the
-			// sockets and the per-device sysctls all hang off the OLD netdev and
-			// reconfigure touches none of them, so it has to be rebuilt.
-			if spec.ParentDevice == in.key.Interface {
-				// RELEASE FIRST, and only where the two transports would be ONE.
-				// A transport instance is keyed {parent name, vrid, family}
-				// (transport.go InstanceSpec.key), and only the parent name
-				// varies between these two, so this comparison IS the collision.
-				// It reads the running instance's key rather than its spec,
-				// because a rename adopts a new name into the spec and leaves the
-				// key on the name the sockets were opened under.
-				//
-				// The netdev changed under a name that did not: a card
-				// re-enumerates, a driver reloads, an iface apply recreates a VLAN
-				// device. A replacement built first would open under the RUNNING
-				// instance's key, and OpenInstance overwrites that map entry
-				// without shutting the displaced sockets down, so teardown's
-				// CloseInstance then closes the REPLACEMENT. The engine would hold
-				// a virtual router whose sockets are shut and report it running.
-				//
-				// Releasing first destroys nothing that still works: the netdev
-				// the running instance is bound to no longer wears this name, so
-				// its macvlan and its sockets are already stranded.
-				e.teardown(key, in)
-				if err := e.create(key, spec); err != nil {
-					logger().Error("vrrp: parent device was replaced under the same name and the virtual router could not be rebuilt; it will not start until the configuration is applied again",
-						"interface", spec.Interface, "unit", spec.Unit, "family", spec.Family,
-						"group", spec.Name, "vrid", spec.VRID, "device", spec.ParentDevice, "error", err)
-				}
-				continue
-			}
-			// BUILD FIRST, release second. A build can fail for a reason that has
-			// nothing to do with this group: reconcileOwnedDevices
-			// (iface/config_apply.go) fails fast on the FIRST owned-device error
-			// in a pass, so one unrelated failure times out waitDevicePresent
-			// here. Releasing first would let that destroy a working virtual
-			// router, which the rule above forbids -- and it would be the same
-			// permanent outage, because apply runs only on a config event.
-			//
-			// Nothing the two hold can collide: the macvlan names differ because
-			// the ifindexes do, and the transport keys differ because the parent
-			// names do, which is what the branch above separates out.
-			next, err := e.build(spec)
-			if err != nil {
-				logger().Error("vrrp: parent device moved but the replacement could not be built, keeping the virtual router where it is; it will not move until the configuration is applied again",
-					"interface", spec.Interface, "unit", spec.Unit, "family", spec.Family,
-					"group", spec.Name, "vrid", spec.VRID,
-					"device", in.spec.ParentDevice, "new-device", spec.ParentDevice, "error", err)
-				continue
-			}
-			e.teardown(key, in)
-			e.start(key, next)
-			continue
 		}
-		if err := e.create(key, spec); err != nil {
-			logger().Error("vrrp: instance create failed; the group will not start until the configuration is applied again",
-				"interface", spec.Interface, "unit", spec.Unit, "family", spec.Family,
-				"group", spec.Name, "vrid", spec.VRID, "error", err)
+		if err != nil {
+			continue // applyGroup asks again, and answers for the group.
+		}
+		if _, taken := heirs[dev]; !taken {
+			heirs[dev] = key
 		}
 	}
+	return heirs
+}
 
-	// Re-assert the dataplane recipe for every running instance. This apply cycle
-	// may have carried an iface config that re-emitted the parent's ARP sysctls
-	// (config_sysctl.go), silently overwriting the values VRRP needs; re-writing
-	// them here (idempotent, no refcount change) keeps VRRP the effective owner of
-	// those knobs while a group is active. Runs for unchanged instances too, since
-	// the clobber can come from an iface-only config change that leaves the VRRP
-	// group set untouched.
-	for _, in := range e.instances {
-		e.platform.reassertDataplane(in.spec.ParentDevice, in.dev, in.spec.Family)
+// claimDevice makes key the group of dev, and refuses when dev belongs to another group
+// of the configuration.
+func (e *engine) claimDevice(key, dev string) error {
+	heir, claimed := e.handover.heirs[dev]
+	if !claimed {
+		e.handover.heirs[dev] = key
+		return nil
+	}
+	if heir != key {
+		return fmt.Errorf("%w %s: the device %s belongs to it, because both interfaces are one network card",
+			errDeviceTaken, heir, dev)
+	}
+	return nil
+}
+
+// endHandover gives back each kept registration that no group took.
+func (e *engine) endHandover() {
+	for dev, owner := range e.handover.kept {
+		if _, in := e.holderOf(dev); in == nil {
+			e.platform.deleteMacvlan(owner, dev)
+		}
+	}
+	e.handover = deviceHandover{}
+}
+
+// holderOf answers the running group that has dev, and a nil instance when there is none.
+// The caller MUST hold applyMu.
+func (e *engine) holderOf(dev string) (string, *instance) {
+	for key, in := range e.instances {
+		if in.dev == dev {
+			return key, in
+		}
+	}
+	return "", nil
+}
+
+// applyGroup brings one group of the configuration to spec. unread is the failure to
+// read the device of a group that runs, and spec then names the device it runs on.
+func (e *engine) applyGroup(spec *GroupSpec, unread error) groupResult {
+	key := spec.Key()
+	in := e.instances[key]
+	dev, err := deviceName(*spec, e.platform.parentIfindex)
+	if in == nil {
+		if err == nil {
+			err = e.claimDevice(key, dev)
+		}
+		if err == nil {
+			err = e.create(key, *spec, dev)
+		}
+		if err != nil {
+			outcome := groupNotCreated
+			if errors.Is(err, errParentIndex) {
+				outcome = groupHasNoCard
+			}
+			return groupResult{spec: *spec, outcome: outcome, err: err}
+		}
+		return groupResult{spec: *spec, outcome: groupRuns}
+	}
+
+	// Does this group still belong on the netdev it already owns? The
+	// MACVLAN NAME answers it, and the ParentDevice string does not.
+	// deviceName composes that name from the parent's IFINDEX
+	// (ComposeOwnedDeviceName), so it identifies the netdev rather than
+	// whatever the kernel currently calls it.
+	//
+	// Comparing the string would read a kernel RENAME as a move. A rename
+	// preserves the ifindex, so the old and the new name compose the SAME
+	// macvlan, and the "rebuild" would register that one device and then
+	// immediately unregister it: build re-registers, teardown unregisters,
+	// and the next reconcile orphan-deletes the device and its addresses
+	// (UnregisterOwnedMacvlan, iface/device_owner.go) while the FSM still
+	// reports master. Nothing refuses that collision -- the conflict loop
+	// in RegisterOwnedMacvlan skips its OWN owner, and VRRP derives the
+	// owner FROM the device name (ownerString, instance.go), so a
+	// same-name registration is always a same-owner overwrite.
+	if err != nil {
+		// Could not ask: NOT a rename and NOT a move. The two resolutions
+		// are independent and sit under different cache keys --
+		// ResolveDevice answered the logical name and put a device in
+		// spec.ParentDevice, then this second Resolve failed -- so
+		// spec.ParentDevice may name a device this instance's macvlan is
+		// not on, and reconfigure assigns the spec WHOLESALE.
+		//
+		// Adopting it would point parentReady at that other device on
+		// every link event (evaluateReadiness, instance.go). The device is
+		// absent, which is WHY this read failed, so readiness would go
+		// false and the master would resign and drop the VIP -- the
+		// outage the rule above forbids, reached through the branch that
+		// exists to prevent it. Keep the device the macvlan IS on.
+		spec.ParentDevice = in.spec.ParentDevice
+		e.reconfigure(key, in, *spec)
+		e.noteCard(key, false)
+		if unread != nil {
+			err = unread // The first failure names the selector.
+		}
+		return groupResult{spec: *spec, outcome: groupHasNoCard, err: err}
+	}
+	if dev == in.dev {
+		// Same netdev, possibly under a new name: the macvlan is already
+		// where it belongs. reconfigure adopts the new name, and the
+		// reassertRecipe of this pass re-writes the per-device sysctls
+		// under the name the device now has.
+		e.reconfigure(key, in, *spec)
+		e.noteCard(key, true)
+		if unread != nil {
+			return groupResult{spec: *spec, outcome: groupHasNoCard, err: unread}
+		}
+		return groupResult{spec: *spec, outcome: groupRuns}
+	}
+	// Asked before anything is released, because a refusal leaves this group running.
+	if err := e.claimDevice(key, dev); err != nil {
+		e.noteCard(key, e.stillOnItsCard(in))
+		return groupResult{spec: *spec, outcome: groupNotMoved, err: err}
+	}
+	// A genuine move: a different netdev, from a re-tagged unit or a
+	// selector that now answers different hardware. The macvlan, the
+	// sockets and the per-device sysctls all hang off the OLD netdev and
+	// reconfigure touches none of them, so it has to be rebuilt.
+	if spec.ParentDevice == in.key.Interface {
+		// RELEASE FIRST, and only where the two transports would be ONE.
+		// A transport instance is keyed {parent name, vrid, family}
+		// (transport.go InstanceSpec.key), and only the parent name
+		// varies between these two, so this comparison IS the collision.
+		// It reads the running instance's key rather than its spec,
+		// because a rename adopts a new name into the spec and leaves the
+		// key on the name the sockets were opened under.
+		//
+		// The netdev changed under a name that did not: a card
+		// re-enumerates, a driver reloads, an iface apply recreates a VLAN
+		// device. A replacement built first would open under the RUNNING
+		// instance's key, and OpenInstance overwrites that map entry
+		// without shutting the displaced sockets down, so teardown's
+		// CloseInstance then closes the REPLACEMENT. The engine would hold
+		// a virtual router whose sockets are shut and report it running.
+		//
+		// Releasing first destroys nothing that still works: the netdev
+		// the running instance is bound to no longer wears this name, so
+		// its macvlan and its sockets are already stranded.
+		e.teardown(key, in)
+		if err := e.create(key, *spec, dev); err != nil {
+			return groupResult{spec: *spec, outcome: groupNotRebuilt, err: err}
+		}
+		return groupResult{spec: *spec, outcome: groupRuns}
+	}
+	// BUILD FIRST, release second. A build can fail for a reason that has
+	// nothing to do with this group: reconcileOwnedDevices
+	// (iface/config_apply.go) fails fast on the FIRST owned-device error
+	// in a pass, so one unrelated failure times out waitDevicePresent
+	// here. Releasing first would let that destroy a working virtual
+	// router, which the rule above forbids.
+	//
+	// Nothing the two hold can collide: the macvlan names differ because
+	// the ifindexes do, and the transport keys differ because the parent
+	// names do, which is what the branch above separates out.
+	next, err := e.build(*spec, dev)
+	if err != nil {
+		e.noteCard(key, e.stillOnItsCard(in))
+		return groupResult{spec: *spec, outcome: groupNotMoved, err: err}
+	}
+	e.teardown(key, in)
+	e.start(key, next)
+	return groupResult{spec: *spec, outcome: groupRuns}
+}
+
+// reassertRecipe writes the dataplane recipe of every running instance again, with no
+// refcount change, which keeps VRRP the effective owner of those settings while a group
+// is active. It leaves out a group whose card the last apply could not read: the apply
+// that reads the card writes the recipe. It waits for no device and for no instance.
+// Safe for concurrent use.
+func (e *engine) reassertRecipe() {
+	e.recipeMu.Lock()
+	defer e.recipeMu.Unlock()
+	for _, recipe := range e.recipes {
+		if recipe.cardUnread {
+			continue
+		}
+		e.platform.reassertDataplane(recipe.parent, recipe.vmac, recipe.family)
 	}
 }
 
-// create brings up one instance and starts its worker.
-func (e *engine) create(key string, spec GroupSpec) error {
-	in, err := e.build(spec)
+// keepRecipe notes the devices of a running instance for reassertRecipe.
+func (e *engine) keepRecipe(key, parent, vmac, family string) {
+	e.recipeMu.Lock()
+	defer e.recipeMu.Unlock()
+	e.recipes[key] = dataplaneRecipe{parent: parent, vmac: vmac, family: family}
+}
+
+// noteCard notes whether the last apply could read the card of a running instance.
+func (e *engine) noteCard(key string, readable bool) {
+	e.recipeMu.Lock()
+	defer e.recipeMu.Unlock()
+	recipe := e.recipes[key]
+	recipe.cardUnread = !readable
+	e.recipes[key] = recipe
+}
+
+// stillOnItsCard reports whether the device that in runs on still has its name. A card
+// that came back under another name took the settings of the old name with it.
+func (e *engine) stillOnItsCard(in *instance) bool {
+	dev, err := deviceName(in.spec, e.platform.parentIfindex)
+	// A device that cannot be read is the answer "no" here: no setting can be written to it.
+	return err == nil && dev == in.dev
+}
+
+// reconfigure gives a running instance a new spec on the macvlan it has. It does nothing
+// for the spec that the instance has: the state machine takes each configuration as a
+// change, so a Backup would start its Active_Down_Timer and its preempt delay again at
+// each retry of another group, and an Active router would send an advertisement.
+func (e *engine) reconfigure(key string, in *instance, spec GroupSpec) {
+	// Only the holder of applyMu changes the spec, so this read needs no in.mu.
+	if in.spec.Equal(spec) {
+		return
+	}
+	in.reconfigure(spec)
+	e.keepRecipe(key, spec.ParentDevice, in.dev, spec.Family)
+}
+
+// create brings up one instance on dev and starts its worker.
+func (e *engine) create(key string, spec GroupSpec, dev string) error {
+	in, err := e.build(spec, dev)
 	if err != nil {
 		return err
 	}
@@ -285,7 +520,10 @@ func (e *engine) create(key string, spec GroupSpec) error {
 
 // start stores a built instance under key and runs its worker.
 func (e *engine) start(key string, in *instance) {
+	e.mu.Lock()
 	e.instances[key] = in
+	e.mu.Unlock()
+	e.keepRecipe(key, in.spec.ParentDevice, in.dev, in.spec.Family)
 	go in.run()
 }
 
@@ -296,10 +534,13 @@ func (e *engine) start(key string, in *instance) {
 //
 // It is split from create so a MOVE can hold its running predecessor until the
 // replacement actually exists (apply). Nothing else needs the split.
-func (e *engine) build(spec GroupSpec) (*instance, error) {
-	dev, err := deviceName(spec, e.platform.parentIfindex)
-	if err != nil {
-		return nil, err
+//
+// The caller MUST have claimed dev for the group (claimDevice). Another group that still
+// has dev stops here: the two share the key of their transport, so the old sockets MUST
+// close before the new ones open. Its registration stays for this group.
+func (e *engine) build(spec GroupSpec, dev string) (*instance, error) {
+	if key, in := e.holderOf(dev); in != nil {
+		e.teardown(key, in)
 	}
 	mac := packet.VirtualMAC(familyCode(spec.Family), spec.VRID)
 	owner := ownerString(dev)
@@ -340,26 +581,44 @@ func (e *engine) build(spec GroupSpec) (*instance, error) {
 
 // teardown stops a worker and releases everything it owns. The worker's Shutdown
 // runs first so a Master sends its Priority-0 advertisement (RFC 9568 Section
-// 6.4.3) while its sockets are still open.
+// 6.4.3) while its sockets are still open. The registration of the device stays when a
+// group of the configuration takes the device in this apply. The instance leaves the map
+// last, so `show vrrp` names it until it is gone.
 func (e *engine) teardown(key string, in *instance) {
 	in.shutdown()
 	if err := e.platform.closeInstance(in.key); err != nil {
 		logger().Warn("vrrp: close transport instance failed",
 			"interface", in.spec.Interface, "group", in.spec.Name, "vrid", in.spec.VRID, "error", err)
 	}
+	e.recipeMu.Lock()
 	e.platform.revertDataplane(in.spec.ParentDevice, in.dev, in.spec.Family)
-	e.platform.deleteMacvlan(in.own, in.dev)
+	delete(e.recipes, key)
+	e.recipeMu.Unlock()
+	if _, goes := e.handover.heirs[in.dev]; goes {
+		e.handover.kept[in.dev] = in.own
+	} else {
+		e.platform.deleteMacvlan(in.own, in.dev)
+	}
 	// Drop the state gauge with the instance: a deleted group that kept
 	// reporting "master" would be worse than reporting nothing.
 	clearMetrics(in.spec)
+	e.mu.Lock()
 	delete(e.instances, key)
+	e.mu.Unlock()
+}
+
+// runningInstances copies the map, so the caller can change it while it reads the copy.
+func (e *engine) runningInstances() map[string]*instance {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return maps.Clone(e.instances)
 }
 
 // stopAll tears every instance down (plugin shutdown).
 func (e *engine) stopAll() {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	for key, in := range e.instances {
+	e.applyMu.Lock()
+	defer e.applyMu.Unlock()
+	for key, in := range e.runningInstances() {
 		e.teardown(key, in)
 	}
 }
@@ -397,10 +656,9 @@ func (e *engine) byTransportKey(key transport.InstanceKey) *instance {
 
 // snapshots returns every instance's show view, sorted for stable output.
 func (e *engine) snapshots() []InstanceView {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	out := make([]InstanceView, 0, len(e.instances))
-	for _, in := range e.instances {
+	instances := e.runningInstances()
+	out := make([]InstanceView, 0, len(instances))
+	for _, in := range instances {
 		out = append(out, in.snapshot())
 	}
 	sortViews(out)
@@ -466,6 +724,13 @@ func statsKey(s StatisticsView) string {
 	return tb.Str(s.Interface).Byte('/').Str(s.Unit).Byte('/').Str(s.Family).Byte('/').Uint8(s.VRID).String()
 }
 
+// errParentIndex marks a device whose kernel index could not be read, which is what a
+// missing card looks like.
+var errParentIndex = errors.New("resolve parent")
+
+// errDeviceTaken refuses a virtual device to the second of two groups that ask for it.
+var errDeviceTaken = errors.New("the VRID is in use on this network card by VRRP group")
+
 // deviceName composes this instance's macvlan name.
 //
 // iface.ComposeOwnedDeviceName enforces the 15-char IFNAMSIZ budget and rejects
@@ -474,7 +739,7 @@ func statsKey(s StatisticsView) string {
 func deviceName(spec GroupSpec, parentIfindex func(string) (int, error)) (string, error) {
 	idx, err := parentIfindex(spec.ParentDevice)
 	if err != nil {
-		return "", fmt.Errorf("resolve parent %s: %w", spec.ParentDevice, err)
+		return "", fmt.Errorf("%w %s: %w", errParentIndex, spec.ParentDevice, err)
 	}
 	prefix := devPrefixV4
 	if spec.Family == familyIPv6 {

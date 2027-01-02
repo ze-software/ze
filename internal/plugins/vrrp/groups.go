@@ -190,6 +190,33 @@ type TrackedInterface struct {
 	PriorityDecrement uint8
 }
 
+// Equal reports whether both specs configure one virtual router in the same way. Each
+// field of GroupSpec MUST be compared here: a running group does not learn of a change
+// that this method misses (TestGroupSpecEqualReadsEachField).
+func (g GroupSpec) Equal(other GroupSpec) bool {
+	sameIdentity := g.IfType == other.IfType &&
+		g.Interface == other.Interface &&
+		g.Unit == other.Unit &&
+		g.Family == other.Family &&
+		g.Name == other.Name &&
+		g.VRID == other.VRID
+	sameDevice := g.VLANID == other.VLANID &&
+		g.ParentDevice == other.ParentDevice
+	sameSettings := g.Priority == other.Priority &&
+		g.Preempt == other.Preempt &&
+		g.PreemptDelaySeconds == other.PreemptDelaySeconds &&
+		g.AdvertIntervalMs == other.AdvertIntervalMs &&
+		g.Version == other.Version &&
+		g.AcceptMode == other.AcceptMode &&
+		g.Checksum == other.Checksum &&
+		g.IsOwner == other.IsOwner
+	sameLists := slices.Equal(g.VIPs, other.VIPs) &&
+		slices.Equal(g.TrackedInterfaces, other.TrackedInterfaces) &&
+		slices.Equal(g.realAddresses, other.realAddresses) &&
+		slices.Equal(g.realPrefixes, other.realPrefixes)
+	return sameIdentity && sameDevice && sameSettings && sameLists
+}
+
 // EffectivePriority is the priority the FSM runs with, given the summed
 // decrement of the tracked interfaces that are down.
 //
