@@ -1,6 +1,7 @@
 // Design: docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md -- XFRM kernel backend
 // RFC: standards/rfc/short/rfc4303.md -- ESP SA parameters
 // Related: policy_owner.go -- who owns a policy selector, since the kernel cannot say
+// Related: forward_template_linux.go -- the optional template of the forward entry, and which policy asks for an SA
 // Related: policy_index_linux.go -- the index that marks a policy as one of Ze's IPsec
 // Related: rules_sign_linux.go -- the sign that an engine uses the rules
 
@@ -803,16 +804,17 @@ func (b *xfrmBackend) RemovePolicyParams(p SPParams) error {
 // tunnelEndpoints rejects an absent pair, so a 0.0.0.0 template never reaches the
 // kernel. Such a template matched no state and the tunnel forwarded nothing.
 func xfrmPolicyFromParams(p SPParams) (*netlink.XfrmPolicy, error) {
-	// A BYPASS and a DISCARD carry no template at all, so both are built before every
-	// check below. Those checks all validate the template: the mode the template
-	// names, and the tunnel endpoints the kernel resolves the template to a state
-	// through. A policy with no template resolves to no state by design, so applying
-	// them here would reject a correct bypass for lacking fields it must not carry.
+	// A BYPASS and a DISCARD ask for no SA, so both are built before every check below.
+	// Those checks all validate the template that does: the mode it names, and the tunnel
+	// endpoints the kernel resolves it to a state through. Applying them here would
+	// reject a correct bypass for lacking fields it must not carry.
 	//
 	// XFRM_POLICY_ALLOW plus an empty Tmpls IS the SPD "BYPASS" disposition of RFC
 	// 4301 Section 4.4.1. The netlink library omits the XFRMA_TMPL attribute entirely when Tmpls
 	// is empty (vendor xfrm_policy_linux.go, xfrmPolicyAddOrUpdate), which is what
 	// makes it a bypass rather than a protect policy with an empty template list.
+	// One bypass has a template, the outbound forward entry of a Child SA. It is optional,
+	// so the entry passes a packet in the clear too (forwardEntryTemplates).
 	//
 	// XFRM_POLICY_BLOCK is the DISCARD disposition of the same section. The kernel
 	// drops a packet whose highest-precedence match carries it
@@ -880,6 +882,7 @@ func xfrmPolicyFromParams(p SPParams) (*netlink.XfrmPolicy, error) {
 			Ifindex:  p.IfIndex,
 			Priority: p.Priority,
 			Action:   kernelAction,
+			Tmpls:    forwardEntryTemplates(&p),
 			Ifid:     int(p.IfID),
 
 			// The two uses never meet on one entry: a catch-all yield is an inbound
@@ -1190,6 +1193,7 @@ func (b *xfrmBackend) ListPolicies() ([]PolicyInfo, error) {
 // node running another IKE daemon, and OwnerKnown false is the answer, never a
 // blank owner and never a nearest match.
 func (b *xfrmBackend) policyInfoFromKernel(p *netlink.XfrmPolicy) PolicyInfo {
+	protects := asksForSA(p)
 	info := PolicyInfo{
 		Src:        p.Src,
 		Dst:        p.Dst,
@@ -1203,19 +1207,21 @@ func (b *xfrmBackend) policyInfoFromKernel(p *netlink.XfrmPolicy) PolicyInfo {
 		// SPParams.ICMPErrorReturn on a protect policy and on the catch-all's inbound
 		// discard (catchAllYieldsToICMPErrorCheck), and for SPParams.ICMPErrorPayload on
 		// the FWD gate or FWD decision of an operator bypass; the netlink library parseXfrmPolicy
-		// reads it into ICMP. The kernel reads it as the return mapping on a policy with
-		// a template, as the reverse check's pass on a BLOCK policy and as the payload
+		// reads it into ICMP. The kernel reads it as the return mapping on a policy that
+		// asks for an SA, as the reverse check's pass on a BLOCK policy and as the payload
 		// check on a template-free FWD allow, so each field takes it on its own kind of
 		// policy only.
-		ICMPErrorReturn:  p.ICMP && len(p.Tmpls) > 0,
+		ICMPErrorReturn:  p.ICMP && protects,
 		ICMPErrorYield:   p.ICMP && p.Action == netlink.XFRM_POLICY_BLOCK,
 		ICMPErrorPayload: p.ICMP && p.Action == netlink.XFRM_POLICY_ALLOW && len(p.Tmpls) == 0 && p.Dir == netlink.XFRM_DIR_FWD,
 	}
 	info.Dir, info.PerSocket = policyDirFromKernel(p.Dir)
-	// An ALLOW policy with no template is the SPD BYPASS disposition of RFC 4301
+	// An ALLOW policy that asks for no SA is the SPD BYPASS disposition of RFC 4301
 	// Section 4.4.1, and a BLOCK policy is the DISCARD disposition of the same
-	// section. A template present under ALLOW means the policy protects, which is
-	// the zero value info already carries.
+	// section. A template that is not optional under ALLOW means the policy protects,
+	// which is the zero value info already carries. Optional templates alone protect
+	// nothing, so the forward entry of a tunnel reads as the bypass that it is, with no
+	// mode, endpoint or reqid (forwardEntryTemplates).
 	//
 	// BLOCK is read on its own action rather than on the empty template list. The
 	// kernel accepts a template beside a BLOCK policy and ignores it, so a discard
@@ -1224,10 +1230,10 @@ func (b *xfrmBackend) policyInfoFromKernel(p *netlink.XfrmPolicy) PolicyInfo {
 	switch {
 	case p.Action == netlink.XFRM_POLICY_BLOCK:
 		info.Action = SPActionDiscard
-	case p.Action == netlink.XFRM_POLICY_ALLOW && len(p.Tmpls) == 0:
+	case p.Action == netlink.XFRM_POLICY_ALLOW && !protects:
 		info.Action = SPActionBypass
 	}
-	if len(p.Tmpls) > 0 {
+	if protects {
 		t := &p.Tmpls[0]
 		info.TunnelSrc = t.Src
 		info.TunnelDst = t.Dst

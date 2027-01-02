@@ -976,7 +976,7 @@ func childInstalledPolicies(child *ChildSA) []dataplane.SPParams {
 // childMigratedPolicies is the template-carrying part of childInstalledPolicies: the
 // policies whose template names the tunnel endpoints a MOBIKE move or a NAT rebinding
 // changes. The outbound forward entries (childOutboundForwardPolicy) and the delivery
-// entries (appendChildDeliveryPolicy) carry no template and no endpoint, so they stay as
+// entries (appendChildDeliveryPolicy) name no endpoint, so they stay as
 // they are and are not handed to the migrator, which refuses any policy that is not the
 // tunnel's PROTECT entry.
 func childMigratedPolicies(child *ChildSA) []dataplane.SPParams {
@@ -986,7 +986,7 @@ func childMigratedPolicies(child *ChildSA) []dataplane.SPParams {
 	return appendChildPolicies(policies, child, dataplane.SADirOut)
 }
 
-// childSendPolicies builds the OUT PROTECT policies and the template-free entries that
+// childSendPolicies builds the OUT PROTECT policies and the entries without an SA that
 // complete Linux's forwarding path: the outbound forward entries, then the delivery
 // entries. removeChildSAOutgoing removes exactly
 // this set, so install and teardown cannot disagree on it.
@@ -1096,12 +1096,20 @@ func appendChildDeliveryPolicy(policies []dataplane.SPParams, child *ChildSA, pa
 // matches the remote-to-local orientation and requires the SA's template.
 //
 // The entry is strongSwan's "outbound" FWD policy (install_policies_outbound in
-// src/libcharon/sa/child_sa.c): the OUT selectors in the forward direction, with no
-// reqid and so no template, a plain allow that only hands the packet on to the OUT
-// lookup, which still decides it. strongSwan installs it at a reduced priority so that
-// the inbound forward policy of a tunnel using the reversed selectors wins where the
-// two overlap; this entry ranks one place below the Child SA's own rank for the same
-// reason, so a decrypted packet in an overlap still meets the template its SA requires.
+// src/libcharon/sa/child_sa.c): the OUT selectors in the forward direction, an allow with
+// no reqid that only hands the packet on to the OUT lookup, which still decides it. It
+// ranks one place below the Child SA's own rank, as strongSwan installs it at a reduced
+// priority, so the inbound forward policy of the same Child SA comes first where the two
+// overlap.
+//
+// Ze departs from strongSwan in one thing. The entry of one tunnel can come before the
+// inbound forward policy of another one, and a packet that the other one brought then
+// meets it. Linux refuses at an allow with no template each packet that came out of a
+// tunnel, so what one spoke sends to another would be dropped. The XFRM backend therefore
+// gives the entry one optional template (dataplane/forward_template_linux.go,
+// forwardEntryTemplates). It accepts a packet in the clear, and one out of any tunnel. The
+// SA that brought the packet has checked it against its own selectors before (RFC 4301
+// Section 5.2).
 //
 // It is built only where the FWD lookup is the one Ze's Child SA policies answer: a
 // tunnel-mode Child SA (childReceivePolicies' forwardPolicy) at if_id 0. Transport mode
@@ -1151,8 +1159,8 @@ func appendChildOutboundForwardPolicy(policies []dataplane.SPParams, child *Chil
 }
 
 // childOutboundForwardPolicy builds the outbound forward entry of one pair: the OUT
-// policy's selector, owner, role and if_id in the forward direction, as a
-// template-free allow (dataplane.SPActionBypass) one rank below the Child SA's own.
+// policy's selector, owner, role and if_id in the forward direction, as an allow that asks
+// for no SA (dataplane.SPActionBypass), one rank below the Child SA's own.
 // It names no mode, endpoint, reqid or SA, and maps no ICMP error, because it hands the
 // packet to the OUT lookup rather than to a transform.
 func childOutboundForwardPolicy(child *ChildSA, pair policyPair) dataplane.SPParams {

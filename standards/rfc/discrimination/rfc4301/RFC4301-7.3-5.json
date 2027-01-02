@@ -12,17 +12,6 @@
   },
   {
     "rid": "RFC4301-7.3-5",
-    "polarity": "negative",
-    "unit": "internal/component/ike/dataplane/rfc4301_boundary_linux_test.go::TestRFC4301BoundarySPDEntryIsRefusedRatherThanWidened",
-    "unit-sha": "558e337a1774f0db",
-    "claim-sha": "9731744138108a6a",
-    "route": "mutant",
-    "producer": "internal/component/ike/dataplane/xfrm_linux.go::xfrmPolicyFromParams",
-    "producer-sha": "02594c6a007f8840",
-    "break": "line 761: \"Action:   kernelAction,\" -\u003e \"Action:   kernelAction, Tmpls: []netlink.XfrmPolicyTmpl{{}},\""
-  },
-  {
-    "rid": "RFC4301-7.3-5",
     "polarity": "positive",
     "unit": "internal/component/ike/engine/rfc4301_fragment_linux_test.go::TestRFC4301FragmentsOfACompliantPacketAreDelivered",
     "unit-sha": "51064e1719612baa",

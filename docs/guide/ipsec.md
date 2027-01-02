@@ -1458,6 +1458,55 @@ whatever its rank, so no peer entry can capture the exchange that builds and rek
 its SA. The range starts at 1 because the kernel breaks a tie by insertion order,
 and 0 is the rank of every policy installed without one.
 
+**Two branches that reach each other.** When the tunnels of two branches are up and the local
+side of each contains the network of the other, such as `10.0.0.0/8`, the branches reach each
+other through this router, whatever their `policy-priority` values.
+
+**Two branches that must stay apart** need a `discard` with an order before both tunnels:
+
+```ze
+set vpn ipsec policy spokes-apart action discard
+set vpn ipsec policy spokes-apart direction both
+set vpn ipsec policy spokes-apart local prefix 10.1.0.0/16
+set vpn ipsec policy spokes-apart remote prefix 10.2.0.0/16
+set vpn ipsec policy spokes-apart order 900
+```
+
+On the Linux kernel such an entry stops nothing when a tunnel takes the packets first. With
+`spoke-b` at 1000 and `spoke-a` at 2000:
+
+| The `order` of the entry | What the commit does |
+|---|---|
+| 900, before both | Accepts it. The branches are apart |
+| 1500, between the two | Refuses it, and names `order 999` |
+| 4000, behind both | Accepts it with a warning that names `order 999`. The entry drops a packet at most while the tunnel that the packet has to go into is down |
+
+```text
+vpn ipsec policy spokes-apart (discard, order 1500) does not stop what the tunnel of site-to-site peer spoke-a brings for site-to-site peer spoke-b, nor the other way round
+The policy-priority of spoke-b is 1000, so its tunnel takes these packets before the discard is tried
+set vpn ipsec policy spokes-apart order 999
+```
+
+An entry that names more than the two branches exchange is not refused between the tunnels,
+because it can also stop other packets. The commit warns, with the first tunnel that comes
+before the entry and the order before all of them. Behind every tunnel such an entry is
+accepted in silence: that is the place to say what happens to packets that no tunnel takes.
+
+**To stop the packets only while the tunnel is down**, which Ze does by itself unless a
+`bypass` of yours names them, give the entry `direction out` and an order behind both tunnels
+and before that `bypass`, such as 2500 with the `bypass` at 3000. The commit warns, because the
+entry stops nothing while both tunnels are up. When the `bypass` itself stands before the later
+tunnel, no such order exists. Give the `bypass` a higher order first.
+
+Ze starts with an entry that a commit would refuse, logs an error, and `ze doctor` reports it
+under `config-plugin-verify`.
+
+**A head office that can name a branch.** When the remote side of a head office contains the
+networks of both branches, such as `10.0.0.0/8`, a host there can send to `spoke-b` with a
+source address of `spoke-a`, if `spoke-b` has the lower `policy-priority`. If you do not trust
+the head office that far, give both branches the same `policy-priority`, or give the head office
+a remote side without their networks.
+
 ### Traffic of a tunnel that is down
 
 On the Linux kernel, a packet that the `traffic-selector` of a tunnel names goes through a
@@ -1519,6 +1568,8 @@ that a route-based backup would carry, and a question to a name server behind th
 
 <!-- source: internal/component/ike/engine/child.go -- childPolicies -->
 <!-- source: internal/component/ike/ipsec/validate.go -- spdRankMin, ValidatePolicyOrder -->
+<!-- source: internal/component/ike/engine/discard_between_tunnels.go -- discardBetweenTunnelsRefusals, outrankedDiscardWarnings -->
+<!-- source: internal/component/ike/dataplane/forward_template_linux.go -- forwardEntryTemplates -->
 <!-- source: internal/component/ike/dataplane/dataplane.go -- PriorityChildSA -->
 
 ### Rules that a killed Ze leaves in the Linux kernel
@@ -1901,10 +1952,13 @@ order captures Ze's own IKE exchange.
 
 A `discard` with an order after a peer also meets the packets that the tunnel of that peer
 brought, on their way to the hosts behind this router. Commit refuses it and names two ways out:
-a `local prefix` with the networks behind this router alone, or an `order` before the peer, when
-you do want to drop those packets. That order also stops what the entry names and this router or
-its hosts send into the tunnel. For a peer that does not name its networks it is a warning. A
-`discard` for traffic that Ze drops anyway while the tunnel is down is accepted.
+a `local prefix` with the networks behind this router alone, or an `order` before every peer
+whose packets the entry names, when you do want to drop those packets. That order also stops what the entry names and this router or
+its hosts send into those tunnels. For a peer that does not name its networks it is a warning.
+
+A `discard` that names only what the tunnel of one peer brings for another peer is another case,
+in [SPD ordering](#spd-ordering). With an order after both peers it is accepted with a warning,
+because it stops nothing while both tunnels are up.
 
 A `bypass` with an order after a peer passes the traffic of that peer in the clear while its
 tunnel is down.
@@ -2040,6 +2094,39 @@ set vpn ipsec policy no-redirect local prefix 0.0.0.0/0
 set vpn ipsec policy no-redirect remote prefix 0.0.0.0/0
 ```
 
+An `in` entry with an order after a peer does not stop what the tunnel of that peer brings. This
+one has the default order 1000. Beside a peer with a lower `policy-priority`, such as 900,
+redirects that its tunnel brings pass, for another tunnel, for your LAN and for this router.
+So do redirects that go into its tunnel. When another peer has a higher `policy-priority`, such
+as 2000, the commit warns, and names an order before both:
+
+```text
+vpn ipsec policy no-redirect (discard, order 1000) does not stop the packets that it names when the tunnel of site-to-site peer spoke-b brings them or takes them. The policy-priority of spoke-b is 900, so its tunnel comes before the discard.
+```
+
+With that order the entry is tried before the tunnel of each policy-based peer that it meets, and
+stops the redirects there, unless an entry of yours with a lower order passes them. It does not
+cover a peer with `vti bind`: what such a tunnel carries meets no `vpn ipsec policy` entry at its
+interface. The commit is silent when every peer comes before the entry, so give it an order
+before all peers in that case too.
+
+To stop less, leave `no-redirect` as it is and write an entry of your own. This one stops the
+redirects that `spoke-a` (`10.1.0.0/16`) sends to `spoke-b` (`10.2.0.0/16`) and no others. In an
+`in` entry the sender is the remote side:
+
+```ze
+set vpn ipsec policy no-redirect-a-to-b action discard
+set vpn ipsec policy no-redirect-a-to-b direction in
+set vpn ipsec policy no-redirect-a-to-b protocol 1
+set vpn ipsec policy no-redirect-a-to-b icmp-type 5
+set vpn ipsec policy no-redirect-a-to-b local prefix 10.2.0.0/16
+set vpn ipsec policy no-redirect-a-to-b remote prefix 10.1.0.0/16
+set vpn ipsec policy no-redirect-a-to-b order 800
+```
+
+The warning about `no-redirect` stays, because the other redirects still pass.
+<!-- source: internal/component/ike/engine/discard_between_tunnels.go -- outrankedDiscardWarnings -->
+
 Section 6.1.2 asks for controls over ICMP error messages "received on the
 protected side of the boundary, and directed to the IPsec implementation". Write
 the same kind of `in` entry with the protected-side subnet as the remote prefix,
@@ -2100,7 +2187,9 @@ eight bits of the port and the code in the low eight; Ze programs the type and
 code from the sending side's value in each direction.
 
 On Linux a discard entry is an XFRM policy with action `block` and a bypass is
-`allow` with no template. `show vpn ipsec dataplane` reports the disposition of
+`allow` with no template. Ze's own entry that hands packets on into a tunnel is a bypass too.
+`ip xfrm policy` shows it in `dir fwd` with one template of `level use`, which no packet has to
+meet. `show vpn ipsec dataplane` reports the disposition of
 every installed policy, including one another daemon installed.
 
 On the VPP dataplane (`vpn ipsec backend vpp`), `vpn ipsec policy` entries

@@ -77,7 +77,7 @@ func cidrKey(n *net.IPNet, ipv6 bool) string {
 //
 // A node-wide template-free entry (a catch-all, an operator BYPASS or DISCARD, an
 // interface exemption) belongs to no peer: two node-wide installs of one selector are one
-// installer re-asserting its entry. The template-free entries a peer installs are owned
+// installer re-asserting its entry. The entries of a peer that ask for no SA are owned
 // (ownedEntry): a tunnel Child SA's outbound forward allow and its delivery allow
 // (engine/child.go childOutboundForwardPolicy, appendChildDeliveryPolicy), and the hold
 // that drops the traffic of its tunnel while that is down (engine/tunnel_hold.go).
@@ -174,11 +174,11 @@ func (o *policyOwners) annotate(info *PolicyInfo) {
 }
 
 // ownedEntry reports whether the ledger records p's owner and refuses another owner's
-// install or delete of p's selector: every template-carrying policy, a template-free
-// entry a Child SA installs (PolicyRoleChildSA, its outbound forward and delivery
-// allows), and the hold of a tunnel, which belong to one peer as its PROTECT policies do. Every other
-// template-free entry is node-wide: it has no owner, and claim and deleteThenRelease
-// refuse it at a selector an owner holds.
+// install or delete of p's selector: every policy that protects, an entry a Child SA
+// installs that asks for no SA (PolicyRoleChildSA, its outbound forward and delivery
+// allows), and the hold of a tunnel, which belong to one peer as its PROTECT policies do.
+// Every other entry that asks for no SA is node-wide: it has no owner, and claim and
+// deleteThenRelease refuse it at a selector an owner holds.
 func ownedEntry(p SPParams) bool {
 	if !p.Action.isTemplateFree() {
 		return true

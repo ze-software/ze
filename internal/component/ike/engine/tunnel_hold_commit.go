@@ -1,5 +1,6 @@
 // Design: docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md -- The holds: what a commit says
 // Related: tunnel_hold.go -- trafficOf and tunnelHolds, the traffic these judgements read
+// Related: discard_between_tunnels.go -- discardJudge, and a discard that stands between two tunnels
 // Related: spd_order.go -- spdOrderRefusals, which runs deliveredDiscardRefusals at every commit door
 // Related: register.go -- OnConfigVerifyWithContext, which answers tunnelWarnings, and the ipsec-tunnel-unnamed check
 // RFC: standards/rfc/short/rfc4301.md -- Section 4.4.1, the order of the SPD entries
@@ -33,7 +34,12 @@ type namedPeer struct {
 	name    string
 	peer    ipsec.SiteToSitePeer
 	traffic []peerTraffic
+	// brought and carried have what the tunnel brings and what goes into it, one of each for
+	// each of traffic.
+	brought, carried []dataplane.SPParams
 }
+
+func (p *namedPeer) rank() int { return int(p.peer.PolicyPriority) }
 
 // unnamed reports whether a selector of the peer does not tell which hosts are behind its
 // tunnel.
@@ -51,6 +57,9 @@ func policyBasedPeers(cfg *ipsec.IPsecConfig) []*namedPeer {
 	for _, name := range slices.Sorted(maps.Keys(cfg.Peers)) {
 		p := &namedPeer{name: name, peer: cfg.Peers[name]}
 		p.traffic = trafficOf(cfg, &p.peer)
+		for i := range p.traffic {
+			p.brought, p.carried = append(p.brought, p.traffic[i].delivered()), append(p.carried, p.traffic[i].outbound())
+		}
 		if len(p.traffic) > 0 {
 			out = append(out, p)
 		}
@@ -67,12 +76,16 @@ type deliveredDiscard struct {
 	peer  *namedPeer
 	// brought is the traffic of the peer that the discard meets.
 	brought peerTraffic
+	// reorder is the commands for an order before every tunnel that brings or takes packets
+	// that the entry names.
+	reorder string
 }
 
 // deliveredDiscards answers each pair of a discard and a peer, once. A discard of an order
-// before the peer is the operator's choice. So is one for which a hold names every packet,
-// because that traffic is dropped without it too.
-func deliveredDiscards(cfg *ipsec.IPsecConfig) []deliveredDiscard {
+// before the peer is the operator's choice. One for which a hold names every packet is not
+// judged here, because that traffic belongs to a tunnel and not to the hosts behind this
+// router. outrankedDiscardWarnings judges it when it is what two tunnels exchange.
+func deliveredDiscards(cfg *ipsec.IPsecConfig, judge *discardJudge) []deliveredDiscard {
 	var out []deliveredDiscard
 	peers := policyBasedPeers(cfg)
 	holds := tunnelHolds(cfg)
@@ -88,15 +101,19 @@ func deliveredDiscards(cfg *ipsec.IPsecConfig) []deliveredDiscard {
 			}
 			return slices.ContainsFunc(holds, func(hold dataplane.SPParams) bool { return selectorCovers(&hold, &sp) })
 		})
+		var reorder string
 		for _, peer := range peers {
 			if policy.Order <= peer.peer.PolicyPriority {
 				continue
 			}
 			for i := range peer.traffic {
-				if !meetsAny(peer.traffic[i].delivered(), halves) {
+				if !meetsAny(peer.brought[i], halves) {
 					continue
 				}
-				out = append(out, deliveredDiscard{entry: entry, order: policy.Order, peer: peer, brought: peer.traffic[i]})
+				if reorder == "" {
+					reorder = judge.reorder(entry, judge.meeting(forwardedHalves(policy)))
+				}
+				out = append(out, deliveredDiscard{entry: entry, order: policy.Order, peer: peer, brought: peer.traffic[i], reorder: reorder})
 				break
 			}
 		}
@@ -104,14 +121,36 @@ func deliveredDiscards(cfg *ipsec.IPsecConfig) []deliveredDiscard {
 	return out
 }
 
-// meetsAny reports whether one packet can match sp and one of others.
+// meetsAny reports whether one packet can match sp and one of others. It compares no
+// direction, so the caller hands it the policies of the lookup that it asks about.
 func meetsAny(sp dataplane.SPParams, others []dataplane.SPParams) bool {
 	for i := range others {
-		if dataplane.PolicySelectorsOverlap(sp, others[i]) {
+		if selectorsMeet(&sp, &others[i]) {
 			return true
 		}
 	}
 	return false
+}
+
+// selectorsMeet reports whether one packet can match both, by the rule of
+// dataplane.PolicySelectorsOverlap for two selectors at if_id 0. It compares no direction, and
+// it builds no text, because a commit asks it for each discard and each tunnel.
+func selectorsMeet(a, b *dataplane.SPParams) bool {
+	apart := func(a, b dataplane.PortMatch) bool { return (a.Port^b.Port)&a.Mask&b.Mask != 0 }
+	meet := func(a, b *net.IPNet) bool { return netCovers(a, b) || netCovers(b, a) }
+	switch {
+	case a.UpperProto != 0 && b.UpperProto != 0 && a.UpperProto != b.UpperProto:
+		return false
+	case apart(a.SrcPort, b.SrcPort), apart(a.DstPort, b.DstPort):
+		return false
+	default:
+		return meet(a.Src, b.Src) && meet(a.Dst, b.Dst)
+	}
+}
+
+// coversAny reports whether one of outer matches each packet that inner matches.
+func coversAny(outer []dataplane.SPParams, inner *dataplane.SPParams) bool {
+	return slices.ContainsFunc(outer, func(sp dataplane.SPParams) bool { return selectorCovers(&sp, inner) })
 }
 
 // selectorCovers reports whether each packet that inner matches matches outer too. Both are
@@ -152,10 +191,8 @@ func (d *deliveredDiscard) why() string {
 }
 
 func (d *deliveredDiscard) fix() string {
-	order, steps := orderBefore(d.peer.name, d.peer.peer.PolicyPriority)
-	steps = append(steps, "set vpn ipsec policy "+d.entry+" order "+order)
 	return "set vpn ipsec policy " + d.entry + " local prefix <the networks behind this router alone>, or, to drop these packets on purpose, " +
-		strings.Join(steps, "; ") + " (which also stops what the entry names and this router or its hosts send into that tunnel)"
+		d.reorder + " (which also stops what the entry names and this router or its hosts send into that tunnel or another one)"
 }
 
 // orderBefore answers an order that Ze tries before the peer name, and the step that makes
@@ -180,9 +217,9 @@ func fewNames(names []string) string {
 
 // deliveredDiscardRefusals answers the refusal of each discard that drops what the tunnel of
 // a peer brings, when the configuration names the networks of that peer.
-func deliveredDiscardRefusals(cfg *ipsec.IPsecConfig) []*opererr.Error {
+func deliveredDiscardRefusals(cfg *ipsec.IPsecConfig, judge *discardJudge) []*opererr.Error {
 	var refusals []*opererr.Error
-	for _, d := range deliveredDiscards(cfg) {
+	for _, d := range deliveredDiscards(cfg, judge) {
 		if d.peer.unnamed() {
 			continue
 		}
@@ -191,20 +228,28 @@ func deliveredDiscardRefusals(cfg *ipsec.IPsecConfig) []*opererr.Error {
 	return refusals
 }
 
-// tunnelWarnings answers what an accepted commit tells the operator about the holds. Each
-// warning is of severity info: the commit goes in.
+// tunnelWarnings answers what an accepted commit tells the operator about the holds and about
+// the order of a discard. Each warning is of severity info: the commit goes in.
 func tunnelWarnings(cfg *ipsec.IPsecConfig) []rpc.VerifyWarning {
 	var warnings []rpc.VerifyWarning
-	for _, d := range deliveredDiscards(cfg) {
+	judge := newDiscardJudge(cfg)
+	warned := make(map[string]struct{})
+	for _, d := range deliveredDiscards(cfg, judge) {
 		if !d.peer.unnamed() {
 			continue
 		}
+		// The order that the first warning names is before every tunnel, so one is enough.
+		if _, done := warned[d.entry]; done {
+			continue
+		}
+		warned[d.entry] = struct{}{}
 		warnings = append(warnings, rpc.VerifyWarning{
 			Code: warnCodeDiscardDelivered, Severity: rpc.VerifyWarningSeverityInfo,
 			Subject: "vpn ipsec policy " + d.entry,
 			Message: d.problem() + ". " + d.why() + ".", Fix: d.fix(),
 		})
 	}
+	warnings = append(warnings, outrankedDiscardWarnings(cfg, judge, warned)...)
 	warnings = append(warnings, coveredLocalWarnings(cfg)...)
 	return append(warnings, unnamedTunnelWarnings(cfg)...)
 }
@@ -297,7 +342,8 @@ func passedBefore(cfg *ipsec.IPsecConfig, brought *dataplane.SPParams, head, spo
 		if policy.Order >= head.peer.PolicyPriority {
 			continue
 		}
-		if meetsAny(*brought, spdPolicyParams(policy)) {
+		out := slices.DeleteFunc(spdPolicyParams(policy), func(sp dataplane.SPParams) bool { return sp.Dir != dataplane.SADirOut })
+		if meetsAny(*brought, out) {
 			return true
 		}
 	}

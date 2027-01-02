@@ -4080,14 +4080,18 @@ up, spoke A is up, spoke A is down again.
 | Phase | What must be true |
 |-------|-------------------|
 | Spoke A is down | No packet is clear. Ze's inbound SA from spoke B advanced, so the echoes of spoke B reached Ze |
-| Spoke A is up | No packet is clear, and Ze's SA toward spoke A advanced for each of the three: the same packets are carried encrypted |
+| Spoke A is up | No packet is clear, and Ze's SA toward spoke A advanced for each of the three: the same packets are carried encrypted. Then a host of spoke A sends to `10.2.0.6`, a host of spoke B, and Ze's SA toward spoke B has to advance |
+
+The last probe tells the ranks apart. In `hub-spoke-ranked-no-cleartext-leak` spoke B ranks
+before spoke A, so the packet meets the forward entry of spoke B before the inbound entry of
+spoke A. The two other scenarios pass it with a forward entry that refuses such a packet.
 
 The counters are in an nftables chain on strongSwan's PREROUTING hook, before its routing
 drops the packets, and count only packets with no IPsec behind them (`meta ipsec missing`).
 Every phase runs before anything is judged, so a red names each origin and each phase with
 clear packets. It also prints Ze's XFRM policies.
 
-<!-- source: internal/le/interoplab/ipsec/hubspoke.go -- checkHubSpokeNoCleartextLeak, requireHubDelivery, hubPhase, judgeHubSightings, installHubCounters -->
+<!-- source: internal/le/interoplab/ipsec/hubspoke.go -- checkHubSpokeNoCleartextLeak, requireHubDelivery, hubPhase, hubSend, hubSpokeAProbe, judgeHubSightings, installHubCounters -->
 <!-- source: test/interop-ipsec/scenarios/hub-spoke-down-no-cleartext-leak/ -- the default configuration -->
 <!-- test: internal/le/interoplab/ipsec/hubspoke_test.go TestJudgeHubSightings, TestHoldsTemplateComparesTheWholeLine -->
 

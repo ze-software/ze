@@ -237,13 +237,18 @@ func TestWhatACommitSaysAboutHolds(t *testing.T) {
 		{name: "the same one before the peers", changes: []change{discardDelivered(900)}},
 		{name: "the first way out", changes: []change{discard("10.3.0.0/16", "10.0.0.0/8", 4000)}},
 		{name: "the second way out", changes: []change{discard("10.0.0.0/8", "10.0.0.0/8", 1999)}},
-		{name: "a discard that a hold covers", changes: []change{discard("10.2.0.0/16", "10.1.0.0/16", 4000)}},
+		{name: "a discard that a hold covers", changes: []change{discard("10.2.0.0/16", "10.1.0.0/16", 4000)},
+			codes: []string{warnCodeDiscardBehind}, fix: "set vpn ipsec policy drop order 1999"},
 		{name: "a later discard for a pool", changes: []change{pool, discard("10.0.0.0/8", "10.0.0.0/8", 4000)}, refused: "clients brings"},
 		{name: "a later discard for an unnamed tunnel", changes: []change{peers([4]string{"spoke-a", "", "", "2000"}), discard("10.0.0.0/8", "10.0.0.0/8", 4000)},
 			codes: []string{warnCodeDiscardDelivered}, fix: "set vpn ipsec policy drop order 1999"},
 		{name: "a later discard on VPP", changes: []change{discard("10.0.0.0/8", "10.0.0.0/8", 4000), vpp}},
 		{name: "a head office", changes: []change{headOffice}, codes: []string{warnCodePeerCoversLocal}, fix: "set vpn ipsec site-to-site peer head-office icmp-error-check false"},
 		{name: "a head office and the named bypass", changes: []change{headOffice, toLAN(900)}},
+		// Another selector than that of spoke-b's own inbound entry, which the commit refuses.
+		{name: "a head office and a bypass the other way", changes: []change{headOffice, func(t *testing.T, cfg *ipsec.IPsecConfig) {
+			cfg.Policies = map[string]ipsec.SPDPolicy{"in": holdCommitEntry(t, dataplane.SPActionBypass, ipsec.SPDDirIn, "10.0.0.0/25", "10.2.0.0/16", 900)}
+		}}, codes: []string{warnCodePeerCoversLocal}},
 		{name: "a head office and a bypass behind it", changes: []change{headOffice, toLAN(2500)}, codes: []string{warnCodePeerCoversLocal}},
 		{name: "a spoke behind the head office", changes: []change{
 			peers([4]string{"head-office", "0.0.0.0/0", "10.0.0.0/8", "2000"}, [4]string{"spoke-b", "10.0.0.0/24", "10.2.0.0/16", "3000"}), toLAN(900),

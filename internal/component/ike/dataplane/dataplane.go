@@ -128,9 +128,10 @@ const (
 	// policy template. This is XFRM_POLICY_ALLOW WITH a template.
 	SPActionProtect SPAction = 0
 	// SPActionBypass lets matching traffic pass unprotected. This is
-	// XFRM_POLICY_ALLOW with NO template, the SPD "BYPASS" disposition of RFC 4301
-	// Section 4.4.1. A bypass policy carries no template, so it needs no mode, no
-	// tunnel endpoints and no reqid.
+	// XFRM_POLICY_ALLOW that asks for no SA, the SPD "BYPASS" disposition of RFC 4301
+	// Section 4.4.1. So it needs no mode, no tunnel endpoints and no reqid. On Linux it
+	// has no template, but for the outbound forward entry of a Child SA, whose one
+	// template is optional (forwardEntryTemplates).
 	SPActionBypass SPAction = 1
 	// SPActionDiscard drops matching traffic. It is the third SPD disposition of
 	// RFC 4301 Section 4.4.1, beside PROTECT and BYPASS, and it is what lets an
@@ -139,8 +140,7 @@ const (
 	// RFC 4301 Section 7.4: "All implementations MUST support DISCARDing of
 	// fragments using the normal SPD packet classification mechanisms."
 	//
-	// It carries no template, for the same reason a bypass carries none: the traffic
-	// reaches no transform. So it needs no mode, no tunnel endpoints and no reqid,
+	// It carries no template, because the traffic reaches no transform. So it needs no mode, no tunnel endpoints and no reqid,
 	// and a backend projects it as its own drop disposition rather than as an allow.
 	// A backend with no drop disposition MUST refuse the install (ai/rules/protocol.md):
 	// a discard silently downgraded to a bypass passes exactly the traffic the
@@ -153,7 +153,8 @@ const (
 	SPActionResolve SPAction = 3
 )
 
-// isTemplateFree reports whether an action installs a policy with NO IPsec template.
+// isTemplateFree reports whether an action installs a policy with no IPsec template that a
+// packet must meet.
 //
 // BYPASS and DISCARD both do. Neither hands traffic to a transform, so neither names
 // a mode, a tunnel endpoint pair or a reqid, and every check that validates a
@@ -508,7 +509,7 @@ type SPParams struct {
 	ReqID uint32
 
 	// Action is what the policy does with matching traffic. The zero value protects
-	// it (see SPAction). SPActionBypass installs a template-free policy, and a
+	// it (see SPAction). SPActionBypass installs a policy that asks for no SA, and a
 	// backend that cannot express one MUST reject the install rather than fall back
 	// to protecting (ai/rules/protocol.md): a bypass silently downgraded to a
 	// protect policy black-holes the traffic it was meant to let through.
@@ -790,7 +791,7 @@ type PolicyInfo struct {
 
 	// TunnelSrc and TunnelDst are the TEMPLATE endpoints, single addresses, not
 	// prefixes. They are how the kernel resolves this policy to a state. Both are
-	// nil for a bypass policy, which carries no template at all.
+	// nil for a bypass policy, which asks for no SA.
 	TunnelSrc net.IP
 	TunnelDst net.IP
 	Mode      uint8

@@ -53,8 +53,8 @@ VPP.
 | strongSwan 6.1.0 installs a trap policy for a configured Child SA that has no SA, at a rank behind that of a tunnel. Its trap manager takes the trap policies out when it is flushed. | https://github.com/strongswan/strongswan 6.1.0 src/libcharon/sa/child_sa.c install_policies, https://github.com/strongswan/strongswan 6.1.0 src/libcharon/sa/trap_manager.c flush, https://github.com/strongswan/strongswan 6.1.0 src/libcharon/plugins/kernel_netlink/kernel_netlink_ipsec.c get_priority | verified: read these functions in the strongSwan 6.1.0 source. Not run | 2027-01-01 |
 | When strongSwan 6.1.0 moves the policies of a tunnel to another address, it puts a drop policy in first. | https://github.com/strongswan/strongswan 6.1.0 src/libcharon/sa/child_sa.c update | verified: read this function in the strongSwan 6.1.0 source. Its comment gives the reason as avoiding traffic leaks. Not run | 2027-01-01 |
 | strongSwan 6.1.0 has a mode drop for a configured Child SA, which installs a block policy behind the tunnels and the traps. | https://github.com/strongswan/strongswan 6.1.0 src/libcharon/sa/shunt_manager.c install_shunt_policy | verified: read this function in the strongSwan 6.1.0 source. Not run | 2027-01-01 |
-| On Linux v7.4 an XFRM policy in FWD whose one template is optional, in tunnel mode, for ESP, with no reqid, no SPI and no source address accepts a packet that came in the clear, and a packet that came out of one tunnel-mode ESP SA, whichever SA that is. The kernel does not compare the destination of such a template. Ze's patches leave this comparison as it is. | https://github.com/torvalds/linux v7.4 net/xfrm/xfrm_policy.c __xfrm_policy_check xfrm_policy_ok xfrm_state_ok secpath_has_nontransport, https://github.com/torvalds/linux v7.4 include/net/xfrm.h xfrm_state_addr_cmp, deploy/kernel/runtime/patches/0003-xfrm-state-scope.patch | verified: read these functions in the Linux v7.4 source, and the hunks of the patch in `__xfrm_policy_check`. Not run | 2027-01-01 |
-| Linux v7.4 refuses an optional tunnel-mode template in OUT, and takes it in IN and FWD. | https://github.com/torvalds/linux v7.4 net/xfrm/xfrm_user.c validate_tmpl | verified: read this function in the Linux v7.4 source. Not run | 2027-01-01 |
+| On Linux v7.4 an XFRM policy in FWD whose one template is optional, in tunnel mode, for ESP, with no reqid, no SPI and no source address accepts a packet that came in the clear, and a packet that came out of one tunnel-mode ESP SA, whichever SA that is. The kernel does not compare the destination of such a template. Ze's patches leave this comparison as it is. | https://github.com/torvalds/linux v7.4 net/xfrm/xfrm_policy.c __xfrm_policy_check xfrm_policy_ok xfrm_state_ok secpath_has_nontransport, https://github.com/torvalds/linux v7.4 include/net/xfrm.h xfrm_state_addr_cmp, deploy/kernel/runtime/patches/0003-xfrm-state-scope.patch | verified: read these functions in the Linux v7.4 source, and the hunks of the patch in `__xfrm_policy_check`. Run on 2027-01-02 on Linux 7.4 with Ze's patches, in `TestForwardEntryWithAnOptionalTemplatePassesWhatAnotherTunnelBrought` (IPv4) and `TestForwardEntryWithAnOptionalTemplatePassesIPv6InsideAnIPv4Tunnel`: with the template, a packet out of another tunnel and one in the clear both passed. Without a template the first was refused (XfrmInTmplMismatch). The policy was listed with its optional template, and a delete by selector took it out | 2027-01-02 |
+| Linux v7.4 refuses an optional tunnel-mode template in OUT, and takes it in IN and FWD. | https://github.com/torvalds/linux v7.4 net/xfrm/xfrm_user.c validate_tmpl | verified: read this function in the Linux v7.4 source. FWD took one on 2027-01-02 on Linux 7.4 with Ze's patches, in the two tests of the row above. IN and OUT were not run | 2027-01-02 |
 | In the FWD check of Linux v7.4, the interface index of a policy selector is compared with the interface that the packet will leave on. Nothing compares the one that it came in on. So the index cannot tell a packet out of an SA from one of the LAN that leaves on the same interface. | https://github.com/torvalds/linux v7.4 net/xfrm/xfrm_policy.c __xfrm_decode_session __xfrm4_selector_match __xfrm6_selector_match xfrm_policy_match, https://github.com/torvalds/linux v7.4 include/net/xfrm.h xfrm4_policy_check xfrm6_policy_check | verified: read these functions in the Linux v7.4 source. Only the reverse check reads the incoming interface, and the FWD check is not one. Not run | 2027-01-01 |
 | strongSwan 6.1.0 installs a forward entry for the outbound selectors of a tunnel only with `policies_fwd_out = yes`, and the default is no. The entry has no template, and one rank step behind a tunnel entry with equally long prefixes. Longer prefixes come first, so the forward entry of one tunnel can come before the inbound entry of another. Linux then refuses what the other one brought. | https://github.com/strongswan/strongswan 6.1.0 src/libcharon/sa/child_sa.c install_policies_outbound, https://github.com/strongswan/strongswan 6.1.0 src/libcharon/plugins/kernel_netlink/kernel_netlink_ipsec.c get_priority add_policy_internal, https://github.com/strongswan/strongswan 6.1.0 src/swanctl/swanctl.opt policies_fwd_out | verified: read these functions and the option in the strongSwan 6.1.0 source. The last sentence follows from `__xfrm_policy_check` of Linux v7.4. Not run | 2027-01-01 |
 
@@ -701,14 +701,45 @@ transit from the protected side under `unmatched discard`
 5.1 gives that decision to the outbound lookup: "If there is a match, then process the
 packet as specified by the matching cache entry, i.e., BYPASS, DISCARD, or PROTECT
 using AH or ESP." So `childSendPolicies` builds, after each pair's OUT policy, an
-outbound forward entry (`childOutboundForwardPolicy`): the OUT selector in FWD, a
-template-free allow with no mode, endpoint, reqid or SA, owned by the peer, one rank
+outbound forward entry (`childOutboundForwardPolicy`): the OUT selector in FWD, an
+allow that asks for no SA, owned by the peer, one rank
 below the Child SA's own. It hands the packet to the OUT lookup, which still decides
 it. This is strongSwan's "outbound" FWD policy (`install_policies_outbound` in
 `child_sa.c`, installed with reqid 0 and so no template, at a reduced priority "as they
 basically act as bypass policies for drop policies"), and the lower rank keeps the
-inbound forward policy of a tunnel with the reversed selectors winning where the two
-overlap, so a decrypted packet there still needs its template.
+inbound forward policy of the same tunnel first where the two overlap.
+
+**The entry has one optional template on Linux, where strongSwan's has none.** At a hub the
+forward entry of one tunnel can come before the inbound entry of another, because the two
+peers have different `policy-priority` values. What the second tunnel brings for the first
+then meets that forward entry. Linux refuses at an entry with no template every packet that
+came out of a tunnel (`XfrmInTmplMismatch`), and looks at no later entry, so one of two
+spokes could not reach the other. The XFRM backend therefore writes the template
+(`forwardEntryTemplates`): optional, ESP, tunnel mode, no address, no SPI and no reqid. It
+accepts a packet out of any tunnel, and one in the clear (Facts above). The rank stays. The
+OUT lookup then finds the tunnel that carries the packet on, or its hold.
+
+- **What still judges the packet.** The kernel checks it against the selectors of the SA that
+  brought it before it looks at any policy (RFC 4301 Section 5.2), and Ze installs no Child SA
+  on a kernel without that check (`checkXFRMStateScopeCapabilities`). A source that no selector
+  of its SA names is dropped there (`XfrmInStateMismatch`).
+- **Who else has such a template.** Nobody. It follows from the role, the direction and the
+  action of an entry, so `SPParams` has no field for it. A delivery entry, a gate, a hold and a
+  final entry have none.
+- **What is lost.** A head office whose remote side holds the network of spoke A can send to
+  spoke B with a source of spoke A, when spoke B has the lower `policy-priority`: the forward
+  entry of spoke B answers before the inbound entry of spoke A. With one number for both
+  spokes the packet is dropped (RFC4301-4.4.1-10,
+  `TestHeadOfficeSendsWithTheSourceOfASpoke`).
+- **Why not one late rank for every forward entry.** A head office to `0.0.0.0/0` has an
+  inbound entry that also names what the LAN sends to a spoke. It would come first and drop
+  that (`TestSpokeIsReachedBesideAHeadOffice`).
+
+VPP has no forward entry and not this problem.
+<!-- source: internal/component/ike/dataplane/forward_template_linux.go -- forwardEntryTemplates, asksForSA -->
+<!-- test: internal/component/ike/dataplane/forward_template_linux_test.go TestForwardEntryAcceptsATunnelOrNone, TestOldForwardEntryGoesWithWhatPasses -->
+<!-- test: internal/component/ike/engine/forward_entry_integration_linux_test.go TestPacketReachesATunnelThatRanksBeforeItsOwn, TestSpokeIsReachedBesideAHeadOffice, TestForwardEntryLetsNoForgedPacketIn, TestForwardEntryPassesAnICMPErrorThatFits, TestHeadOfficeSendsWithTheSourceOfASpoke -->
+<!-- test: internal/component/ike/engine/forward_template_probe_integration_linux_test.go TestForwardEntryWithAnOptionalTemplatePassesWhatAnotherTunnelBrought, TestForwardEntryWithAnOptionalTemplatePassesIPv6InsideAnIPv4Tunnel -->
 
 The entry is built only where Ze's Child SA policies answer that FWD lookup: a
 tunnel-mode Child SA on a backend that declares `RequiresForwardPolicy`, at if_id 0.
@@ -718,7 +749,7 @@ under `unmatched discard`. A pair whose two sides are equal (0.0.0.0/0 to 0.0.0.
 gets none either: the kernel tells policies apart by selector, direction and if_id,
 never by action or priority, so the entry would replace that pair's inbound forward
 policy (`appendChildOutboundForwardPolicy`). The ownership ledger records the entry's
-owner although it is template-free (`ownedEntry`, `dataplane/policy_owner.go`). Where
+owner although it asks for no SA (`ownedEntry`, `dataplane/policy_owner.go`). Where
 another peer's forward PROTECT policy has the same selector, that policy is the one in
 the kernel and this entry waits behind it, whichever came first. Neither peer's removal
 deletes what the other has
@@ -1670,7 +1701,7 @@ traffic in the clear.
 | Disposition | Producer | Linux XFRM | VPP |
 |---|---|---|---|
 | PROTECT | `childPolicies`, from a negotiated Child SA | `allow` with a template | `IPSEC_API_SPD_ACTION_PROTECT` |
-| BYPASS | the operator `vpn ipsec policy` list, `unmatchedPolicies` under `vpn ipsec unmatched bypass`, and `xfrmInterfaceExemptions` for every bound XFRM interface | `allow` with no template | `IPSEC_API_SPD_ACTION_BYPASS` |
+| BYPASS | the operator `vpn ipsec policy` list, `unmatchedPolicies` under `vpn ipsec unmatched bypass`, `xfrmInterfaceExemptions` for every bound XFRM interface, and the delivery and outbound forward entries of a Child SA | `allow` with no template. The outbound forward entry has an optional one | `IPSEC_API_SPD_ACTION_BYPASS` |
 | DISCARD | the operator `vpn ipsec policy` list, `unmatchedPolicies` under `vpn ipsec unmatched discard`, `interfaceSPDCatchAll` for every bound XFRM interface under either value, and `tunnelHolds` for every tunnel that names its networks | `block` | `IPSEC_API_SPD_ACTION_DISCARD` |
 
 The template-free XFRM action mapper is called only after `isTemplateFree`
@@ -1824,7 +1855,7 @@ set for each named entry.
 <!-- source: internal/component/ike/engine/spd_order.go -- spdOrderRefusals -->
 
 MOBIKE migration policies come from the same Child SA policy set, less the outbound
-forward and delivery entries, which carry no template to move (`childMigratedPolicies`).
+forward and delivery entries, which name no endpoint to move (`childMigratedPolicies`).
 Inbound and forward templates move from remote to local; outbound templates move
 from local to remote. The transaction retains each direction's owner and restores
 all three on rollback. An unnamed internal direction raises a `BUG` panic before
@@ -2007,7 +2038,8 @@ neither names a mode, a tunnel endpoint pair or a reqid, and both are built
 before every template check in `xfrmPolicyFromParams`. `SPAction.isTemplateFree`
 is what asks the question, rather than each site testing one constant: a check
 written as `Action == SPActionBypass` reads a discard as a protect policy and
-then demands tunnel endpoints it must not carry.
+then demands tunnel endpoints it must not carry. The one exception on Linux is the
+optional template of the outbound forward entry, which asks for no SA either (Decisions).
 
 `xfrmPolicyAction` and `vppSPDAction` never default. The two kernel actions are
 opposites, so a default is a coin toss between passing and dropping the
@@ -2208,7 +2240,7 @@ without that right says nothing here, because the person who asks it cannot give
 
 | Order | What goes | Why then |
 |---|---|---|
-| 1 | The policies that let packets pass | A packet must not meet one after the entry that stood before it left |
+| 1 | The policies that let packets pass, the outbound forward entries among them: an optional template counts as none (`asksForSA`) | A packet must not meet one after the entry that stood before it left |
 | 2 | The SAs that a tunnel entry names | Without its SA the entry drops. Without the entry nothing says any more that the SA is Ze's |
 | 3 | The tunnel entries | |
 | 4 | The forwarding default of the namespace becomes `accept` | The rules that are left lead a second run here when this fails |
@@ -2359,17 +2391,31 @@ alone.
 
 | The configuration | The answer |
 |---|---|
-| A `discard` with an order behind a peer, for what the tunnel of that peer brings. The delivery entry is now behind it, so the packets arrive and are then dropped | Refused, also by `ze config validate` (`deliveredDiscardRefusals`). Ways out: a `local prefix` with the networks behind this router alone, or an order before the peer, which also stops what the entry names and this router sends into the tunnel. For an unnamed tunnel it is a warning. A `discard` that a hold covers whole is accepted, because it changes nothing |
+| A `discard` with an order behind a peer, for what the tunnel of that peer brings. The delivery entry is now behind it, so the packets arrive and are then dropped | Refused, also by `ze config validate` (`deliveredDiscardRefusals`). Ways out: a `local prefix` with the networks behind this router alone, or an order before every tunnel that brings or takes packets that the entry names, which also stops what the entry names and this router sends into a tunnel. For an unnamed tunnel it is a warning. A `discard` that a hold covers whole is not judged by this row, because its packets belong to a tunnel. The next three rows judge it |
+| A `discard` that names nothing but what the tunnel of one peer brings for another peer, with an order between tunnels that name all of it. It stops none of these packets. An `out` half is tried in OUT and has to be before the peer that carries the packets on. An `in` half is tried in FWD, which holds the inbound entry of the one peer and the forward entry of the other, and has to be before both | Refused, also by `ze config validate` (`discardBetweenTunnelsRefusals`), with an order before every tunnel. A start goes on, logs the refusal as an error, and `ze doctor` reports it as `config-plugin-verify` |
+| The same `discard` with an order behind all of these tunnels | The warning `ipsec-discard-behind-tunnels`, with the same order (`outrankedDiscardWarnings`). While both tunnels are up the entry stops nothing. While the one that carries the packets is down it can drop them. The hold of that tunnel does so too, but behind every `bypass`, so the `discard` can stop a packet that a later `bypass` would pass, and the message does not say that the entry can go |
+| A wider `discard` between tunnels: it names other packets too, or one of the peers is unnamed | The warning `ipsec-discard-between-tunnels`. It says that the packets which the first tunnel brings or takes pass, counts the other tunnels before the entry, and names the order before all of them. Behind every tunnel such an entry is silent: there it says what to do with the packets that no tunnel takes |
 | The remote side of one peer, the head office, covers both a network that a spoke reaches through this router and the spoke's own network | A warning with the `bypass` that keeps the spoke's way, `icmp-error-check false` for the head office, and the `policy-priority` of the spoke when it ranks behind (`coveredLocalWarnings`). It prints no prefix for that network, because the overlap Ze knows can cover the network of another tunnel. A head office that names no networks is warned about too: it takes the packets while it is up. It is one warning for each head office, with a few spokes and their count. One selector for each pair of spokes is silent |
 | An unnamed tunnel, beside another one that can bring its packets, or under `unmatched bypass` | A warning, and the same from `ze doctor` (`unnamedTunnelWarnings`, `checkIPsecTunnelUnnamed`) |
 | A tunnel that newly names the packets of the session that commits, its ports included, with no `bypass` in both directions before the peer. A `bypass` with a local port counts only for the port of the session. An unnamed tunnel names nothing, so Ze does not refuse it, although it takes the session when it comes up | A plain commit is refused, with `commit confirmed` and the `bypass` (`refuseTunnelOverSession`, one check of the [commit lockout guard](../config/yang-config-design.md)) |
 
 The warnings have severity `info`, so the commit goes in.
+
+The judgements of a `discard` compare each entry with each tunnel, and never with each pair of
+tunnels: for one half of an entry, the first rank that takes a packet of it decides
+(`discardJudge`). They share one function for the order that they name (`discardJudge.reorder`).
+That order is before all tunnels that the entry meets. No other entry has it, and no other message
+of the commit names it. When no such order is free, it is 2, and the tunnels with the ranks 1 and 2
+make room. A peer that names a network as its two halves
+names it whole. An earlier `discard` that stops all packets of an entry silences the last three of
+the rows about a `discard`, and a commit gives one entry one warning.
 <!-- source: internal/component/ike/engine/tunnel_hold.go -- trafficOf, peerHolds, tunnelHolds, installHolds, removeHolds, pruneHolds, retryHolds -->
 <!-- source: internal/component/ike/engine/tunnel_hold_commit.go -- deliveredDiscardRefusals, coveredLocalWarnings, unnamedTunnelWarnings, checkIPsecTunnelUnnamed -->
+<!-- source: internal/component/ike/engine/discard_between_tunnels.go -- discardJudge, outrankedDiscards, discardBetweenTunnelsRefusals, outrankedDiscardWarnings -->
 <!-- source: internal/component/ike/engine/tunnel_hold_session.go -- refuseTunnelOverSession -->
 <!-- source: internal/component/ike/dataplane/dataplane.go -- PriorityUnmatchedXFRMInterface, PriorityTunnelHold, PriorityTunnelDelivery, PriorityTransitGate -->
 <!-- test: internal/component/ike/engine/tunnel_hold_test.go TestHoldsOfAConfiguration, TestRanksDoNotFollowOtherPeers, TestWhatACommitSaysAboutHolds, TestCommitThatNamesItsSession, TestHoldsFollowAReload -->
+<!-- test: internal/component/ike/engine/discard_between_tunnels_test.go TestDiscardBetweenTwoTunnels, TestDiscardBehindTheTunnelThatBrings, TestDiscardBetweenTwoTunnelsThatIsAccepted, TestDiscardBehindBothTunnels, TestDiscardBehindBothTunnelsThatIsSilent, TestWideDiscardNamesTheFirstTunnel, TestWideDiscardInBothDirections, TestDiscardBetweenBranchesWithTwoTunnels, TestDiscardForANetworkNamedAsTwoHalves, TestOneWarningForOneDiscard, TestDiscardsOfALargeHubAreJudgedInTime, TestLateDiscardIsSentBeforeEachTunnel -->
 <!-- test: internal/component/ike/engine/tunnel_hold_undo_test.go TestRefusedCommitKeepsTheRunningHolds, TestHeadOfficeWarningTellsWhatIsSafe, TestWaysOutRankBeforeTheFirstPeer, TestSessionCheckReadsThePorts -->
 <!-- test: internal/component/ike/engine/tunnel_hold_integration_linux_test.go TestHoldStopsWhatAnotherTunnelDelivers, TestHoldLetsARoutedTunnelTakeOver -->
 <!-- test: internal/component/ike/engine/tunnel_hold_carry_integration_linux_test.go TestBackupTunnelCarriesTheTrafficOfATunnelThatIsDown, TestHeadOfficeTakesWhatASpokeSendsToTheLAN, TestICMPErrorFromOneTunnelMeetsTheHoldOfAnother -->
@@ -2481,7 +2527,8 @@ Child SA traffic (it narrows what an operator entry decides), and a template on
 the gate. The reason given then, that `xfrm_state_ok` needs an exact tunnel
 destination, is wrong for Linux v7.4: it compares the source address of a template
 alone, and only when the template has one (Facts above). The decision stands, and
-the gates carry no template. The bit 7 hunk sits in `__xfrm_policy_check` just before
+the gates carry no template. The outbound forward entry of a Child SA does have one
+(Decisions above), and not the flag, so the hunk never acts on it. The bit 7 hunk sits in `__xfrm_policy_check` just before
 the stock `xfrm_in_fwd_icmp` call: a payload policy it finds replaces the
 bypass, and an error whose payload selects no policy keeps the bypass's verdict.
 The kernel reads the flag there on a FWD allow alone, so `spdTransitPolicies`
@@ -2503,10 +2550,13 @@ The readback reads DISCARD from the kernel action rather than from an empty
 template list. The kernel accepts a template beside a `block` policy and ignores
 it, so a discard another daemon installed with one would otherwise be reported
 as a protect entry: the operator would be told their traffic is encrypted while
-it is being dropped.
+it is being dropped. An allow whose templates are all optional reads as a bypass, with no
+mode, endpoint or reqid, because a packet in the clear passes it. So the outbound
+forward entry is listed as `bypass` (`asksForSA`).
 
 <!-- source: internal/component/ike/dataplane/dataplane.go -- SPAction, isTemplateFree -->
 <!-- source: internal/component/ike/dataplane/xfrm_linux.go -- xfrmPolicyAction, xfrmPolicyFromParams, policyInfoFromKernel -->
+<!-- source: internal/component/ike/dataplane/forward_template_linux.go -- asksForSA -->
 <!-- source: internal/component/ike/dataplane/vpp_policy.go -- vppSPDAction -->
 <!-- source: internal/component/ike/engine/spd_policy.go -- spdPolicyParams, spdEntryPolicies, spdTransitPolicies, spdEntryHasTransit, reconcileSPDPolicies, installSPDPoliciesAtStart, undoSPDInstall, spdInstallOrder -->
 <!-- source: internal/component/ike/engine/spd_order.go -- spdOrderRefusals, spdJudgedPolicies, peerConfiguredPolicies, verifySPDOrder, warnSPDOrderAtStart -->
@@ -3593,12 +3643,10 @@ entries wait behind it, and A's behind B's, whichever tunnel comes up first.
 When A's tunnel goes, its hold takes its place at once, so what B then sends to A is
 dropped (["The holds"](#the-holds)). B's delivery entry waits behind the hold.
 
-**Known defect:** when two tunnels are up and the one that has to carry a packet has a lower
-`policy-priority` than the one that brought it, the kernel meets the forward entry of the
-first before the entry that asks for the SA of the second, and drops the packet
-(`XfrmInTmplMismatch`). Until `plan/release/fixes/spec-ipsec-forward-entry-hides-another-tunnel.md`
-repairs it, give both peers the same `policy-priority`, which works when their own selectors
-do not overlap.
+While both tunnels are up, a packet from one spoke to the other goes into the other tunnel,
+whatever the two `policy-priority` values. With one wide selector for each spoke the packet can
+meet the forward entry of the tunnel that carries it on before the entry of the one that
+brought it, and the optional template of that forward entry lets it pass (Decisions above).
 
 A Child SA that goes takes only the policies that no other Child SA of its peer
 still needs (`removeChildSAKeeping`), judged one at a time. The registry knows

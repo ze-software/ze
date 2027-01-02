@@ -72,7 +72,7 @@ const (
 	policyPlaceOperator
 	// policyPlaceHold is the entry that drops the traffic of a tunnel that is not up.
 	policyPlaceHold
-	// policyPlacePassOn is a template-free entry of a Child SA: its delivery entry and
+	// policyPlacePassOn is an entry of a Child SA that asks for no SA: its delivery entry and
 	// its outbound forward entry, which hand a packet on.
 	policyPlacePassOn
 	// policyPlaceGate is the transit gate of an operator bypass (PriorityTransitGate).

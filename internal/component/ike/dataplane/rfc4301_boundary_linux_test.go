@@ -3,8 +3,8 @@
 // requirement met through a lower layer still carries a test asserting what Ze
 // installs). The SAD entry carries the (SPI, destination, protocol) lookup triple, the
 // address pair, the mode and the replay window; the SPD entry carries the selector,
-// the direction, the order and the transform template, or no template for a bypass
-// or a discard.
+// the direction, the order and the transform template, or no template for a discard
+// or an inbound bypass.
 // PREVENTS: an SA or a policy the kernel cannot evaluate as Ze meant it being
 // installed widened or silently wrong, which is the fail-open shape of every
 // per-packet obligation below.
@@ -195,6 +195,9 @@ func TestRFC4301BoundarySPDEntryCarriesSelectorDirectionOrderAndTemplate(t *test
 	}
 }
 
+// The inbound bypass at the end is built with no template: it asks for no SA
+// (RFC 4301 Section 4.4.1, BYPASS).
+//
 // RFC requirement: RFC4301-3.1-1 negative -- an entry whose mode is neither tunnel nor transport is refused and no policy is built.
 // RFC requirement: RFC4301-4.4.1-10 negative -- an entry whose mode is neither tunnel nor transport is refused and no policy is built for the kernel's ordered search.
 // RFC requirement: RFC4301-4.4.1.1-3 negative -- a port selector with a bit outside its mask (443 under 0x00ff) is refused and no entry is built, rather than one the kernel would match on the masked bits alone, wider than the port asked for.
@@ -202,7 +205,6 @@ func TestRFC4301BoundarySPDEntryCarriesSelectorDirectionOrderAndTemplate(t *test
 // RFC requirement: RFC4301-5.2-2 negative -- an inbound entry whose port selector has a bit outside its mask (443 under 0x00ff) is refused, so no entry with a widened selector is built for the inbound check.
 // RFC requirement: RFC4301-7.3-3 negative -- a port selector is never widened on the way to the kernel: a port with a bit outside its mask is refused, outbound and inbound.
 // RFC requirement: RFC4301-7.3-4 negative -- an inbound port selector is never widened on the way to the kernel: a port with a bit outside its mask is refused.
-// RFC requirement: RFC4301-7.3-5 negative -- a bypass entry never carries a template, so no fragment can be handed to a transform the entry did not name.
 func TestRFC4301BoundarySPDEntryIsRefusedRatherThanWidened(t *testing.T) {
 	unknownMode := boundaryPolicy(t, ModeTunnel, SADirOut, AnyPortMatch())
 	unknownMode.Mode = 9

@@ -9,9 +9,9 @@
 | Release reason | On a Linux hub, two spokes with different `policy-priority` values cannot reach each other while both tunnels are up |
 | RFC gaps | - |
 | Depends | - |
-| Phase | - |
+| Phase | 2/2 |
 | Handoff | - |
-| Updated | 2027-01-01 |
+| Updated | 2027-01-02 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -42,7 +42,7 @@ The forward entry is there for a packet in the clear, from the LAN of the hub to
   → Constraint: no rank and no entry may depend on which peers exist, because a commit restarts only the tunnel that it changes.
 - [ ] `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md` - Facts, "One selector and several entries", "The holds", "Transit traffic"
   → Constraint: Ze's kernel checks a decrypted packet against the selectors of its own SA before it looks at any policy. Ze installs no Child SA on a kernel without that check (`checkXFRMStateScopeCapabilities`).
-  → Decision: on VPP a decrypted packet is marked, and passes the inbound lookup on that mark alone (2026-11-20). The forward entry gets the same meaning on Linux.
+  → Decision: on VPP a decrypted packet is marked, and passes the inbound lookup on that mark alone (2026-11-20). The forward entry gets the same meaning on Linux, after Linux has checked the packet against the selectors of its SA.
 - [ ] RFC 4301 Sections 4.4.1 and 5.2
   → Constraint: a decrypted packet is matched with the selectors of its own SA (5.2), and the SPD is searched in order (4.4.1).
 
@@ -213,27 +213,62 @@ The hub of the Task, and a head office H at 3000 from `10.0.0.0/8` to `0.0.0.0/0
 | 11 | B brings an ICMP error for A from a router at `10.9.9.9`, which the SA of B does not name. The packet that it quotes fits that SA, and `icmp-error-check` is on | Forward entry of A, 2001 | Dropped | Into A. When the quoted packet does not fit, or the check is off, it is dropped as today (`XfrmInStateMismatch`) |
 | 12 | A head office with the remote side `10.0.0.0/8` and the local side `0.0.0.0/0`, at 3000, brings a packet for B with a source in A's network | Forward entry of B, 1001 | Dropped | Into B. With equal numbers for A and B the inbound entry of A is first and drops it, as today |
 
-### A `discard` between two tunnels
-Peer X brings packets that peer Y carries on. A `discard` has an order behind Y and before X, and one packet can match all three. Today the defect drops that packet. After the repair nothing does: an `in` half is tried in FWD, after the forward entry of Y, and an `out` half in OUT, after the tunnel of Y. So the `direction` of the entry does not matter. An entry with no `order` has 1000, so Y at 900 and X at the default 2000 are enough.
+### A `discard` behind the tunnel that carries the packets
+Peer X brings packets that peer Y carries on. A `discard` has an order that is not before both, and one packet can match all three. It stands between the two tunnels, or behind both.
+
+| Half of the entry | It stops what X brings for Y when its order is |
+|---|---|
+| `out` (tried in OUT) | before Y |
+| `in` (tried in FWD) | before X **and** before Y |
+
+FWD holds the inbound entry of X and the forward entry of Y, and each of them lets the packet pass.
+
+**Between the two:** the order is before one of the two, and the entry still stops nothing. There are two cases, and the reason line names the tunnel that is first:
+
+| The order is | It stops nothing in | The reason line, with the first tunnel at 1000 |
+|---|---|---|
+| before X and behind Y. Today the defect drops that packet, and after the repair nothing does. An entry with no `order` has 1000, so Y at 900 and X at the default 2000 are enough | either half | The policy-priority of spoke-b is 1000, so its tunnel takes these packets before the discard is tried |
+| before Y and behind X | an `in` half. An `out` half works there | The policy-priority of spoke-a is 1000, so its tunnel lets these packets in before the discard is tried, and a discard with direction in is not tried again on their way out |
+
+**Behind both:** the order is before neither X nor Y, for example 4000 with the two at 1000 and 2000, or both at the default 2000. While both tunnels are up the entry stops nothing of what X brings for Y: in FWD an entry of X or Y comes first, and in OUT the tunnel of Y. While the tunnel of Y is down an `out` half drops those packets. Without the entry the hold of Y drops them, unless a `bypass` of the operator names them. So the entry does nothing while both tunnels are up, and little otherwise. Today the commit is silent about an `out` half, because a hold covers the entry. It is silent about an `in` entry, because today's check does not look at it.
 
 | Where | What Ze does |
 |-------|--------------|
-| A commit, a reload, `ze config validate`: the two prefixes of the entry lie inside what X brings and Y carries, or are equal to it, and both peers name their networks | Refuses it. The entry has no other purpose, and it cannot work. The message names the entry, X and Y, and the command that gives the entry an order before Y |
-| The same doors: the entry is wider, or X or Y names no network | A warning of severity `info`. The entry also does other work, which the operator can want as it is. The warning names X and Y and has two ways out |
+| Between the two. A commit, a reload, `ze config validate`: the entry names nothing but what X brings and Y carries, and both peers name their networks | Refuses it. The entry has no other purpose, and it cannot work. The message names the entry, X and Y, and the command that gives the entry an order before both |
+| Between the two, the same doors: the entry is wider, or X or Y has a selector that names no network | One warning of severity `info`, the second message below, and the command for an order before all tunnels that the entry meets. The entry can also do other work, which the operator can want as it is |
+| Behind both, the same doors: the entry names nothing but what X brings and Y carries, and both peers name their networks | One warning of severity `info`, the first message below, and the command for an order before both tunnels. No refusal: the entry does no harm |
+| Behind both: the entry is wider, or X or Y has a selector that names no network | Nothing new. A wider entry behind every tunnel says what to do with the packets that no tunnel takes. A selector that names no network has no hold, so the entry does work while its tunnel is down. `deliveredDiscardRefusals` and its warning stay, with the order of the last paragraph but one of this section |
+| An earlier `discard` already stops every packet that the entry names | Nothing, in both places |
 | A start | Starts, and logs the refusal as an error with the code `config-plugin-verify`. `ze doctor` reports it under the same code. A warning belongs to the commit alone, as today |
 | VPP | Nothing. It has no forward entry |
 
-The refusal is one more of `spdOrderRefusals`, which the commit, the start and the doctor already ask. The selectors are the configured ones, and a port or protocol counts for whether one packet can match all three. The warning is one more of `tunnelWarnings`.
+The refusal is one more of `spdOrderRefusals`, which the commit, the start and the doctor already ask. The selectors are the configured ones. "Nothing but" counts the prefixes, the protocol and the ports, and a peer that names a network as its two halves names it whole. The two warnings are two more of `tunnelWarnings`. A commit gives one entry one warning, also when the entry drops what an unnamed tunnel brings (`ipsec-discard-drops-delivered`): that warning comes first and names the same order.
 
-The two ways out of the warning:
-1. An order of the entry before Y. The warning says what else that changes: the entry then also stops what Y brings and, with `direction` `out` or `both`, what this router and its hosts send into the tunnel of Y, as far as the entry names it.
-2. An entry of its own for these packets: the same protocol and type or ports, the two networks of X and Y, and an order before Y. The wide entry stays as it is. Ze then warns no more, because an earlier `discard` covers every packet that all three name.
+**With more than two tunnels** "before" and "behind" are about all tunnels that matter to the entry. An entry that names nothing but what X brings and Y carries is between tunnels when one that names all of these packets is before it and one is behind it. A wider one is between tunnels when one that it meets is before it and one is behind it. The order that Ze proposes is before every tunnel that the entry meets. No other entry has it, and no other message of the same commit names it, as long as such an order is free.
 
-The example is the entry `no-redirect` of the guide: `direction in`, ICMP type 5, from anywhere to anywhere, with no `order`, so 1000. With Y at 900 and X at 2000, a redirect that X brings for Y goes on into Y. A commit that refused this entry would take a useful one away, so it warns.
+**A useful entry that is refused.** A `discard` with `direction out` at 1500, with Y at 1000 and X at 2000, stops something when the tunnel of Y is down and a later `bypass` of the operator names the packet. The commit refuses it all the same, because it does not keep X and Y apart. An order behind both tunnels and before that `bypass`, such as 2500 with the `bypass` at 3000, keeps that effect, and the commit accepts it with the first message below. When the `bypass` itself stands before the later tunnel, no such order exists, and the `bypass` needs a higher order first. The refusal does not say so, because it is true of an `out` half alone and its last line is one command. The guide says it.
 
-**The message that is wrong today.** A `discard` behind a peer is refused with two ways out. The second is an order just before the peer that brings the packets (`deliveredDiscard.fix`), for example 1999 for X at 2000. With Y at 1000 that order is between the two, so it would not stop what X brings for Y. The order that Ze proposes is before X and before each peer that carries on what X brings and the entry names. When the first of them has rank 1, the message makes room as it does today (`orderBefore`).
+**The cost.** Ze compares an entry with each tunnel and never with each pair of tunnels: for one half of an entry, the first rank that takes a packet of it decides. So 1000 entries beside 1000 peers are some million comparisons, and not 10^9.
 
-**Configurations in the repository with the shape: none.** Searched on 2027-01-01: every file with `action discard` under `test`, `docs`, `website`, `internal`, `features`, `cmd` and `deploy`, for two peers with different `policy-priority` around the order. `ipsec-hold-before-delivery.ci` and `spd-discard-entry` hold both words, and each has its `discard` beside one peer. The hub of the unit tests (`holdHub`) has both peers at 2000. So nothing is migrated.
+The example of a wider entry is `no-redirect` of the guide: `direction in`, ICMP type 5, from anywhere to anywhere, with no `order`, so 1000. With `spoke-b` at 900 and `spoke-a` at 2000, a redirect that `spoke-b` brings passes, for `spoke-a`, for the LAN and for the router. So does one that goes into the tunnel of `spoke-b`. A commit that refused this entry would take a useful one away, so it warns:
+
+```text
+vpn ipsec policy no-redirect (discard, order 1000) does not stop the packets that it names when the tunnel of site-to-site peer spoke-b brings them or takes them. The policy-priority of spoke-b is 900, so its tunnel comes before the discard.
+```
+
+With more such tunnels it adds how many: "The same is true of 2 more." For an entry with `direction out` it says "takes them" alone. With the named order, 899, the entry is tried before the tunnel of each policy-based peer that it meets, and stops what it names there, unless an entry of the operator with a lower order passes it. The warning says that too. A peer with `vti bind` is not covered. An operator who wants less writes an entry of his own for the two branches, and the guide has one example. The warning then stays, because the other redirects still pass.
+
+The message about an entry behind both is the same for `in`, `out` and `both`. "nor the other way round" is there only when the entry meets both directions:
+
+```text
+vpn ipsec policy spokes-apart (discard, order 4000) does not stop what the tunnel of site-to-site peer spoke-a brings for site-to-site peer spoke-b, nor the other way round. The policy-priority of spoke-b is 1000 and that of spoke-a is 2000, so their tunnels take these packets before the discard is tried. The discard drops a packet at most while the tunnel that it has to go into is down.
+```
+
+It does not say that the entry can go. With a `bypass` ordered behind the `discard`, and the tunnel of B down, an operator who deletes the entry opens a leak. The way out is one command, an order before both tunnels. It is before X too, because an `in` half is tried in FWD, where the inbound entry of X takes the packets that X brings. When X or Y has rank 1, each of the two that stands at 1 or 2 makes room.
+
+**The message that is wrong today.** A `discard` behind a peer is refused with two ways out. The second is an order just before the peer that brings the packets (`deliveredDiscard.fix`), for example 1999 for X at 2000. With Y at 1000 that order is between the two, so it would not stop what X brings for Y. The order that Ze proposes is before every tunnel that the entry meets, as in the other messages, and one function answers it for all of them. When no such order is free, each of these tunnels that stands at 1 or 2 makes room.
+
+**Configurations in the repository with the shape: none.** Searched on 2027-01-01: every file with `action discard` under `test`, `docs`, `website`, `internal`, `features`, `cmd` and `deploy`, for two peers with different `policy-priority` around the order. `ipsec-hold-before-delivery.ci` and `spd-discard-entry` hold both words, and each has its `discard` beside one peer. The hub of the unit tests (`holdHub`) has both peers at 2000. The same files were searched on 2027-01-02 for an entry behind two peers that names only their networks. The one hit is a unit test, the row "a discard that a hold covers" of `TestWhatACommitSaysAboutHolds`. So nothing is migrated.
 
 ### Boundaries Crossed
 | Boundary | How | Verified |
@@ -250,17 +285,17 @@ No message, key or value of Ze changes: the row of the forward entry reads `bypa
 ### Integration Points
 - `xfrmPolicyFromParams`, `policyInfoFromKernel` - the template, and how it is read back.
 - `findKernelRules` in `internal/component/ike/dataplane/kernel_rules_linux.go`, which `spec-ipsec-rules-outlive-a-planned-restart` builds. It sorts a policy with no template under "passes", and every other under "tunnels". What passes has to go out first, before the SAs. So the forward entry belongs under "passes": an optional template counts as none. That function and `policyInfoFromKernel` ask one shared question, whether a policy has a required template. Whichever of the two specs lands second makes the change.
-- `spdOrderRefusals`, `deliveredDiscard.fix`, `tunnelWarnings` - the `discard` between two tunnels.
+- `spdOrderRefusals`, `deliveredDiscard.fix`, `tunnelWarnings` - the `discard` between two tunnels, and the one behind both.
 
 ## Risks & Assumptions
 
 | ID | Assumption / Risk | Basis / Early signal | Validation / Mitigation | Status |
 |----|-------------------|----------------------|-------------------------|--------|
-| A-1 | Linux takes the template and decides as read | The Facts of 2027-01-01 | The probes below | unvalidated |
-| A-2 | Each Child SA has the selector check of its SA | `installChildDataplane` gives each state its scope, and the install refuses a kernel without it | Probe 4, and AC-5 | unvalidated |
+| A-1 | Linux takes the template and decides as read | The Facts of 2027-01-01 | The probes below | validated: on 2027-01-02, on Ze's kernel 7.4, each row of the probes gave the expected answer, in IPv4 and in IPv6 inside IPv4 |
+| A-2 | Each Child SA has the selector check of its SA | `installChildDataplane` gives each state its scope, and the install refuses a kernel without it | Probe 4, and AC-5 | validated by probe 4 on 2027-01-02: `XfrmInStateMismatch` rose by 1, with the template and without it. AC-5 repeats it with the entry as Ze installs it |
 | A-3 | VPP does not have the defect | Patch `0106` marks a decrypted packet, and the inbound lookup passes it. The outbound one then finds the tunnel | Read, not run. Nothing here depends on it | unvalidated |
 | R-1 | An SA with no selectors, which another IKE program installed on this router, can bring any packet that a forward entry names | Two IKE programs on one router | The OUT lookup still sends the packet into a tunnel or drops it | accepted |
-| R-2 | A `discard` with an order between the two tunnels does not stop what the later one brings for the earlier one. Today the defect drops it | Spokes that an operator wanted apart reach each other | The commit refuses an entry with no other purpose, and a start reports it. For a wider one the commit warns ("A `discard` between two tunnels", AC-8 to AC-10, AC-14) | open |
+| R-2 | A `discard` with an order behind the tunnel that carries the packets does not stop what another tunnel brings for it. When the two ranks differ, today the defect drops it in one direction. The second case is an `in` half behind the tunnel that brings the packets, also with an order before the one that carries them: it stops nothing either. That case is older than this repair | Spokes that an operator wanted apart reach each other | Between the two tunnels the commit refuses an entry with no other purpose, and a start reports it. For a wider one the commit warns, and for one behind both with no other purpose too ("A `discard` behind the tunnel that carries the packets", AC-8 to AC-10, AC-14, AC-15) | open |
 | R-4 | The removal of old rules takes the forward entry for a tunnel entry, so it goes out after the SAs | The removal of `spec-ipsec-rules-outlive-a-planned-restart` with a tunnel up | AC-13 | open |
 | R-3 | The listing calls the forward entry `protect` | `show vpn ipsec dataplane policy`, and the tests that count policies | AC-6 | open |
 
@@ -275,6 +310,8 @@ Run as root on Ze's kernel 7.4, in the lab of `newHoldLab`, with the other tunne
 | 3 | A clear packet with a source in the network of the tunnel at 2000, to a destination that the forward entry does not name | `XfrmInTmplMismatch` rises by 1 |
 | 4 | The tunnel at 2000 brings a packet that its own selectors do not name and the forward entry does | `XfrmInStateMismatch` rises by 1 |
 | 5 | Probes 1 and 2 with IPv6 inside an IPv4 tunnel. Then list and delete the entry | As 1 and 2. The list shows `level use`, and a delete by selector succeeds |
+
+**Result, 2027-01-02, Ze's kernel 7.4:** as expected. `TestForwardEntryWithAnOptionalTemplatePassesWhatAnotherTunnelBrought` has the four IPv4 rows, and `TestForwardEntryWithAnOptionalTemplatePassesIPv6InsideAnIPv4Tunnel` the two IPv6 rows. Both were green. In both the entry was listed with its optional template, and a delete by selector took it out. The first half of each test is a control, in which the test writes the entry without a template itself.
 
 ## Wiring Test
 
@@ -294,13 +331,14 @@ Run as root on Ze's kernel 7.4, in the lab of `newHoldLab`, with the other tunne
 | AC-5 | B brings a packet with a source in A's network, for a network that a forward entry names (row 9) | Dropped, `XfrmInStateMismatch` | An ICMP error whose quoted packet fits the SA, with `icmp-error-check` on (AC-11). RFC 4301 Section 6.2 has the quoted packet decide then |
 | AC-6 | `show vpn ipsec dataplane policy` with a tunnel up | The forward entry reads `bypass`, role `child-sa`, with its rank and no endpoint. The tunnel entries read as today | None |
 | AC-7 | A `discard` with an order before both tunnels, from B's network to A's | The packet is dropped with both tunnels up | The same packet with no such entry passes into A |
-| AC-8 | A commit, and `ze config validate`, with B at 1000, A at 2000, and a `discard` at 1500 for what goes from A's network to B's: with `direction in`, with `out`, and with `both` written from either side. The same with B at 900 and no `order` written | Refused. The message names the entry, both peers and `order 999` (899 for B at 900). With that order it is accepted, and AC-7 holds | Accepted: the entry before both, one for a network that A does not bring or B does not carry, both peers at one number, and VPP. A wider entry, and a peer that names no network, give a warning (AC-14) |
+| AC-8 | A commit, and `ze config validate`, with B at 1000, A at 2000, and a `discard` at 1500 for what goes from A's network to B's: with `direction in`, with `out`, and with `both` written from either side. The same with B at 900 and no `order` written | Refused. The message names the entry, both peers and `order 999` (899 for B at 900). With that order it is accepted, and AC-7 holds. Also refused: `direction in` at 1500 for what A brings for B, with A at 1000 and B at 2000. The message gives `order 999`. The same entry with `direction out` is accepted, because it is tried before the tunnel of B. For an entry that is to stop these packets only while the tunnel of B is down, the guide names an order behind both tunnels and before the `bypass` that would pass them, such as 2500 with the `bypass` at 3000 | Accepted: the entry before both, one for a network that A does not bring or B does not carry, both peers at one number, and VPP. A wider entry, and a peer with a selector that names no network, give a warning (AC-14) |
 | AC-9 | A start with the configuration of AC-8, and `ze doctor` on it | Ze starts, logs the refusal as an error with `config-plugin-verify`, and the doctor reports it under that code | The packet passes into B until the order is changed: a start refuses nothing |
-| AC-10 | A `discard` with `direction both` at 4000 from `10.0.0.0/8` to `10.0.0.0/8`, with B at 1000 and A at 2000 | The message for each of the two peers proposes `order 999`. With both at 2000 it proposes 1999, as today | None |
+| AC-10 | A `discard` with `direction both` at 4000 from `10.0.0.0/8` to `10.0.0.0/8`, with B at 1000 and A at 2000 | The message for each of the two peers proposes `order 999`. With both at 2000 it proposes 1999, as today. With B at 1 and A at 2 it gives both the `policy-priority` 3 and the entry `order 2`, and the commit accepts that | None |
 | AC-11 | Row 11, then the same error with a quoted packet that does not fit, then with `icmp-error-check false` | The first goes through the tunnel of A. The two others are dropped, `XfrmInStateMismatch` | None in the clear |
 | AC-12 | Row 12, with A at 2000 and B at 1000, and then with both at 2000 | Into B, and then dropped, `XfrmInTmplMismatch` | The first: see "Documents departed from" |
 | AC-13 | The removal of old rules with a tunnel up | The forward entry goes out with what passes, before the SAs and the tunnel entries | None |
-| AC-14 | A commit with the `no-redirect` entry of the guide, B at 900 and A at 2000. Then each of the two ways out | The commit goes in with one `info` warning for it. It names the entry, A, B, `order 899` with what else that order stops, and the entry of its own. After either way this warning is gone, and a redirect that A brings for B is dropped | Until then that redirect passes into B. What else the entry drops today stays dropped |
+| AC-14 | A commit with the `no-redirect` entry of the guide, B at 900 and A at 2000. The same with a third branch at 900. Then the order that the warning names, and instead of it the own entry of the guide for what A sends to B | The commit goes in with one `info` warning for it. It names the entry and B with its `policy-priority`, says that the packets pass when the tunnel of B brings them or takes them, and with the third branch "The same is true of 1 more." It gives `order 899`, and says that the entry is then tried before the tunnel of each policy-based peer that it meets, and stops what it names there, unless an entry of the operator with a lower order passes it. With that order the warning is gone, and a redirect that A brings for B or B for A is dropped. With the own entry the commit goes in, a redirect from A to B is dropped, and the warning stays. A second entry of the same commit gets another order | Until then the redirects that the tunnel of B brings or takes pass. What else the entry drops today stays dropped. Silent: a wider entry behind every tunnel that it meets |
+| AC-15 | A commit, and `ze config validate`, with a `discard` at 4000 for what goes from A's network to B's, and B at 1000 and A at 2000: with `direction in`, with `out`, and with `both`. The same with both peers at 2000, and with A at 1000 and B at 2000 | Accepted, with one `info` warning for the entry. It names the entry, A and B with their `policy-priority`, and with `direction both` it says that the entry does not stop the other direction either. It says that the entry drops a packet at most while the tunnel that the packet has to go into is down, and gives `order 999` (1999 for both at 2000). It does not say that the entry can go. With that order the warning is gone, and AC-7 holds | The packet passes into the other tunnel until the order is changed. Silent: an entry wider on either side, a peer with a selector that names no network, an earlier `discard` that stops the packets, and VPP |
 
 ## 🧪 TDD Test Plan
 
@@ -314,6 +352,14 @@ Run as root on Ze's kernel 7.4, in the lab of `newHoldLab`, with the other tunne
 | `TestForwardEntryPassesAnICMPErrorThatFits` (`engine`, integration) | AC-11. `icmpForwardPacket` makes the error from 10.9.9.9 and takes the quoted destination, and `icmpForwardChild` takes the check. The other tunnel has the local side `10.0.0.0/8` | |
 | `TestHeadOfficeSendsWithTheSourceOfASpoke` (`engine`, integration) | AC-12: what the departure lets in, and the numbers that stop it | |
 | `TestDiscardBetweenTwoTunnels` (`engine`) | AC-8 with each row that is accepted, AC-10, the log line of AC-9, and the commit of AC-14: an entry equal to the two networks is refused, and one a single bit wider on either side warns | |
+| `TestDiscardBehindTheTunnelThatBrings` (`engine`) | AC-8 with `direction in`, A at 1000 and B at 2000: refused, and accepted with `order 999`. With `direction out`: accepted. A wider `in` entry warns | |
+| `TestWideDiscardNamesTheFirstTunnel`, `TestWideDiscardInBothDirections` (`engine`) | AC-14 with three branches: the whole warning for `in` and `out`, the ranks 1 and 2, an order that another entry has, and the own entry of the guide. Each named command is set and committed | |
+| `TestDiscardBetweenBranchesWithTwoTunnels`, `TestDiscardForANetworkNamedAsTwoHalves` (`engine`) | AC-8 and AC-15 with two tunnels to one branch, and with a peer that names its network as two halves | |
+| `TestOneWarningForOneDiscard`, `TestDiscardsOfALargeHubAreJudgedInTime` (`engine`) | One warning for one entry, and the cost of these judgements with 1000 peers and 1000 entries | |
+| `TestTwoDiscardsAreToldTwoOrders`, `TestSelectorsMeetAsTheDataplaneSays` (`engine`) | Two entries of one commit get two orders, and the commit judges an overlap as the dataplane does | |
+| `TestLateDiscardIsSentBeforeEachTunnel` (`engine`) | AC-10, with the commit of each named command | |
+| `TestDiscardBehindBothTunnels`, `TestDiscardBehindBothTunnelsThatIsSilent` (`engine`) | AC-15: each warned row, as it is and with the order that the warning names, and each silent row. With `both`, and in each other row, the message names both priorities, and does not say that Ze drops the packets without the entry | |
+| `TestWhatACommitSaysAboutHolds` (`engine`) | AC-15. Its row "a discard that a hold covers" has an entry between the networks of two spokes at 4000, and expects silence today. It now expects the warning, after the test judge approved that | |
 | `TestOldForwardEntryGoesWithWhatPasses` (`dataplane`) | AC-13 | |
 
 ### Functional Tests (when operator-facing)
@@ -330,7 +376,7 @@ Run as root on Ze's kernel 7.4, in the lab of `newHoldLab`, with the other tunne
 
 ## Subsystems changed
 - `internal/component/ike/dataplane` - the template of the forward entry, and how it is read back
-- `internal/component/ike/engine` - the comments that say the forward entry has no template, the refusal of a `discard` between two tunnels, the order that the existing message proposes, and the packet tests
+- `internal/component/ike/engine` - the comments that say the forward entry has no template, the refusal of a `discard` between two tunnels, the two warnings, the order that the existing message proposes, and the packet tests
 - `internal/le/interoplab/ipsec` - one more probe
 
 ### Integration Checklist
@@ -339,7 +385,7 @@ Run as root on Ze's kernel 7.4, in the lab of `newHoldLab`, with the other tunne
 
 ### Documentation Update Checklist
 - [ ] `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md`: "Known defect" goes. The Decisions on the forward entry get its template. "Transit traffic" says that a template needs an exact tunnel destination, and Linux v7.4 compares the source address alone. The gates still get none
-- [ ] The same page, "What a commit says": a row for the `discard` between two tunnels
+- [ ] The same page, "What a commit says": a row for the `discard` between two tunnels, one for the `discard` behind both and one for a wider one, and how Ze judges them without pairs of tunnels. The row that says a `discard` that a hold covers whole is accepted gets the warning
 - [ ] `standards/rfc/short/rfc4301.md`, RFC4301-4.4.1-10: the departure of row 12
 - [ ] `docs/architecture/testing/interop.md`: the new probe
 - [ ] `plan/release/fixes/spec-ipsec-hold-before-delivery.md`: R-4 and its Known Limitation
@@ -348,7 +394,7 @@ Run as root on Ze's kernel 7.4, in the lab of `newHoldLab`, with the other tunne
 | Surface | Page, or `none: <search run>` | What the fix makes wrong or missing |
 |---------|-------------------------------|-------------------------------------|
 | Feature declaration (`features/`) | none: searched `features/ikev2-engine.md` for hub and spoke | Nothing |
-| User documentation (`docs/guide/`, `docs/features/`) | `docs/guide/ipsec.md`, "SPD ordering" | An entry that keeps spokes apart needs an order before every tunnel, with the entry of "Before and after" and the refusal. The same in the paragraph on a `discard` after a peer. And the departure of row 12 |
+| User documentation (`docs/guide/`, `docs/features/`) | `docs/guide/ipsec.md`, "SPD ordering" | An entry that keeps spokes apart needs an order before every tunnel, with the entry of "Before and after" and the refusal. The same in the paragraph on a `discard` after a peer, whose last sentence, on a `discard` for traffic that Ze drops anyway, gets the warning of AC-15. That an order behind both is for an entry that works only while the tunnel is down. Beside `no-redirect`: with an order behind a peer, an `in` entry does not stop what that peer's tunnel brings, also not for the LAN, with one example of an own entry for two branches. And the departure of row 12 |
 | Website-only (`website/use-cases/`, `faq/`, `labs/`, `guides/`) | none: searched the site-to-site page for hub and spoke | Nothing |
 | Comparison (`docs/comparison.md`, `website/compare/`) | none: searched `docs/comparison.md` for IPsec and XFRM | Nothing |
 | Wiki, updated by the wiki sync (`grep -il "<subject>" ../wiki/*.md`) | `../wiki/ipsec.md` | It follows the guide |
@@ -357,7 +403,8 @@ Run as root on Ze's kernel 7.4, in the lab of `newHoldLab`, with the other tunne
 
 ### What changes
 - Two spokes of a Linux hub reach each other, whatever their `policy-priority` values. No setting changes.
-- A commit refuses a `discard` whose order is between two tunnels, when it names only what one brings for the other: with that order it stops none of it. When the entry is wider, the commit goes in with a warning.
+- A commit refuses a `discard` whose order is between two tunnels, when it names only what one brings for the other: with that order it stops none of it. When the entry is wider, the commit goes in with a warning. It says which tunnel comes before the entry, and names the order before all of them.
+- A commit also warns about a `discard` whose order is behind both tunnels, when it names only what one (X) brings for the other (Y). While the tunnel of Y is down an `out` half drops those packets. Without the entry the hold of Y drops them, unless a `bypass` of the operator names them. So the entry does nothing while both tunnels are up, and little otherwise.
 - The order that Ze proposes for a `discard` behind a tunnel is now before each tunnel that matters.
 
 ```text
@@ -390,7 +437,7 @@ The same entry with `order 1500`, between B at 1000 and A at 2000:
 - **After:** the commit is refused:
 
 ```text
-vpn ipsec policy spokes-apart (discard, order 1500) does not stop what the tunnel of site-to-site peer spoke-a brings for site-to-site peer spoke-b
+vpn ipsec policy spokes-apart (discard, order 1500) does not stop what the tunnel of site-to-site peer spoke-a brings for site-to-site peer spoke-b, nor the other way round
 The policy-priority of spoke-b is 1000, so its tunnel takes these packets before the discard is tried
 set vpn ipsec policy spokes-apart order 999
 ```
@@ -411,8 +458,9 @@ set vpn ipsec policy spokes-apart order 999
 Why this is acceptable:
 - The head office has proved who it is, and the operator gave it a remote side that holds A's network. So its SA names the packet, which is what RFC 4301 Section 5.2 step 4 asks for. Ze still drops a source that no SA of the sender names (row 9).
 - Row 8 has the same effect today, for a sender on the WAN with no key at all. It differs in reach: that sender has to get a packet with an inner address to the hub, and a head office can be anywhere.
-- On VPP each decrypted packet that its SA names passes the inbound lookup, by a decision of Thomas of 2026-11-20. He was asked how VPP should judge clear packets that arrive, and was shown options. He answered "B". That option, in the words of the agent who wrote it, was a patch to VPP: decryption marks the packet, and only an unmarked one is judged by the SPD. The sentence that calls this "RFC 4301's own model" is from that text, and not from him. He was not asked about Linux or about row 12.
 - Linux cannot tell the two apart here without the kernel patch above, and that one misses the goal.
+
+VPP is no argument for this. There each decrypted packet passes the inbound lookup on its mark, and nobody has shown that VPP compares it with the selectors of its SA (read on 2 January 2027, not run; a spec of its own follows). Thomas's answer "B" of 2026-11-20 was about clear packets that arrive on VPP. He was not asked about Linux or about row 12.
 
 An operator who does not trust the head office that far gives the spokes one number, or gives the head office a remote side without their networks.
 

@@ -1,6 +1,7 @@
 // Design: docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md -- "Rules that no IPsec of this ze uses"
 // Related: policy_index_linux.go -- the mark that says whose a policy is
 // Related: rules_sign_linux.go -- the sign that says whether an engine uses them
+// Related: forward_template_linux.go -- asksForSA, which tells what passes from what protects
 // Related: register_kernel_rules_linux.go -- the registration of the doctor check
 // RFC: standards/rfc/short/rfc4301.md -- Section 4.4.1, the order of the SPD entries
 
@@ -30,7 +31,8 @@ type kernelRules struct {
 
 func (r *kernelRules) count() int { return len(r.passes) + len(r.tunnels) + len(r.drops) }
 
-// findKernelRules lists the policies with an index of Ze's range.
+// findKernelRules lists the policies with an index of Ze's range. The forward entry of a tunnel
+// is one that lets packets pass: its template is optional, so it asks for no SA.
 func findKernelRules() (kernelRules, error) {
 	policies, err := listKernelPolicies()
 	if err != nil {
@@ -45,7 +47,7 @@ func findKernelRules() (kernelRules, error) {
 		switch {
 		case p.Action == netlink.XFRM_POLICY_BLOCK:
 			found.drops = append(found.drops, *p)
-		case len(p.Tmpls) == 0:
+		case !asksForSA(p):
 			found.passes = append(found.passes, *p)
 		default:
 			found.tunnels = append(found.tunnels, *p)

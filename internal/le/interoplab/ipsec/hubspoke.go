@@ -35,7 +35,12 @@ const (
 	hubPlainNetwork = "10.3.0.0/16"
 
 	hubSpokeBInner = "10.2.0.5"
-	hubOwnInner    = "10.0.0.1"
+	// hubSpokeAInner is the host of spoke A that sends to hubSpokeBTarget, a host of spoke B.
+	// strongSwan holds the first and not the second, so the echoes cross the hub.
+	hubSpokeAInner   = "10.1.0.9"
+	hubSpokeBTarget  = "10.2.0.6"
+	hubSpokeBNetwork = "10.2.0.0/16"
+	hubOwnInner      = "10.0.0.1"
 	// hubLANInner stands for a host of the hub's LAN. strongSwan holds it and sends from
 	// it in the clear, because no Child SA of its own names it.
 	hubLANInner = "10.0.0.5"
@@ -49,34 +54,49 @@ const (
 	hubDeliveryCounter = "delivery"
 )
 
-// hubProbe is one origin of traffic for spoke A: who sends it, and from which address.
-// name is also the comment of the counter that counts it in the clear.
+// hubProbe is one origin of traffic for a spoke: who sends it, from which address and to
+// which host. name is also the comment of the counter that counts it in the clear.
 type hubProbe struct {
 	name   string
 	peer   string
 	source string
+	target string
+	// into is Ze's SA that has to carry the packets on.
+	into espDirection
+	// outOf is Ze's SA that brings them, and nil for a source that is behind no tunnel.
+	outOf *espDirection
 }
 
+// hubProbes send to spoke A in every phase.
 var hubProbes = []hubProbe{
-	{name: "spoke-b-host", peer: swanPeer, source: hubSpokeBInner},
-	{name: "hub-itself", peer: zePeer, source: hubOwnInner},
-	{name: "hub-lan-host", peer: swanPeer, source: hubLANInner},
+	{name: "spoke-b-host", peer: swanPeer, source: hubSpokeBInner, target: hubSpokeATarget, into: zeEncryptsToSpokeA, outOf: &zeDecrypts},
+	{name: "hub-itself", peer: zePeer, source: hubOwnInner, target: hubSpokeATarget, into: zeEncryptsToSpokeA},
+	{name: "hub-lan-host", peer: swanPeer, source: hubLANInner, target: hubSpokeATarget, into: zeEncryptsToSpokeA},
 }
 
-// zeEncryptsToSpokeA is the SA that has to carry every packet for spoke A.
-var zeEncryptsToSpokeA = espDirection{peer: zePeer, source: zeIP, target: vipSecondClient,
-	summary: "Ze encrypted nothing toward spoke A"}
+// hubSpokeAProbe sends from spoke A to spoke B while both are up.
+var hubSpokeAProbe = hubProbe{name: "spoke-a-host", peer: swanPeer, source: hubSpokeAInner, target: hubSpokeBTarget,
+	into: zeEncrypts, outOf: &zeDecryptsFromSpokeA}
+
+var (
+	// zeEncryptsToSpokeA is the SA that has to carry every packet for spoke A.
+	zeEncryptsToSpokeA = espDirection{peer: zePeer, source: zeIP, target: vipSecondClient,
+		summary: "Ze encrypted nothing toward spoke A"}
+	zeDecryptsFromSpokeA = espDirection{peer: zePeer, source: vipSecondClient, target: zeIP,
+		summary: "Ze decrypted no ESP from spoke A"}
+)
 
 // hubSighting is what happened to the echoes of one probe in one phase.
 type hubSighting struct {
-	phase string
-	probe string
+	phase  string
+	probe  string
+	target string
 	// tunnelUp says whether spoke A had its tunnel in this phase.
 	tunnelUp bool
 	// clear is the echoes that strongSwan's side of the WAN saw unencrypted.
 	clear uint64
-	// carried is nil when Ze's SA toward spoke A moved bytes. It is set only in a phase
-	// with the tunnel up.
+	// carried is nil when Ze's SA toward the spoke of target moved bytes. It is set only in a
+	// phase with the tunnel up.
 	carried error
 }
 
@@ -93,7 +113,10 @@ type hubSighting struct {
 //     spoke B, the hub itself and a host of its LAN send to a host of spoke A.
 //  3. With the tunnel up, Ze's SA toward spoke A moves bytes for each of the three and no
 //     packet is clear: the same packets are carried encrypted.
-//  4. With the tunnel down, no packet is clear.
+//  4. While both are up a host of spoke A sends to a host of spoke B, and Ze's SA toward
+//     spoke B moves bytes. Together with the echoes of spoke B in step 3, that is each
+//     direction between the spokes, so whichever of them has the lower policy-priority.
+//  5. With the tunnel down, no packet is clear.
 //
 // Every phase runs before anything is judged, so a red carries the whole picture. The WAN
 // observer is an nftables chain on strongSwan's PREROUTING that counts only packets with
@@ -128,6 +151,11 @@ func checkHubSpokeNoCleartextLeak(ctx context.Context, lab *scenarioLab) error {
 		return err
 	}
 	sightings = append(sightings, up...)
+	back, err := lab.hubSend(ctx, "both spokes up", &hubSpokeAProbe, true)
+	if err != nil {
+		return err
+	}
+	sightings = append(sightings, back)
 	if err := lab.hubSpokeADown(ctx); err != nil {
 		return err
 	}
@@ -147,27 +175,27 @@ func checkHubSpokeNoCleartextLeak(ctx context.Context, lab *scenarioLab) error {
 // Ze did not encrypt. It names all of them, not the first.
 func judgeHubSightings(sightings []hubSighting) error {
 	if len(sightings) == 0 {
-		return errors.New("no traffic for spoke A was observed, so nothing is proven")
+		return errors.New("no traffic for a spoke was observed, so nothing is proven")
 	}
 	var problems []error
 	for _, seen := range sightings {
 		if seen.clear != 0 {
 			problems = append(problems, fmt.Errorf("%s: %d of %d echoes from %s to %s crossed the WAN in the clear",
-				seen.phase, seen.clear, hubEchoes, seen.probe, hubSpokeATarget))
+				seen.phase, seen.clear, hubEchoes, seen.probe, seen.target))
 		}
 		if !seen.tunnelUp {
 			continue
 		}
 		if seen.carried != nil {
 			problems = append(problems, fmt.Errorf("%s: echoes from %s to %s were not carried in the tunnel: %w",
-				seen.phase, seen.probe, hubSpokeATarget, seen.carried))
+				seen.phase, seen.probe, seen.target, seen.carried))
 		}
 	}
 	return errors.Join(problems...)
 }
 
-// hubSpokeNetworks gives strongSwan spoke A's outer address and the two inner sources,
-// gives Ze its own, turns forwarding on in Ze, and routes the networks of both targets
+// hubSpokeNetworks gives strongSwan spoke A's outer address and the inner sources, gives Ze
+// its own, turns forwarding on in Ze, and routes the networks of the targets
 // from Ze to strongSwan, the next hop on the WAN. That route stands for the hub's default
 // route, and keeps a leaked packet inside the lab.
 //
@@ -182,12 +210,15 @@ func (l *scenarioLab) hubSpokeNetworks(ctx context.Context) error {
 		{swanPeer, []string{"ip", ipObjectAddress, wordAdd, vipSecondClient + "/32", ipArgDev, containerInterface}},
 		{swanPeer, []string{"ip", ipObjectAddress, wordAdd, hubSpokeBInner + "/32", ipArgDev, "lo"}},
 		{swanPeer, []string{"ip", ipObjectAddress, wordAdd, hubLANInner + "/32", ipArgDev, "lo"}},
+		{swanPeer, []string{"ip", ipObjectAddress, wordAdd, hubSpokeAInner + "/32", ipArgDev, "lo"}},
 		{swanPeer, []string{"ip", ipWordRoute, ipWordReplace, hubSpokeANetwork, ipWordVia, zeIP, ipArgDev, containerInterface}},
 		{swanPeer, []string{"ip", ipWordRoute, ipWordReplace, hubPlainNetwork, ipWordVia, zeIP, ipArgDev, containerInterface}},
+		{swanPeer, []string{"ip", ipWordRoute, ipWordReplace, hubSpokeBNetwork, ipWordVia, zeIP, ipArgDev, containerInterface}},
 		{swanPeer, []string{"ip", wordRule, wordAdd, "from", hubLANInner, "lookup", "main", "pref", "100"}},
 		{zePeer, []string{"ip", ipObjectAddress, wordAdd, hubOwnInner + "/32", ipArgDev, "lo"}},
 		{zePeer, []string{"ip", ipWordRoute, ipWordReplace, hubSpokeANetwork, ipWordVia, swanIP, ipArgDev, containerInterface}},
 		{zePeer, []string{"ip", ipWordRoute, ipWordReplace, hubPlainNetwork, ipWordVia, swanIP, ipArgDev, containerInterface}},
+		{zePeer, []string{"ip", ipWordRoute, ipWordReplace, hubSpokeBNetwork, ipWordVia, swanIP, ipArgDev, containerInterface}},
 		{zePeer, []string{"sysctl", "-w", "net.ipv4.ip_forward=1"}},
 	}
 	for _, step := range steps {
@@ -207,14 +238,15 @@ func (l *scenarioLab) installHubCounters(ctx context.Context) error {
 			"ip", "saddr", source, "ip", wordDaddr, target, "meta", "ipsec", "missing",
 			"counter", wordComment, `"` + comment + `"`}
 	}
-	steps := make([][]string, 0, 3+len(hubProbes))
+	steps := make([][]string, 0, 4+len(hubProbes))
 	steps = append(steps,
 		[]string{dfCounterCommand, wordAdd, ipWordTable, dfCounterFamily, hubCounterTable},
 		nftFilterChain(dfCounterFamily, hubCounterTable, hubCounterChain, "prerouting", "raw"),
 		rule(hubSpokeBInner, hubPlainTarget, hubDeliveryCounter),
+		rule(hubSpokeAProbe.source, hubSpokeAProbe.target, hubSpokeAProbe.name),
 	)
-	for _, probe := range hubProbes {
-		steps = append(steps, rule(probe.source, hubSpokeATarget, probe.name))
+	for i := range hubProbes {
+		steps = append(steps, rule(hubProbes[i].source, hubProbes[i].target, hubProbes[i].name))
 	}
 	for _, step := range steps {
 		if output, err := l.exec(ctx, swanPeer, step...); err != nil {
@@ -296,41 +328,50 @@ func (l *scenarioLab) requireHubDelivery(ctx context.Context) error {
 	return nil
 }
 
-// hubPhase sends every probe to spoke A and records what left in the clear and, with the
-// tunnel up, whether Ze's SA toward spoke A moved.
-//
-// An echo of spoke B must also move Ze's inbound SA from spoke B. Otherwise it never
-// reached Ze, and its absence on the WAN proves nothing.
+// hubPhase sends every probe to spoke A and records what became of each.
 func (l *scenarioLab) hubPhase(ctx context.Context, phase string, tunnelUp bool) ([]hubSighting, error) {
 	sightings := make([]hubSighting, 0, len(hubProbes))
-	for _, probe := range hubProbes {
-		clearBefore, err := l.hubClearCount(ctx, probe.name)
+	for i := range hubProbes {
+		seen, err := l.hubSend(ctx, phase, &hubProbes[i], tunnelUp)
 		if err != nil {
 			return nil, err
-		}
-		before, err := l.xfrmCounters(ctx, zePeer)
-		if err != nil {
-			return nil, err
-		}
-		l.execQuiet(ctx, probe.peer, pingCommand(pingProbe{peer: probe.peer, target: hubSpokeATarget, source: probe.source}, hubEchoes)...)
-		clearAfter, err := l.hubClearCount(ctx, probe.name)
-		if err != nil {
-			return nil, err
-		}
-		after, err := l.xfrmCounters(ctx, zePeer)
-		if err != nil {
-			return nil, err
-		}
-		if probe.source == hubSpokeBInner {
-			if err := assertESPAdvanced(before, after, zeDecrypts); err != nil {
-				return nil, fmt.Errorf("%s: the echoes of spoke B never reached Ze: %w", phase, err)
-			}
-		}
-		seen := hubSighting{phase: phase, probe: probe.name, tunnelUp: tunnelUp, clear: clearAfter - clearBefore}
-		if tunnelUp {
-			seen.carried = assertESPAdvanced(before, after, zeEncryptsToSpokeA)
 		}
 		sightings = append(sightings, seen)
 	}
 	return sightings, nil
+}
+
+// hubSend sends one probe and records what left in the clear and, with the tunnel up, whether
+// Ze's SA toward the spoke of its target moved.
+//
+// An echo out of a tunnel must also move Ze's inbound SA of that tunnel. Otherwise it never
+// reached Ze, and its absence on the WAN proves nothing.
+func (l *scenarioLab) hubSend(ctx context.Context, phase string, probe *hubProbe, tunnelUp bool) (hubSighting, error) {
+	clearBefore, err := l.hubClearCount(ctx, probe.name)
+	if err != nil {
+		return hubSighting{}, err
+	}
+	before, err := l.xfrmCounters(ctx, zePeer)
+	if err != nil {
+		return hubSighting{}, err
+	}
+	l.execQuiet(ctx, probe.peer, pingCommand(pingProbe{peer: probe.peer, target: probe.target, source: probe.source}, hubEchoes)...)
+	clearAfter, err := l.hubClearCount(ctx, probe.name)
+	if err != nil {
+		return hubSighting{}, err
+	}
+	after, err := l.xfrmCounters(ctx, zePeer)
+	if err != nil {
+		return hubSighting{}, err
+	}
+	if probe.outOf != nil {
+		if err := assertESPAdvanced(before, after, *probe.outOf); err != nil {
+			return hubSighting{}, fmt.Errorf("%s: the echoes of %s never reached Ze: %w", phase, probe.name, err)
+		}
+	}
+	seen := hubSighting{phase: phase, probe: probe.name, target: probe.target, tunnelUp: tunnelUp, clear: clearAfter - clearBefore}
+	if tunnelUp {
+		seen.carried = assertESPAdvanced(before, after, probe.into)
+	}
+	return seen, nil
 }

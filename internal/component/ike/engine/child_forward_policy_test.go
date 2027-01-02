@@ -255,7 +255,7 @@ type forwardStrandedDP struct {
 }
 
 // RemovePolicyParams fails the removal of the inbound transit policy, the FWD entry
-// carrying the SA's template. The template-free outbound forward entry is removed
+// carrying the SA's template. The outbound forward entry, which asks for no SA, is removed
 // normally, so a stranding leaves exactly the policy the registry adopts.
 func (d *forwardStrandedDP) RemovePolicyParams(policy dataplane.SPParams) error {
 	if policy.Dir == dataplane.SADirFwd && policy.Action == dataplane.SPActionProtect {
@@ -570,7 +570,7 @@ func TestChildFailedRekeyHealthPublication(t *testing.T) {
 // ESP."
 //
 // Method: the production responder creator on the policy-recording fake. The entry
-// must carry the OUT selector (local to remote) in FWD, as a template-free allow (no
+// must carry the OUT selector (local to remote) in FWD, as an allow that asks for no SA (no
 // mode, endpoint, reqid or SA) one rank below the Child SA, owned by the peer, come
 // after OUT in the install order, and leave with the Child SA.
 func TestChildOutboundForwardPolicyAdmitsProtectedHostTransit(t *testing.T) {
@@ -633,7 +633,7 @@ func TestChildOutboundForwardPolicyAdmitsProtectedHostTransit(t *testing.T) {
 // whose entries would carry the kernel selector of the inbound forward policy and of the
 // OUT PROTECT policy and replace them. The delivery entry (the inbound selectors in OUT)
 // follows the same conditions. The positive row is the same selectors at if_id 0. Method: the policy builder
-// over hand-built Child SAs, counting template-free forward entries and checking the
+// over hand-built Child SAs, counting forward entries that ask for no SA and checking the
 // inbound forward policy is still built where the backend needs it.
 func TestChildOutboundForwardPolicyBuiltOnlyForPolicyBasedTunnels(t *testing.T) {
 	cidr := func(s string) *net.IPNet {

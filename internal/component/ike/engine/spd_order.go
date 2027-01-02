@@ -58,8 +58,10 @@ import (
 // narrower than it configures are refused at install by the same ledger
 // (dataplane.PolicyOwnedError).
 //
-// A discard that would drop what a tunnel brings is refused last
-// (deliveredDiscardRefusals, tunnel_hold_commit.go).
+// A discard that would drop what a tunnel brings is refused after those
+// (deliveredDiscardRefusals, tunnel_hold_commit.go), and last one between two tunnels that
+// stops nothing of what the one brings for the other (discardBetweenTunnelsRefusals,
+// discard_between_tunnels.go).
 //
 // The forward projection of each side joins the comparison (spdJudgedPolicies): an
 // operator entry's transit decisions sit at its order, and a tunnel-mode peer's forward
@@ -120,7 +122,9 @@ func spdOrderRefusals(cfg *ipsec.IPsecConfig) []*opererr.Error {
 				"vpn ipsec policy "+name+" and site-to-site peer "+peerName+" ("+which+")", name, entry.Order))
 		}
 	}
-	return append(refusals, deliveredDiscardRefusals(cfg)...)
+	judge := newDiscardJudge(cfg)
+	refusals = append(refusals, deliveredDiscardRefusals(cfg, judge)...)
+	return append(refusals, discardBetweenTunnelsRefusals(cfg, judge)...)
 }
 
 // spdJudgedPolicies is what the order check compares for one operator entry: its out

@@ -277,7 +277,7 @@ No message and no key changes. `show vpn ipsec dataplane policy` lists `tunnel-h
 | R-1 | The ledger keeps or puts back the wrong entry | A tunnel carries nothing, or a clear packet after it went | `TestOneSelectorKeepsTheFirstEntry` | mitigated: it passes at 67e2b236cf |
 | R-2 | What a tunnel brings no longer arrives | Hosts behind the hub stop answering a spoke | Rows 1 and 2 of "What a commit says" | mitigated: the rows pass at 67e2b236cf, and the packets of row 2 in `TestHeadOfficeTakesWhatASpokeSendsToTheLAN` |
 | R-3 | Tests expect rank 2001, a refusal that now waits, or a number of policies | Red tests, `TestPolicyOwnersOwnAChildSAForwardAllow` among them | The test judge, with this spec as the source | mitigated: each change has its approval in 62b42f16c4 or 67e2b236cf |
-| R-4 | A packet out of one tunnel meets the forward entry of another tunnel that ranks before it, and the kernel refuses it (`XfrmInTmplMismatch`). Older than the holds | AC-5 with B at 3000 while A is up: the packet is dropped and not carried. It does not leak | `plan/release/fixes/spec-ipsec-forward-entry-hides-another-tunnel.md`, which has the red test | it happened: seen on kernel 7.4.0-ze on 2027-01-01 |
+| R-4 | A packet out of one tunnel meets the forward entry of another tunnel that ranks before it, and the kernel refuses it (`XfrmInTmplMismatch`). Older than the holds | AC-5 with B at 3000 while A is up: the packet is dropped and not carried. It does not leak | `plan/release/fixes/spec-ipsec-forward-entry-hides-another-tunnel.md` gives the forward entry an optional template, so it passes the packet. Its test is `TestPacketReachesATunnelThatRanksBeforeItsOwn` | it happened: seen on kernel 7.4.0-ze on 2027-01-01. Repaired by that spec |
 
 ## Wiring Test
 
@@ -435,7 +435,7 @@ The wider spec owns the first four.
 - **An operator `bypass` of a later order than the tunnel,** such as the ICMP one of the guide at 3000, passes the traffic of a tunnel that is down, as today.
 - **A route-based spoke whose route is withdrawn.** A delivery entry can pass its traffic.
 - **A stop, a planned restart, a boot and a refused commit** are as today.
-- **Two tunnels that are up, with different `policy-priority` values.** What the one with the higher number brings for the other is dropped and not carried, so AC-5 with B at 3000 holds only while A is down, and in AC-3 the answers of A to B are dropped. `spec-ipsec-forward-entry-hides-another-tunnel` owns it.
+- **Two tunnels that are up, with different `policy-priority` values.** This spec alone drops what the one with the higher number brings for the other: AC-5 with B at 3000 then holds only while A is down, and in AC-3 the answers of A to B are dropped. `spec-ipsec-forward-entry-hides-another-tunnel` repairs it, and its AC-2 proves both cases with A up.
 - **Under `unmatched bypass`, three things now need a `bypass`:** a WireGuard backup of a tunnel, an IPv6 packet of the hub itself with a route-based backup, and the question to a name server that a down tunnel names.
 
 ## Owned journal rows
