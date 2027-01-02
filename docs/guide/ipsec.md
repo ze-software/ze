@@ -1574,9 +1574,10 @@ that a route-based backup would carry, and a question to a name server behind th
 
 ### All traffic of a LAN through one tunnel
 
-On the Linux kernel, a policy-based tunnel (no `vti bind`) can carry everything that the hosts
-of a LAN send, to the other office and to the Internet. Name the LAN as the local side. With the
-LAN `10.0.0.0/24`:
+On the Linux kernel, a policy-based tunnel (no `vti bind`) can carry all IPv4 traffic that the
+hosts of a LAN send, to the other office and to the Internet. IPv6 of the LAN is not in this
+tunnel, and follows `vpn ipsec unmatched`: under `bypass` it leaves in the clear. Name the LAN as
+the local side. With the LAN `10.0.0.0/24`:
 
 ```ze
 set vpn ipsec site-to-site peer head-office traffic-selector 1 local prefix 10.0.0.0/24
@@ -1604,7 +1605,8 @@ the WAN with a source address behind the tunnel was dropped. It was not tested w
 **Do not write `0.0.0.0/0` on both sides of such a tunnel**, and do not leave the
 `traffic-selector` out when the far end accepts every address. Linux then cannot tell what your
 LAN sends from what the tunnel brings. While that tunnel is up, Ze drops what the LAN sends, and
-the LAN and this router no longer reach each other.
+nobody reaches the router itself in the clear over IPv4, for example over SSH, from the LAN or
+from the Internet. Commit such a change with `commit confirmed <seconds>`.
 <!-- source: internal/component/ike/engine/icmp_overlap.go -- refuseICMPErrorBypass -->
 <!-- source: internal/component/ike/engine/child.go -- appendChildOutboundForwardPolicy, appendChildDeliveryPolicy -->
 <!-- test: internal/component/ike/engine/tunnel_every_address_integration_linux_test.go TestAllTrafficOfALANThroughATunnel, TestTunnelForEveryAddressCutsTheLANOff -->

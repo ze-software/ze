@@ -35,17 +35,17 @@ The long record of the old session, with every detail, is
 
 ## Next, in this order
 
-1. **Two specs are being corrected after their judges refused them.** Two agents of the old session
-   were editing them when this was written. Look first whether each point is in the text:
-   - `plan/release/fixes/spec-ipsec-route-based-replies-reach-the-lan.md` against
-     `ST/spec-route-based-judge-2027-01-02.md`. The agent also edits
-     `standards/rfc/short/rfc4301.md`, `standards/rfc/extraction/rfc4301.json` and
-     `standards/rfc/corrections/rfc4301.md` (a new row for RFC 4301 Section 5.2, last paragraph).
-   - `plan/release/fixes/spec-ipsec-tunnel-for-every-address-drops-the-lan.md` against
-     `ST/spec-every-address-judge-2027-01-02.md`. The agent also edits `docs/guide/ipsec.md`.
+1. **Two specs were corrected after their judges refused them.** Both agents have finished, and no
+   agent of the old session runs any more.
+   - `plan/release/fixes/spec-ipsec-tunnel-for-every-address-drops-the-lan.md`: complete and committed
+     with its guide section. It needs a fresh `ze-design-judge` that checks the fixes and the seven
+     items at the top of `ST/spec-every-address-rework-2027-01-02.md`. One of them: a commit and
+     `ze doctor config <file>` print these warnings, and `ze config validate` cannot.
+   - `plan/release/fixes/spec-ipsec-route-based-replies-reach-the-lan.md`: corrected and NOT
+     committed. Nor are `standards/rfc/short/rfc4301.md`, `standards/rfc/extraction/rfc4301.json` and
+     `standards/rfc/corrections/rfc4301.md`, which carry a new row for RFC 4301 Section 5.2, last
+     paragraph. Run `./le rfc check` before they are committed.
 
-   Finish what is missing, have a fresh `ze-design-judge` check only the fixes, run
-   `./le rfc check`, and commit.
    **The route-based spec: read `ST/spec-route-based-rework-2027-01-02.md` before anything else.** All
    points of the judge are in its text, but the repair grew to four commits and about 32 files,
    because Ze would guess which interface is the LAN. It still leaks where an uplink has no default
