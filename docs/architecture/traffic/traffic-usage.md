@@ -53,8 +53,9 @@ silently produce nothing. Only `interval` applies without a rebuild.
 <!-- source: internal/plugins/trafficusage/metrics.go -- GaugeVec Set -->
 
 Absolute byte totals use `GaugeVec.Set`, not a counter. Ze's `Counter` has no
-`Set`, and `rate()` works on gauges. This matches `ze_interface_rx_bytes_total`
-in `iface/rate.go`.
+`Set`, and `rate()` works on gauges. The traffic of an interface was so too, and is
+now a counter of what Ze has counted (`docs/plugin-development/metrics.md`, "Raw
+Counters and Netdata Names").
 
 ### No bpffs pinning
 

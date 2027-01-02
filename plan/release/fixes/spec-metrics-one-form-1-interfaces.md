@@ -2,14 +2,14 @@
 
 | Field | Value |
 |-------|-------|
-| Status | ready |
+| Status | in-progress |
 | Scope | plugin |
 | Priority | P1 |
 | Subsystem | daemon |
 | Release reason | Monitoring reports wrongly today, and a rename after the first release breaks the dashboards and alerts of every operator |
 | RFC gaps | - |
 | Depends | - |
-| Phase | - |
+| Phase | 1/7 |
 | Handoff | - |
 | Updated | 2027-01-01 |
 
@@ -1317,6 +1317,7 @@ Each phase edits its own pages and removes its own rows from the list of names.
 | `dhcp-auto` has a state of Ze itself beside that of the interface | Only the interface that was found | When none is found, there is no interface to name |
 
 ## Known Limitations
+- A card that a commit drops from the configuration, and that the system still has, comes back as a device of the system with the next listing: up to a second later, and with its totals from 0. AC-7 says that it stays.
 - A device of the system that has the name of a configured interface, and is not its device, is not shown. `ze show interface` lists it.
 - After a refused commit, a DHCP client, a PPPoE client or a sender that Ze had stopped for it starts again. Its state then says what it does, and not what the client before it had reached. The object and the numbers that Ze counts stay.
 - The traffic between the end of one Ze and the first listing of the next is in no counter of Ze's own. The same holds for the second before the first listing of a new object. The Netdata-compatible metrics have it.

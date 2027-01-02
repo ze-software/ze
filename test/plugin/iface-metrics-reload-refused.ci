@@ -1,0 +1,142 @@
+# Test: a reload that another plugin refuses takes no interface out of Prometheus.
+#
+# Question: when the interfaces have applied a reload that drops lan0 and adds
+# lan1, and another plugin then refuses it, does a scrape after the refusal show
+# the interfaces from before, and only those?
+#
+# Why a unit test cannot decide this: the unit tests send the callbacks of a
+# reload to the interface plugin by hand. Only a daemon proves that a refusal of
+# another plugin ends in the undo and in the end of the reload that settle them.
+#
+# VALIDATES: spec-metrics-one-form-1-interfaces AC-23.
+# PREVENTS: a graph that loses an interface, and gains one that no configuration
+#           has, for a commit that was refused.
+#
+# The second plugin refuses its section apply, which comes after the operations of
+# the interfaces. The line of the interface apply below proves that order: without
+# it, the reload never reached the interfaces and this test asks nothing.
+#
+# KERNEL STATE THIS TEST OWNS: the dummy devices zerefu0 and zerefu1.
+option=needs-linux:caps=net-admin
+option=timeout:value=90s
+option=env:var=ze.log.interface:value=info
+
+tmpfs=stages.script:terminator=EOF_SCRIPT
+has show metrics values => ze_interface_state{about=\"traffic\",interface=\"wan0\",state=\"present\"} 1
+has show metrics values => ze_interface_state{about=\"traffic\",interface=\"lan0\",state=\"present\"} 1
+lacks show metrics values => interface=\"lan1\"
+reload refused.conf
+has show metrics values => ze_interface_state{about=\"traffic\",interface=\"wan0\",state=\"present\"} 1
+has show metrics values => ze_interface_state{about=\"traffic\",interface=\"lan0\",state=\"present\"} 1
+has show metrics values => ze_interface_bytes_total{about=\"traffic\",direction=\"in\",interface=\"lan0\"}
+lacks show metrics values => interface=\"lan1\"
+say IFACE-METRICS: the refused reload left the interfaces from before
+EOF_SCRIPT
+
+stdin=ze-conf:terminator=EOF_CONF
+telemetry {
+	prometheus {
+		enabled true
+		server primary {
+			ip 127.0.0.1
+			port $PORT2
+		}
+	}
+}
+
+bus {
+	endpoint stages {
+		external {
+			run "le test fixture reload/live-stages stages.script"
+		}
+		encoding json
+	}
+	endpoint config-apply-ordering-mixed-rollback-failer {
+		external {
+			run "le test fixture reload/config-apply-ordering-mixed-rollback-failer"
+		}
+		encoding json
+	}
+}
+
+rsvp-te {
+	router-id 10.0.0.1
+	refresh-period 30
+	interface lo {
+		max-bandwidth 10e9
+		max-reservable-bandwidth 8e9
+		address 127.0.0.1/8
+	}
+}
+
+interface {
+	backend kernel
+
+	ethernet wan0 {
+		os-name zerefu0
+	}
+	ethernet lan0 {
+		os-name zerefu1
+	}
+}
+EOF_CONF
+
+# It drops lan0 and adds lan1. The refresh period makes the second plugin a
+# participant of the reload.
+tmpfs=refused.conf:terminator=EOF_REFUSED
+telemetry {
+	prometheus {
+		enabled true
+		server primary {
+			ip 127.0.0.1
+			port $PORT2
+		}
+	}
+}
+
+bus {
+	endpoint stages {
+		external {
+			run "le test fixture reload/live-stages stages.script"
+		}
+		encoding json
+	}
+	endpoint config-apply-ordering-mixed-rollback-failer {
+		external {
+			run "le test fixture reload/config-apply-ordering-mixed-rollback-failer"
+		}
+		encoding json
+	}
+}
+
+rsvp-te {
+	router-id 10.0.0.1
+	refresh-period 31
+	interface lo {
+		max-bandwidth 10e9
+		max-reservable-bandwidth 8e9
+		address 127.0.0.1/8
+	}
+}
+
+interface {
+	backend kernel
+
+	ethernet wan0 {
+		os-name zerefu0
+	}
+	ethernet lan1 {
+		os-name zerefu2
+	}
+}
+EOF_REFUSED
+
+cmd=foreground:seq=1:exec=ip link set lo up:exit=0
+cmd=foreground:seq=2:exec=ip link add zerefu0 type dummy:exit=0
+cmd=foreground:seq=3:exec=ip link add zerefu1 type dummy:exit=0
+cmd=foreground:seq=4:exec=ze -:stdin=ze-conf:timeout=80s
+expect=stderr:contains=interface config reloaded via transaction
+expect=stderr:contains=OK: mixed rollback: the failing participant refused its section apply
+expect=stderr:contains=IFACE-METRICS: the refused reload left the interfaces from before
+reject=stderr:pattern=ZE-OBSERVER-FAIL
+reject=stderr:pattern=panic

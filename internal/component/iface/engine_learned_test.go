@@ -200,6 +200,12 @@ func startEngine(t *testing.T, k *engineKernel, bus *engineBus, further ...strin
 // startEngineWith is startEngine with a config of the caller, whose backend is registered.
 func startEngineWith(t *testing.T, bus *engineBus, config string) *rpc.DirectBridge {
 	t.Helper()
+	return startEngineOn(t, bus, rpc.ConfigSection{Root: configRootInterface, Data: config})
+}
+
+// startEngineOn is startEngineWith with the section that the start gives the plugin.
+func startEngineOn(t *testing.T, bus *engineBus, section rpc.ConfigSection) *rpc.DirectBridge {
+	t.Helper()
 	isolateEngine(t, bus)
 
 	ctx, cancel := context.WithTimeout(t.Context(), engineWait)
@@ -237,9 +243,7 @@ func startEngineWith(t *testing.T, bus *engineBus, config string) *rpc.DirectBri
 	require.NoError(t, mux.SendResult(ctx, request(rpc.MethodDeclareRegistration).ID, &rpc.DeclareRegistrationOutput{
 		ProtocolVersion: rpc.ProtocolVersion, PluginName: componentNameInterface,
 	}))
-	_, err := mux.CallRPC(ctx, inertnessConfigureMethod, &rpc.ConfigureInput{Sections: []rpc.ConfigSection{{
-		Root: configRootInterface, Data: config,
-	}}})
+	_, err := mux.CallRPC(ctx, inertnessConfigureMethod, &rpc.ConfigureInput{Sections: []rpc.ConfigSection{section}})
 	require.NoError(t, err)
 	require.NoError(t, mux.SendOK(ctx, request(inertnessDeclareCapMethod).ID))
 	_, err = mux.CallRPC(ctx, inertnessShareRegMethod, &rpc.ShareRegistryInput{})

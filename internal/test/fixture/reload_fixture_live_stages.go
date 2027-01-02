@@ -42,6 +42,7 @@ const (
 //	refused <command> => <needle> [=> <needle>...]  send <command> once: it must be refused, with each <needle> in the refusal
 //	answers <command> => <needle> [=> <needle>...]  send <command> once: it must be carried out, with each <needle> in the answer
 //	remove-file <path>           remove a file of the work directory, which must exist
+//	ip <argument>...             run `ip` of the host, such as to make or delete a device
 //	say <text>                   print <text> to stderr, where a .ci await or expect reads it
 //	route <peer> <command>       send one route command (`update text ...`) to <peer>, once
 //
@@ -103,6 +104,11 @@ func runLiveStage(ctx context.Context, plugin *sdk.Plugin, step string) error {
 		return liveStagesRefused(ctx, plugin, rest)
 	case "answers":
 		return liveStagesAnswers(ctx, plugin, rest)
+	case "ip":
+		if _, err := commandOutput(ctx, "", nil, "", "ip", strings.Fields(rest)...); err != nil {
+			return fmt.Errorf("ip %s: %w", rest, err)
+		}
+		return nil
 	case "remove-file":
 		return liveStagesRemoveFile(rest)
 	case "route":
@@ -111,7 +117,7 @@ func runLiveStage(ctx context.Context, plugin *sdk.Plugin, step string) error {
 		fmt.Fprintln(os.Stderr, rest) //nolint:errcheck // the .ci reads this line; a lost write fails its await
 		return nil
 	}
-	return errors.New("unknown step: want await-file, cover, reload, has, lacks, refused, answers, remove-file, route or say")
+	return errors.New("unknown step: want await-file, cover, reload, has, lacks, refused, answers, ip, remove-file, route or say")
 }
 
 // liveStagesNeedles splits `<command> => <needle> [=> <needle>...]`, the form of

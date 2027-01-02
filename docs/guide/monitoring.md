@@ -588,6 +588,43 @@ at zero from the moment the component has a metrics registry.
 | `config-confirm` | `heartbeat` | One heartbeat of a `commit monitored`: Ze treats the connection as closed and rolls the change back; the worker serves the next write |
 <!-- source: internal/component/config/confirm/panic_guard.go -- writeTask, writeEndedByPanic, heartbeatTask -->
 
+### Interface Traffic Metrics
+
+Every interface of the configuration is in the metrics, also while its network card is
+missing, and under the name that the configuration gives it. A device of the system that no
+configured interface stands for, such as `lo`, is there under its own name for as long as the
+system has it. A unit with a `vlan-id` has a device of its own, so it has its own lines with
+the label `unit`. Its traffic is in the count of the interface too, so add `unit=""` where you
+add up interfaces.
+
+| Metric | Type | Meaning |
+|--------|------|---------|
+| `ze_interface_state{interface,unit,about="traffic",state}` | gauge | 1 for the state that holds and 0 for the others. `present`: Ze reads the counters. `missing`: the system has no such device. `disabled`: the configuration disables the interface or the unit. `unreadable`: Ze could not read the counters, so the numbers below are old |
+| `ze_interface_bytes_total{interface,unit,about="traffic",direction}` | counter | Bytes, `in` and `out` |
+| `ze_interface_packets_total` | counter | Packets, with the same labels |
+| `ze_interface_errors_total` | counter | Errors, with the same labels |
+| `ze_interface_drops_total` | counter | Dropped packets, with the same labels. VPP has one count for both directions, and it is under `in` |
+
+The totals hold what Ze has counted since the interface is there, and not the count that
+`ip -s link` prints. They do not fall when the kernel or VPP begins again at 0.
+`ze show interface` shows the count of the system.
+
+The traffic of an interface in bytes for each second:
+
+```
+rate(ze_interface_bytes_total{interface="wan0",unit="",about="traffic",direction="in"}[5m])
+```
+
+An alert on a card that is gone, or that Ze cannot read:
+
+```
+- alert: InterfaceMissing
+  expr: ze_interface_state{about="traffic",state=~"missing|unreadable"} == 1
+  for: 1m
+```
+<!-- source: internal/component/iface/metric_traffic.go -- trafficDeclaration, interfaceListing.publish -->
+<!-- source: internal/component/iface/metric_objects.go -- configuredInterfaces -->
+
 ### DHCP Client Address Metric
 
 Each interface unit that asks for its address by DHCP publishes one series for each

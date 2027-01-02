@@ -498,17 +498,24 @@ func devicesWithMAC(infos []InterfaceInfo, want string) []int {
 	aggregators := aggregatingDevices(infos)
 	var matched []int
 	for i := range infos {
-		if isStackedDevice(&infos[i]) {
-			continue
-		}
-		if _, aggregates := aggregators[infos[i].Index]; aggregates {
-			continue
-		}
-		if normalizeMAC(deviceMatchMAC(&infos[i])) == target {
+		if selectorMAC(&infos[i], aggregators) == target {
 			matched = append(matched, i)
 		}
 	}
 	return matched
+}
+
+// selectorMAC returns the address by which a hardware selector names the device,
+// or "" for a device that none can name (devicesWithMAC says which). aggregators
+// is that of the listing that info is from.
+func selectorMAC(info *InterfaceInfo, aggregators map[int]struct{}) string {
+	if isStackedDevice(info) {
+		return ""
+	}
+	if _, aggregates := aggregators[info.Index]; aggregates {
+		return ""
+	}
+	return normalizeMAC(deviceMatchMAC(info))
 }
 
 // isStackedDevice reports whether info describes a device built on top of

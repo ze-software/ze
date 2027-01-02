@@ -166,7 +166,8 @@ Existing Registry, GaugeVec and HistogramVec interfaces remain unchanged.
 Prometheus retention refuses an incorrect label count or invalid UTF-8 before
 the caller can update the native vector. A refusal returns a zero lease and
 its actual cause without logging or formatting label values. Validation does
-not create or export a zero-valued series; only a measurement publishes one.
+not create or export a zero-valued series: under `RetainSeries`, only a
+measurement publishes one. A subject does the opposite (below).
 Generic SeriesCustody keys remain arbitrary strings, and NopRegistry keeps its
 no-effect retention behavior.
 <!-- source: internal/core/metrics/prometheus.go -- promGaugeVec.RetainSeries, promHistogramVec.RetainSeries, validatePrometheusSeriesLabels -->
@@ -177,6 +178,20 @@ no-effect retention behavior.
 collector can include it in a scrape. The producer keeps the returned handle
 and pushes later values through `Set`.
 <!-- source: internal/core/metrics/prometheus.go -- SeedGaugeSeries, promGaugeVec.Collect -->
+
+## Subjects
+
+A subject holds one `about` of one target, such as the traffic of an interface, with every
+state and number of each of its objects. It is still the push model: the code that knows a
+value writes it into the subject when it learns it, and a scrape prints what was written and
+calls no feature. An object has all its lines from the moment that the configuration or the
+system has it, before anything was measured.
+
+`PrometheusRegistry.RegisterSubjects` adds all subjects of the process to a registry as one
+collector, and `registry.SetMetricsRegistry` calls it when the daemon makes its registry. It
+is no method of `Registry`, so another implementation shows no subject and stays valid.
+<!-- source: internal/core/metrics/subject_scrape.go -- PrometheusRegistry.RegisterSubjects, subjectSet.Collect -->
+<!-- source: internal/component/plugin/registry/registry.go -- SetMetricsRegistry -->
 
 ## Facts
 

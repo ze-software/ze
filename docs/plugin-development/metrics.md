@@ -9,7 +9,9 @@ process uses the deferred daemon hook described below.
 
 ## Implementation Pattern
 
-Each plugin follows the same three-step pattern used by bgp-rib and bgp-gr:
+A new metric is a subject ("How an Owner Writes One"). The pattern below is that of
+the metrics that still wait for the form. Each plugin follows the same three steps,
+as bgp-rib and bgp-gr do:
 
 1. **Registration:** Set `ConfigureMetrics` in the `Registration` struct inside
    `init()`. The callback receives a typed `metrics.Registry`; no assertion is
@@ -60,9 +62,10 @@ feature on there, before the first event, and go when it turns it off. A
 failure, a missing card or a restart of the feature changes only their value.
 
 Show a state as one series for each state that is possible. All of them are
-present: 1 for the one that holds, 0 for the others. The series are written one
-after the other, so a scrape that falls into a change can see two that hold, or
-none.
+present: 1 for the one that holds, 0 for the others. A subject stores one value
+for the whole set, so each scrape shows exactly one that holds ("How an Owner
+Writes One"). A set that is written as one gauge for each state changes one after
+the other, and a scrape that falls into a change can see two that hold, or none.
 
 Never put the state in a label of a single series. When the state changes, that
 series stops and another one starts, and an alert on the first one never fires.
@@ -139,6 +142,44 @@ Three kinds of data cannot follow all of it:
 - A list that nobody can know in advance, such as the traffic of each client address, gets its
   series as the clients appear.
 
+### How an Owner Writes One
+
+A **subject** is one `about` of one target, such as the traffic of an interface. Its owner
+declares it once, in a package variable, with `metrics.MustDeclareSubject`. The declaration
+has the target, the labels that name one object, the list of states, the numbers with their
+options, and the name under which the owner is registered. The shared code builds the names
+and the help texts from it, and a declaration outside the form stops the start of Ze. The
+daemon shows every subject that it has linked, so an owner binds no registry.
+
+The objects follow the configuration in two steps, because a commit that works in one plugin
+can still be refused by another:
+
+| Moment | Call | What it does |
+|--------|------|--------------|
+| A configuration was applied at a start | `Reconcile` with every object of the configuration | The objects are those. Call it also when there is none: it says that the owner has spoken |
+| The owner has applied its part of a reload | `Extend` with every object of the new configuration | Adds what is new and takes nothing away. Do it before something starts that writes to an object |
+| The last open reload ended, accepted or refused (`OnConfigComplete`) | `Reconcile` with the objects of the configuration that Ze publishes then | Takes away what an accepted reload dropped, or what a refused one had added |
+
+An object that stays keeps its state and its numbers in each step. A new one is `unreadable`,
+with its numbers at 0. Each object comes with its use: off, disabled or on. The states
+`not-configured` and `disabled` follow from the use. The code that knows another state sets
+it with `SetState`.
+
+An owner that reads the system at intervals also finds devices that the configuration does
+not have. It calls `StartListing` before it asks the system, and `Listing.Reconcile` with
+those devices after that. An answer of false says that a commit came in between, and then the
+owner writes nothing from that listing. When the system does not answer, it calls
+`MarkUnreadable`. `FreshFor` in the declaration says how long a listing can be trusted, for
+one that never returns.
+
+`extendMetricObjects`, `settleMetricObjects` and `interfaceListing.publish` of the interfaces
+are the model.
+<!-- source: internal/core/metrics/subject_declare.go -- SubjectDeclaration, MustDeclareSubject -->
+<!-- source: internal/core/metrics/subject_objects.go -- Subject.Extend, Subject.Reconcile, Subject.StartListing, Listing.Reconcile -->
+<!-- source: internal/component/plugin/registry/registry.go -- SetMetricsRegistry -->
+<!-- source: internal/component/iface/metric_objects.go -- extendMetricObjects, settleMetricObjects -->
+<!-- source: internal/component/iface/metric_traffic.go -- trafficDeclaration, interfaceListing.publish -->
+
 ### Names From Before the Form
 
 Metrics from before 1 January 2027 are named `ze_{scope}_{subject}_{detail}`, where the scope is
@@ -156,9 +197,18 @@ verification. `./le arch metric-form report` lists those that still wait, from
 
 ### Raw Counters and Netdata Names
 
-**Raw cumulative OS/kernel and dataplane counters (`GaugeVec` with `_total`):**
-Counters read from the OS kernel (`ze_interface_*_total`,
-`ze_traffic_qdisc_*_total`, and `ze_traffic_class_*_total`) or from VPP's
+**A raw total of a subject is a counter.** The kernel and VPP count the traffic of an
+interface, and can set their count back to 0. Ze adds up what each reading gained over the
+one before, and shows that sum: what Ze has counted since the object is there. It is 0
+before the first reading, and it never falls. The first reading of an object, or of another
+device than before, adds nothing. So it is not the number that `ip -s link` prints.
+`ze show interface` and the Netdata-compatible metrics have that one.
+<!-- source: internal/core/metrics/subject_number.go -- RawTotal.Read, Subject.SetDevice -->
+<!-- source: internal/component/iface/metric_traffic.go -- trafficNumbers.write -->
+
+**Raw cumulative counters from before the form (`GaugeVec` with `_total`):**
+Counters read from the OS kernel (`ze_traffic_qdisc_*_total` and
+`ze_traffic_class_*_total`) or from VPP's
 shared-memory stats segment (`ze_vpp_error_count_total{node,reason}`) can reset
 to zero on link bounce, qdisc replace, or VPP restart and can wrap at `uint32`.
 Prometheus `Counter` values must increase monotonically within a process. Ze
@@ -166,7 +216,6 @@ therefore exports raw kernel and VPP error counters as `GaugeVec` with the
 `_total` suffix so resets do not panic and exported values match the dataplane
 counters directly. Instantaneous queue depth and byte-backlog gauges (`qlen`,
 `backlog_bytes`) carry no `_total` suffix.
-<!-- source: internal/component/iface/rate.go -- bindMetricsRegistry -->
 <!-- source: internal/component/traffic/metrics.go -- newStatsGaugeSet -->
 <!-- source: internal/component/vpp/telemetry.go -- newVPPMetrics, updateErrorMetrics -->
 
@@ -422,6 +471,8 @@ Use labels for runtime dimensions. Never encode variable data in metric names.
 | `ze_policy_route_set_refusals_total` | CounterVec | filter | bgp library chains (policychain): one per route a plugin filter failed by answering a set Ze refused (undeclared, not settable at the attachment, unknown, or of the wrong shape), whichever `on-error` then decided the route. `filter` is the chain reference, `<plugin>:<filter>` |
 | `ze_static_vpp_reply_timeouts_total` | Counter | | static: requests for a named-table route that VPP did not answer in time; a route static then did not send is not counted <!-- source: internal/plugins/static/metrics.go -- SetMetricsRegistry --> |
 | `ze_iface_backend_timeouts_total` | Counter | | iface: requests of the interface backend that VPP did not answer in time, of a commit or of anything else; a request that Ze did not send is not counted <!-- source: internal/component/iface/rate.go -- publishBackendTimeouts --> |
+| `ze_interface_state` | subject | interface, unit, about, state | iface, about `traffic`: `present`, `missing`, `disabled`, `unreadable` <!-- source: internal/component/iface/metric_traffic.go -- trafficDeclaration --> |
+| `ze_interface_bytes_total`, `ze_interface_packets_total`, `ze_interface_errors_total`, `ze_interface_drops_total` | subject, raw total | interface, unit, about, direction | iface, about `traffic`: what Ze has counted for the interface, or for a unit with a `vlan-id`, `in` and `out` <!-- source: internal/component/iface/metric_traffic.go -- trafficCounts --> |
 | `ze_iface_owned_devices` | GaugeVec | owner | iface (owned-device registry) |
 | `ze_iface_link_events_coalesced_total` | CounterVec | name | iface (link event queue) |
 | `ze_iface_carrier_resyncs_total` | CounterVec | name | iface (carrier resync) |

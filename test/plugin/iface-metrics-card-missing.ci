@@ -1,0 +1,70 @@
+# Test: a configured interface is in Prometheus while its network card is missing.
+#
+# Question: when the card of a configured interface is not there, comes, and goes
+# again, does a scrape show the interface each time, with the state that holds?
+#
+# Why a unit test cannot decide this: the unit tests give the listing by hand.
+# Only a daemon proves that the objects follow its start, that the registry of
+# the daemon shows them, and that the kernel's own listing finds the card.
+#
+# VALIDATES: spec-metrics-one-form-1-interfaces AC-2 and AC-13. The interface has
+#            its state and its numbers with no card, and under its name in the
+#            configuration with one.
+# PREVENTS: an alert on a missing card that never fires, because a card that is
+#           not there has no metric.
+#
+# KERNEL STATE THIS TEST OWNS: the dummy device zecard0.
+option=needs-linux:caps=net-admin
+option=timeout:value=90s
+
+tmpfs=stages.script:terminator=EOF_SCRIPT
+# No card yet.
+has show metrics values => ze_interface_state{about=\"traffic\",interface=\"wan0\",state=\"missing\"} 1
+has show metrics values => ze_interface_state{about=\"traffic\",interface=\"wan0\",state=\"present\"} 0
+has show metrics values => ze_interface_bytes_total{about=\"traffic\",direction=\"in\",interface=\"wan0\"} 0
+# The card comes. Its name in the kernel is in no metric of Ze's own.
+ip link add zecard0 type dummy
+has show metrics values => ze_interface_state{about=\"traffic\",interface=\"wan0\",state=\"present\"} 1
+has show metrics values => ze_interface_state{about=\"traffic\",interface=\"wan0\",state=\"missing\"} 0
+lacks show metrics values => about=\"traffic\",interface=\"zecard0\"
+# The card goes, and no line goes with it.
+ip link del zecard0
+has show metrics values => ze_interface_state{about=\"traffic\",interface=\"wan0\",state=\"missing\"} 1
+has show metrics values => ze_interface_state{about=\"traffic\",interface=\"wan0\",state=\"present\"} 0
+has show metrics values => ze_interface_bytes_total{about=\"traffic\",direction=\"in\",interface=\"wan0\"}
+say IFACE-METRICS: wan0 was in each scrape
+EOF_SCRIPT
+
+stdin=ze-conf:terminator=EOF_CONF
+telemetry {
+	prometheus {
+		enabled true
+		server primary {
+			ip 127.0.0.1
+			port $PORT2
+		}
+	}
+}
+
+bus {
+	endpoint stages {
+		external {
+			run "le test fixture reload/live-stages stages.script"
+		}
+		encoding json
+	}
+}
+
+interface {
+	backend kernel
+
+	ethernet wan0 {
+		os-name zecard0
+	}
+}
+EOF_CONF
+
+cmd=foreground:seq=1:exec=ze -:stdin=ze-conf:timeout=80s
+expect=stderr:contains=IFACE-METRICS: wan0 was in each scrape
+reject=stderr:pattern=ZE-OBSERVER-FAIL
+reject=stderr:pattern=panic

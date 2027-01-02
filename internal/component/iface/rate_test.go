@@ -210,8 +210,8 @@ func TestIfaceMetrics_BindRegistry(t *testing.T) {
 	bindMetricsRegistry(reg)
 	defer ifaceMetricsPtr.Store(nil)
 
-	if len(registered) != 17 {
-		t.Errorf("registered %d gauges %v, want 17", len(registered), registered)
+	if len(registered) != 5 {
+		t.Errorf("registered %d gauges %v, want 5", len(registered), registered)
 	}
 	// The delegated-prefix, bond and network instance gauges are named, not only counted: a count
 	// stays right when one gauge replaces another.

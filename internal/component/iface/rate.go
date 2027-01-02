@@ -2,6 +2,7 @@
 // Related: counters.go — baseline store for clear counters
 // Related: backend.go — Backend.ListInterfaces (raw kernel stats source)
 // Related: register.go — ConfigureMetrics callback and lifecycle
+// Related: metric_traffic.go — the traffic in the metrics, from the same listing
 
 package iface
 
@@ -18,18 +19,6 @@ import (
 const metricLabelName = "name"
 
 type ifaceMetrics struct {
-	rxBps     metrics.GaugeVec
-	txBps     metrics.GaugeVec
-	rxPps     metrics.GaugeVec
-	txPps     metrics.GaugeVec
-	rxBytes   metrics.GaugeVec
-	txBytes   metrics.GaugeVec
-	rxPackets metrics.GaugeVec
-	txPackets metrics.GaugeVec
-	rxErrors  metrics.GaugeVec
-	txErrors  metrics.GaugeVec
-	rxDropped metrics.GaugeVec
-	txDropped metrics.GaugeVec
 	// ownedDevices counts plugin-owned devices (macvlan) per owner. Updated
 	// by the owned-device registry (device_owner.go) on register/unregister
 	// and by the reconcile device pass.
@@ -146,18 +135,6 @@ func bindMetricsRegistry(reg metrics.Registry) {
 		return
 	}
 	m := &ifaceMetrics{
-		rxBps:        reg.GaugeVec("ze_interface_rx_bytes_per_second", "Interface RX bytes per second", []string{metricLabelName}),
-		txBps:        reg.GaugeVec("ze_interface_tx_bytes_per_second", "Interface TX bytes per second", []string{metricLabelName}),
-		rxPps:        reg.GaugeVec("ze_interface_rx_packets_per_second", "Interface RX packets per second", []string{metricLabelName}),
-		txPps:        reg.GaugeVec("ze_interface_tx_packets_per_second", "Interface TX packets per second", []string{metricLabelName}),
-		rxBytes:      reg.GaugeVec("ze_interface_rx_bytes_total", "Interface total RX bytes (raw kernel counter)", []string{metricLabelName}),
-		txBytes:      reg.GaugeVec("ze_interface_tx_bytes_total", "Interface total TX bytes (raw kernel counter)", []string{metricLabelName}),
-		rxPackets:    reg.GaugeVec("ze_interface_rx_packets_total", "Interface total RX packets (raw kernel counter)", []string{metricLabelName}),
-		txPackets:    reg.GaugeVec("ze_interface_tx_packets_total", "Interface total TX packets (raw kernel counter)", []string{metricLabelName}),
-		rxErrors:     reg.GaugeVec("ze_interface_rx_errors_total", "Interface total RX errors (raw kernel counter)", []string{metricLabelName}),
-		txErrors:     reg.GaugeVec("ze_interface_tx_errors_total", "Interface total TX errors (raw kernel counter)", []string{metricLabelName}),
-		rxDropped:    reg.GaugeVec("ze_interface_rx_dropped_total", "Interface total RX dropped (raw kernel counter)", []string{metricLabelName}),
-		txDropped:    reg.GaugeVec("ze_interface_tx_dropped_total", "Interface total TX dropped (raw kernel counter)", []string{metricLabelName}),
 		ownedDevices: reg.GaugeVec("ze_iface_owned_devices", "Plugin-owned devices (macvlan) per owner", []string{"owner"}),
 		linkEventsCoalesced: reg.CounterVec("ze_iface_link_events_coalesced_total",
 			"Carrier and router events superseded in the link queue before the worker took them", []string{metricLabelName}),
@@ -319,8 +296,8 @@ func RegisterCollectNotify(fn CollectNotifyFunc) {
 
 // rateTracker computes per-interface rates from kernel counter deltas.
 //
-// Goroutine confinement: prev, prevAt, knownNames, knownBonds, and
-// instanceCounts are accessed only by the ticker goroutine (via collect). The mutex protects
+// Goroutine confinement: prev, prevAt, knownBonds, and instanceCounts are
+// accessed only by the ticker goroutine (via collect). The mutex protects
 // rates for concurrent reads from snapshot/get.
 type rateTracker struct {
 	mu    sync.RWMutex
@@ -328,7 +305,6 @@ type rateTracker struct {
 
 	prev       map[string]InterfaceStats // ticker goroutine only
 	prevAt     time.Time                 // ticker goroutine only
-	knownNames map[string]bool           // ticker goroutine only
 	knownBonds map[bondMetricKey]bool    // ticker goroutine only
 	// instanceCounts is what collect published last. Ticker goroutine only.
 	instanceCounts map[string]int
@@ -339,7 +315,6 @@ func newRateTracker() *rateTracker {
 	return &rateTracker{
 		prev:       make(map[string]InterfaceStats),
 		rates:      make(map[string]InterfaceRate),
-		knownNames: make(map[string]bool),
 		knownBonds: make(map[bondMetricKey]bool),
 	}
 }
@@ -372,13 +347,19 @@ func (t *rateTracker) collect() {
 	defer publishBackendTimeouts()
 	b := GetBackend()
 	if b == nil {
+		markListingUnreadable()
 		return
 	}
 
+	// Before the listing, which can otherwise have the device of an older
+	// configuration for a name.
+	listing := trafficSubject.StartListing()
 	ifs, err := b.ListInterfaces()
 	if err != nil {
+		markListingUnreadable()
 		return
 	}
+	listedInterfaces.publish(listing, ifs)
 
 	now := time.Now()
 	elapsed := now.Sub(t.prevAt).Seconds()
@@ -386,7 +367,6 @@ func (t *rateTracker) collect() {
 
 	current := make(map[string]InterfaceStats, len(ifs))
 	newRates := make(map[string]InterfaceRate, len(ifs))
-	newNames := make(map[string]bool, len(ifs))
 	bondSamples := make(map[bondMetricKey]bondMetricSample)
 	newBonds := make(map[bondMetricKey]bool)
 
@@ -412,7 +392,6 @@ func (t *rateTracker) collect() {
 		}
 		stats := *info.Stats
 		current[info.Name] = stats
-		newNames[info.Name] = true
 
 		rate := InterfaceRate{
 			Name:  info.Name,
@@ -431,19 +410,15 @@ func (t *rateTracker) collect() {
 		newRates[info.Name] = rate
 	}
 
-	previousNames := t.knownNames
 	previousBonds := t.knownBonds
 
 	t.mu.Lock()
 	t.prev = current
 	t.prevAt = now
 	t.rates = newRates
-	t.knownNames = newNames
 	t.knownBonds = newBonds
 	t.mu.Unlock()
 
-	updateIfaceMetrics(newRates)
-	cleanStaleIfaceMetrics(previousNames, newNames)
 	updateBondMetrics(bondSamples)
 	cleanStaleBondMetrics(previousBonds, newBonds)
 
@@ -488,53 +463,6 @@ func (t *rateTracker) get(name string) (InterfaceRate, bool) {
 		r.Stats = &s
 	}
 	return r, ok
-}
-
-func updateIfaceMetrics(rates map[string]InterfaceRate) {
-	m := ifaceMetricsPtr.Load()
-	if m == nil {
-		return
-	}
-	for _, r := range rates {
-		m.rxBps.With(r.Name).Set(r.RxBps)
-		m.txBps.With(r.Name).Set(r.TxBps)
-		m.rxPps.With(r.Name).Set(r.RxPps)
-		m.txPps.With(r.Name).Set(r.TxPps)
-		if r.Stats != nil {
-			m.rxBytes.With(r.Name).Set(float64(r.Stats.RxBytes))
-			m.txBytes.With(r.Name).Set(float64(r.Stats.TxBytes))
-			m.rxPackets.With(r.Name).Set(float64(r.Stats.RxPackets))
-			m.txPackets.With(r.Name).Set(float64(r.Stats.TxPackets))
-			m.rxErrors.With(r.Name).Set(float64(r.Stats.RxErrors))
-			m.txErrors.With(r.Name).Set(float64(r.Stats.TxErrors))
-			m.rxDropped.With(r.Name).Set(float64(r.Stats.RxDropped))
-			m.txDropped.With(r.Name).Set(float64(r.Stats.TxDropped))
-		}
-	}
-}
-
-func cleanStaleIfaceMetrics(previousNames, currentNames map[string]bool) {
-	m := ifaceMetricsPtr.Load()
-	if m == nil {
-		return
-	}
-	for name := range previousNames {
-		if currentNames[name] {
-			continue
-		}
-		m.rxBps.Delete(name)
-		m.txBps.Delete(name)
-		m.rxPps.Delete(name)
-		m.txPps.Delete(name)
-		m.rxBytes.Delete(name)
-		m.txBytes.Delete(name)
-		m.rxPackets.Delete(name)
-		m.txPackets.Delete(name)
-		m.rxErrors.Delete(name)
-		m.txErrors.Delete(name)
-		m.rxDropped.Delete(name)
-		m.txDropped.Delete(name)
-	}
 }
 
 func updateBondMetrics(samples map[bondMetricKey]bondMetricSample) {

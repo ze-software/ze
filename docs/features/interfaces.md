@@ -638,6 +638,14 @@ member's, so neither is a candidate. `ResolveDevice` draws the same line for the
 dispatch ops: a name with no selector passes through unchanged, and a name WITH a
 selector that fails to resolve returns an error rather than the name.
 
+The **metrics** join a listing of each second with the configuration by the same rules,
+through one index by name and one by MAC. So the traffic of an aliased card counts under the
+name in the configuration, a unit with a `vlan-id` counts its own device, and an interface
+whose selector finds no single device is `missing`. The objects come with the apply and go
+with the end of the reload: see [Interface Traffic Metrics](../guide/monitoring.md#interface-traffic-metrics).
+<!-- source: internal/component/iface/metric_traffic.go -- interfaceListing.index, interfaceListing.deviceOf -->
+<!-- test: internal/component/iface/metric_traffic_test.go -- TestListingFindsTheDeviceOfTheApply -->
+
 The two settings that name a SECOND interface resolve through the same map: a bridge
 member is enslaved by the kernel device its entry selects, and a mirror sends its copy
 to the capture port's kernel device. A mirror's `ingress` or `egress` must name an

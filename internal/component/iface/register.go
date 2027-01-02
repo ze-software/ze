@@ -1032,6 +1032,7 @@ func runEngine(conn net.Conn) int {
 		if cfg.Backend == "" {
 			if nothingToConfigure(sections, cfg) {
 				log.Debug("interface config: no interface section and no named network instance, nothing to apply")
+				settleMetricObjects(cfg)
 				return nil
 			}
 			return errInterfaceNoBackendConfiguredAndNo
@@ -1055,6 +1056,7 @@ func runEngine(conn net.Conn) int {
 			return joinApplyErrors("interface config", errs)
 		}
 		activeCfg.Store(cfg)
+		settleMetricObjects(cfg) // No reload is open at a start.
 		nonBlockingNotify(unnumberedCh)
 		// A deferred apply logged its own line (applyConfig), so "applied"
 		// is said only of an apply that reached the dataplane.
@@ -1431,6 +1433,8 @@ func runEngine(conn net.Conn) int {
 		}
 
 		activeCfg.Store(cfg)
+		// Before the clients start, which write to their objects.
+		extendMetricObjects(cfg)
 		applied = undo
 		nonBlockingNotify(unnumberedCh)
 		if !applyIsOwed() {
@@ -1677,6 +1681,9 @@ func runEngine(conn net.Conn) int {
 			if hasWaitingLinks(b) {
 				notifyDataplaneRestored()
 			}
+			// A refused reload has published the config from before it again, also
+			// when its undo failed.
+			settleMetricObjects(runningConfig.Load())
 		}
 		if running := activeCfg.Load(); clientsReleased && !input.Accepted && running != nil {
 			startReleased(running)
