@@ -6,116 +6,144 @@
 | Scope | plugin |
 | Priority | P1 |
 | Subsystem | daemon |
-| Release reason | A commit that fails while it is applied is undone in no order, and LDP undoes nothing. The owner ruled on 2027-01-01 that a commit that fails leaves everything as it was. |
+| Release reason | A commit that fails while it is applied is undone in no order, so a plugin can go back onto the backend of the refused commit. The owner ruled on 2027-01-01 that a commit that fails leaves everything as it was. |
 | RFC gaps | - |
-| Depends | - |
+| Depends | `plan/release/fixes/spec-vrrp-follows-a-commit.md` lands before this one or with it ("Known Limitations") |
 | Phase | - |
 | Handoff | - |
-| Updated | 2027-01-01 |
+| Updated | 2027-01-02 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
-Every statement about the code was read on 2027-01-01. Nothing was run.
+Every statement about the code was read on 2027-01-01 or 2027-01-02. Nothing was run.
 
 ## Task
 
-Thomas ruled on 2027-01-01 (`plan/records/ruling-refused-commit-changes-nothing.md`):
+Two rulings of 2027-01-01 ask for this work.
+
+1. A plugin that a commit starts programs the kernel before the running plugins have checked the commit. Thomas was asked whether to write the spec for a proposal that ends this. He answered (typed, `plan/records/ruling-refused-commit-changes-nothing.md`):
 
 > "Yes, we should always have things left as they were if the commits fail. So we should check things beforehand to ensure that it's fine. I believe the protocol we have allows us to do multiple passes of checks if required"
 
-The author's reading for this spec, not his words: a failure that comes after the checks, during the apply, is undone to the same state. So the undo has to run in the reverse order of the applies.
+2. He was shown that his design of 2026-04-07 had been taken out of the page by a later commit, with no record that he was asked. In that design, plugins apply in the order of their dependencies and undo in the reverse order. He answered (typed, `plan/records/ruling-plugins-apply-in-dependency-order.md`):
+
+> "Put your design back where it should be and let's make sure that we have code, we follow the design which was implemented and was there initially until some one decided he knew better than me."
+
+This spec builds that order for the plugins that apply whole sections, and the undo that the first ruling needs. What is left of his design after it is under "Known Limitations".
+
+`copp` is the plugin of the block `control-plane-protection`. Its rules go into the firewall, and only the firewall of the kernel accepts them.
 
 | Defect | Producing function | What happens |
 |---|---|---|
-| Plugins that apply whole sections apply in the order of their names | `participantsWithoutOperations` (`internal/component/config/transaction/orchestrator.go`) sorts the names | A commit that changes `firewall backend` and `control-plane-protection` applies `copp` first. Its new table goes to the backend that the same commit then replaces |
-| The undo has no order | `subscribeRollback` (`internal/component/plugin/server/config_tx_bridge.go`) sends `config-rollback` in the order of the participant list. `collectRollbackAcks` then reads the answers by tier, when every undo has already run | `firewall` can go back before `copp`, which then puts its earlier table on the wrong backend |
-| Broken plugins restart dependents first | `handleRollbackAck`, called by `collectRollbackAcks` (`orchestrator.go`), restarts each plugin whose undo failed while it reads the answers, deepest tier first | When both failed, `copp` restarts on a `firewall` that is still broken, and the restart of `firewall` comes after it |
-| LDP has no undo | `runLDPEngine` (`internal/plugins/ldp/register.go`) registers no `OnConfigRollback` | A failed commit leaves LDP sending Hellos on the interfaces of the refused config |
-| LDP does not start from an apply | The same function: the start returns early without an `lsr-id`, and the apply only changes a discovery manager that exists | A commit that adds `lsr-id` to a running `ldp` block is accepted, and LDP stays silent |
+| Plugins that apply whole sections apply in the order of their names | `participantsWithoutOperations` (`internal/component/config/transaction/orchestrator.go`) sorts the names | A commit turns VPP on and moves the firewall to it. `firewall` applies before `vpp`, so VPP does not run yet. The rules wait, and Ze accepts the commit before VPP has said whether it takes them |
+| The undo has no order | `subscribeRollback` (`internal/component/plugin/server/config_tx_bridge.go`) sends `config-rollback` in the order of the participant list. `collectRollbackAcks` then reads the answers by tier, when every undo has already run | A commit removes `control-plane-protection`, moves the firewall to VPP, and fails in `ospf`. `copp` can go back before `firewall`. Its rules then go to VPP, which refuses them |
+| A broken plugin restarts too late | `handleRollbackAck`, called by `collectRollbackAcks` (`orchestrator.go`), restarts each plugin whose undo failed while it reads the answers, when every undo has already run | In the same commit, `copp` has already gone back, or failed to, when a broken `firewall` restarts under it |
+| The stop of plugins can find no order | `stopOrderGraph` (`internal/component/plugin/server/reload_dataplane_writer.go`) adds an edge from each plugin that needs the data plane to the FIB writer. The FIB writer starts after `network-instance`, which depends on `static`, `ospf` and `isis` (`registry.AddConfigNeed`) | A commit removes the network instances and `static`, and no other protocol runs, so the FIB writer leaves too. The three form a cycle, and `stopCollectedProcesses` answers an error and stops none of them. Read, not run |
 
-Goal: plugins that apply whole sections apply in the order of their dependencies. After a failure they go back in the reverse of that order: a plugin that the config keeps goes back before the plugins it depends on, and a plugin that the commit removed goes back after them. A plugin that has to restart does so after the plugins it depends on. LDP starts and stops with the config of a commit, and after a failed commit it is what it was before, its entries in the kernel or VPP included.
+Goal: plugins that apply whole sections apply in one order ("One order"). First come the plugins that the commit stops and that nothing else needs, then the others by their dependencies, then the routing protocols, and last what the commit stops and a kept plugin used. After a failure they go back in the reverse of that order, one at a time. A plugin that cannot go back restarts before the next one goes back.
 
-Not in this spec, because it concerns commits that succeed: LDP gives no label to the prefixes of an interface that a commit adds, and changes no Hello timer on an interface that already runs (`discoveryManager.reconcile`).
+Not in this spec:
+- Plugins whose undo puts nothing back. This spec asks them to go back in their place in the order, and they keep what they applied. LDP is one (`plan/release/fixes/spec-ldp-follows-a-commit.md`). `ddos-local` (`pendingConfig.rollback` in `internal/plugins/ddos/local/register.go`), `vrrp` and `ntp` are others: their undo only drops the config that waits for its apply. VRRP has its own spec (`plan/release/fixes/spec-vrrp-follows-a-commit.md`). No spec owns the other two ("Known Limitations").
+- VRRP in a commit that moves its interface to another device, such as one that takes VPP away. It is the work of the same spec ("Known Limitations").
+- A commit that the hub rejects after every plugin accepted it. Its way back is the work of `plan/release/fixes/spec-refused-commit-changes-nothing-3-start-on-the-running-config.md`, and stays as it is today ("Known Limitations").
 
 ## Required Reading
 
-- [ ] `docs/architecture/config/transaction-protocol.md` - phases, rollback, dependency waiting
-  → Constraint: a handler whose apply fails undoes its own part before it answers. The SDK calls `OnConfigRollback` only for an apply that was accepted.
+- [ ] `docs/architecture/config/transaction-protocol.md` - "Design decisions", phases, rollback, "Apply order" of section 3, dependency waiting
+  → Decision: a plugin applies after every plugin it depends on has finished, and goes back before them. Plugins that do not depend on each other can apply at the same time. This spec departs from it in four cases ("Documents departed from").
+  → Constraint: a plugin marked broken restarts before the plugins it depends on go back ("CodeBroken restarts happen between tiers"). The page of 2026-04-07 (`4c17ad0b34`) has the same sentence.
+  → Constraint: a handler whose apply fails undoes its own part before it answers. The SDK calls `OnConfigRollback` only for an apply that was accepted, or that answered `sdk.ErrRunningConfigLost`.
 - [ ] `docs/architecture/config/apply-ordering.md` - where a section apply sits
-  → Constraint: interfaces, management, section applies, then routing by distance. This spec orders only the section applies among themselves.
+  → Constraint: interfaces, management, section applies, then routing by distance. This spec orders the section applies among themselves. Of the plugins that leave, some apply as the first sections, and the others after routing.
 - [ ] `docs/architecture/plugin/plugin-system.md` - "Dependencies"
   → Decision: the graph of `Dependencies`, `OptionalDependencies` and `StartAfter`, with the labels of the processes, already orders starts and stops.
-- [ ] `docs/architecture/ldp/mpls-ldp.md` - "LDP names no forwarding writer", "local label exhaustion refuses the FEC", "reconcile discovery, do not restart the engine"
-  → Constraint: the kernel or VPP holds entries of LDP. At its start LDP asks the FIB writer for one MPLS pop for each prefix it gives a label (`ldpFIB.programPop`), and the labels of its neighbors go to `sysrib`. Its undo has to take out both.
-  → Constraint: a local label is never freed, so that no label means two prefixes. An undo stops giving the label out, and keeps it for the same prefix.
-  → Constraint: a commit that only adds or removes an interface leaves the sessions of the others up. So the engine restarts only for another `lsr-id` or transport address.
+- [ ] `docs/architecture/config/yang-config-design.md` - "Design decisions"
+  → Constraint: no config word, no check and no editor behavior changes.
+- [ ] `docs/architecture/firewall/README.md` - "Multi-owner table registry and ownership rules", "Engine lifecycle and configuration pipeline"
+  → Constraint: each apply of the firewall checks the tables of every plugin together. So rules that the new backend refuses have to leave before the firewall moves to it.
 
 ## Current Behavior
 
 **Source files read:**
 - [ ] `internal/component/config/transaction/orchestrator.go` - `operationNodes`, `participantsWithoutOperations`, `rollBackWithin`, `collectRollbackAcks`, `tierFn`
-- [ ] `internal/component/config/transaction/solver.go` - `appendSectionNodes` keeps the order in which the section nodes arrive
-- [ ] `internal/component/plugin/server/config_tx_bridge.go` - `subscribeRollback`, `dispatchRollback`
+- [ ] `internal/component/config/transaction/solver.go` - `placeZone3Nodes` puts the section nodes of routing protocols after the others. It keeps the order in which the others arrive, itself or through `appendSectionNodes` when no protocol routes
+- [ ] `internal/component/config/transaction/executor.go` - `Execute` applies one node at a time, `applySection`, `rollbackApplied`
+- [ ] `internal/component/plugin/server/config_tx_bridge.go` - `subscribePhase`, `subscribeRollback`, `dispatchRollback`
 - [ ] `internal/component/plugin/server/reload.go` - `affected` follows `AllProcesses`
-- [ ] `internal/component/plugin/server/reload_compensation.go` - `restoreReload` runs the way back as a transaction
+- [ ] `internal/component/plugin/server/reload_compensation.go` and `internal/component/plugin/server/reload_recovery_schedule.go` - `restoreReload` first starts the plugins that the rejected commit had stopped (`runRecoverySchedule`), on the earlier config. It runs a transaction only after that, and returns before it when a start fails
 - [ ] `internal/component/plugin/server/startup.go` - `selectedPluginGraph`
-- [ ] `internal/component/firewall/engine.go` - `resolveReloadBackend`, the apply and its undo
-- [ ] `internal/plugins/ldp/register.go` - the handlers, what the start does, and the stop at the end of `runLDPEngine`
-- [ ] `internal/plugins/ldp/fib.go` - `programPop`, `removePop`, `withdrawAllPeerBindings`, `replay`
-- [ ] `internal/plugins/ldp/discovery_manager.go` - `reconcile`
-- [ ] `internal/plugins/ldp/register_reload_conformance.go` - a fixture that holds a copy of them
+- [ ] `internal/component/vpp/operation.go` - `decomposeVPPOperations`: VPP applies by its section, except when a running VPP has to restart. Then it applies as `apply-vpp-startup`, before the interfaces
+- [ ] `internal/component/vpp/startup_lifecycle.go` and `internal/component/vpp/vpp.go` - `Install` stops VPP and waits for its manager. When Ze starts VPP itself, the last step of that manager (`runWithOps`, `unbindAll`) gives the cards back to Linux, so they are back when the apply of `vpp` answers. `Install` records the settings that it applied last (`setActiveVPPSettings`). They do not say whether Ze stopped a VPP ("What leaves after VPP has stopped")
+- [ ] `internal/component/vpp/stopforcommit.go`, `internal/plugins/systemd/vppunit.go` and `internal/plugins/systemd/vppcard.sh` - when systemd runs VPP, its unit gives the cards back: `ExecStopPost` runs the card helper as root, and `cmd_stop` of the helper binds each card to its earlier driver. `stopVPPUnit` waits until the unit has ended (`awaitVPPUnitEnd`), which is after `ExecStopPost`. So here too the cards are back when the apply of `vpp` answers. A card that the helper cannot give back stays with `vfio-pci`. The unit then ends as failed, `vppUnitEnded` takes that as ended, and the commit goes on, as today
+- [ ] `internal/plugins/static/inject.go` and `internal/plugins/static/locrib.go` - `applyRoutesLocked` skips a route whose next hop names an interface that is not there (`checkNextHopResolvable`), until the next apply
+- [ ] `internal/component/ike/dataplane/vpp.go` - `newVPPBackend` fails when VPP does not run
+- [ ] `internal/plugins/firewall/vpp/verify.go` and `internal/plugins/firewall/vpp/classify.go` - `verifyAction` refuses `counter`, and `soleLimit` refuses a limit that matches what is over its rate
+- [ ] `internal/component/plugin/server/reload_dataplane_writer.go` - `collectReloadStopProcesses` and `keepRequiredProcesses` say what a commit stops, and `stopOrderGraph` orders it
+- [ ] `internal/component/firewall/engine.go` - `resolveReloadBackend`, the apply and its undo, and `configureAfterFlush`, which gives the tables of the other plugins back after a restart of the firewall
+- [ ] `internal/component/iface/config_apply.go`, `internal/component/iface/restored.go` and `internal/component/iface/register.go` - the owed apply, the four reasons that set it, who hears its end, and `vppWaits`
+- [ ] `internal/component/iface/backend_switch.go` and `internal/component/iface/instance_undo.go` - `switchBack`, the undo of a commit that changed the backend. It applies the earlier config measured against itself, and tells no follower
+- [ ] `internal/plugins/fib/vpp/register.go`, `internal/plugins/static/restored.go`, `internal/component/ike/dataplane/vpp_restored.go`, `internal/plugins/vrrp/vpp/driver.go` and `internal/component/l2tp/plugins/pppoe-vpp/lifecycle.go` - what each follower of the interfaces does when it is told
+- [ ] `internal/component/traffic/register.go`, `internal/component/traffic/reapply.go` and `internal/component/traffic/leave.go` - what a commit, a start and a reapply do with each error of the backend
+- [ ] `internal/plugins/traffic/vpp/backend_linux.go` and `internal/plugins/traffic/vpp/restored_linux.go` - `applyAll` refuses a missing interface, and the backend hears when the interfaces are back
 
 **Behavior to preserve:**
-- The place of the section applies between management and the routing protocols, and the one-second stagger
-- Sessions of LDP that a commit does not change stay up
+- For the plugins that are kept or that arrive: the section applies come between management and the routing protocols, and one second lies between two routing protocols
 - One `config-rollback` for each participant, and the `Rollback:` lines of the answer
+- A commit that removes `control-plane-protection` and moves the firewall to VPP is accepted, as today
 
 **Behavior to change:**
-- The order of the section applies, of each `config-rollback`, and of the restart of broken plugins
-- What an apply and a rollback do in LDP
+- The order of the section applies, of each `config-rollback`, of the restart of broken plugins, and of the stop of plugins
+- What the VPP backend of `traffic` answers for a missing interface while the interfaces wait for VPP, and the text of that warning
+- When VPP stops in a commit that removes `vpp` or sets `vpp enabled false`
+- What the VPP backends of the firewall and of `traffic` answer when they have to take everything out of a VPP that Ze has stopped
+- What the interface component does when the undo of a commit goes back to VPP: it makes all its interfaces when VPP has started again, and tells its followers
 
 ## Existing Mechanisms
 
 | Mechanism | Where (file + symbol, or page + section) | What it does today | This spec (extends, replaces, or does not apply, with the reason) |
 |-----------|------------------------------------------|--------------------|-------------------------------------------------------------------|
-| The startup graph | `internal/component/plugin/server/startup.go` `selectedPluginGraph`; `registry.TopologicalGraphTiers` | Orders starts, stops and restarts | Extends: it also orders the section applies and their undo |
-| The order by name | `internal/component/config/transaction/orchestrator.go` `participantsWithoutOperations` | Sorts the names | Replaced. The name decides only inside one tier |
-| The tiers of the rollback answers | The same file, `tierFn`, `collectRollbackAcks` | Computes tiers from registration names, and waits by tier | Replaced: deleted, because the undo itself now runs in order. A second order could disagree with the first |
-| `Produces` and `Consumes` | `docs/architecture/config/transaction-protocol.md`, "Derived edges: produces and consumes" | Orders operations by the resources they declare | Does not apply: a section apply names no resource, and `Dependencies` already says that `copp` needs the firewall |
-| The way back of a rejected reload | `internal/component/plugin/server/reload_compensation.go` `restoreReload` | Runs a transaction from the new config to the old one | Reused: it builds its participants with the same function, so it gets the order of its own target |
-| Restart of a broken plugin | `internal/component/config/transaction/orchestrator.go` `handleRollbackAck` | Restarts it between two tiers of answers | Replaced: it records the answer, and the restarts come after the last one, in the order that the config from before the commit asks for |
-| The stop of LDP | `internal/plugins/ldp/register.go`, the function that `runLDPEngine` defers; `OnBye` | Ends the sessions and the replay subscription, withdraws the labels of the neighbors, and removes each pop (`removePop`) | Extends: the apply and the rollback call it too. It also gains what an engine that runs on needs: the end of discovery and of the connects that run, and an empty neighbor table |
-| LDP discovery manager | `internal/plugins/ldp/discovery_manager.go` `reconcile` | Starts and stops discovery per interface | Reused by the apply and by the rollback |
+| The startup graph | `internal/component/plugin/server/startup.go` `selectedPluginGraph`; `registry.PluginGraph`; `registry.TopologicalGraphTiers` | Orders starts, and the stop of the daemon. The stop of the plugins that a reload removes uses it with one more edge, from each plugin that needs the data plane to the FIB writer (`stopOrderGraph`) | Extends: one function makes the list for the section applies, their undo and the stop of the plugins that leave. It replaces `stopOrderGraph`, and keeps its edge where that edge closes no cycle ("The graph") |
+| The order by name | `internal/component/config/transaction/orchestrator.go` `participantsWithoutOperations` | Sorts the names | Replaced. The name decides only where no dependency does |
+| The tiers of the rollback answers | The same file, `tierFn`, `collectRollbackAcks` | Looks the names of the processes up as registration names, and waits by tier | Replaced: `tierFn` is deleted, and the undo walks the list of the server. A second order could disagree with the first |
+| `Produces` and `Consumes` | `docs/architecture/config/transaction-protocol.md`, "Derived edges: produces and consumes" | Orders operations by the resources they declare | Does not apply: a section apply names no resource, and `Dependencies` already says that `fib-vpp` needs `vpp` |
+| The way back of a rejected reload | `internal/component/plugin/server/reload_compensation.go` `restoreReload`, `restoreOriginalJournals` | Starts the plugins that the rejected commit stopped, on the earlier config. Then it runs a transaction from the new config to the old one | Does not apply: what goes wrong there goes wrong before that transaction, and child 3 owns it ("Known Limitations"). The transaction gets a list from the same function as any other |
+| Restart of a broken plugin | `internal/component/config/transaction/orchestrator.go` `handleRollbackAck` | Restarts it between two tiers of answers, when every undo has already run | Reused: the next plugin now goes back after it, so the restart comes before its dependencies go back, as the design says |
+| What a commit stops | `internal/component/plugin/server/reload_dataplane_writer.go` `collectReloadStopProcesses`, `keepRequiredProcesses` | Names the plugins that no section and no kept plugin needs. A kept plugin keeps what it names in `Dependencies`, the FIB writer excepted | Reused: its answer says which plugins leave |
+| The groups of the solver | `internal/component/config/transaction/solver.go` `placeZone3Nodes` | Puts the sections that do not route first, and then one group for each distance | Extends: one more group at the end, for the last part of the list |
+| The wait for a VPP that is not connected | `internal/component/iface/config_apply.go` `applyConfig`, `applyIsOwed`, `oweFullApply`, `oweLatePortApply`; `internal/component/iface/restored.go` `FollowDataplaneRestored`; `internal/component/traffic/reapply.go` `ReapplyBackend`, `raisePendingTraffic`; `internal/component/traffic/backend.go` `ErrBackendNotReady` | The interfaces wait for VPP, and `traffic` applies again when they are there. Until then it warns that VPP is not connected | Extends, for the cure of R-7: `traffic` can ask whether the interfaces wait, and the warning has a second reason |
+| The operation of `vpp` | `internal/component/vpp/operation.go` `decomposeVPPOperations`, `vppOperationDecls` | `vpp` says by an operation that a running VPP has to restart before the interfaces apply | Extends, for R-5: a second operation says that VPP stops |
+| The settings of the VPP that Ze runs | `internal/component/vpp/show_status.go` `setActiveVPPSettings`, `getActiveVPPSettings` | Tell `show vpp` what the last apply of `vpp` asked for | Extends, for R-9: `vpp` also records that Ze has stopped VPP, and the VPP backends of the firewall and of `traffic` can ask for that. The settings alone do not answer it |
+| The way back to the earlier backend | `internal/component/iface/backend_switch.go` `switchBack`, `leaveBackend`; `internal/component/iface/commit_step.go` `dataplaneEpoch`; `internal/component/iface/config_apply.go` `oweFullApply`; `internal/component/iface/restored.go` `notifyDataplaneRestored` | The undo of a commit that changed the backend applies the earlier config to the backend before. A restart of VPP makes every interface again and tells the followers, but only while the config is on VPP | Extends, for R-11: the way back does both too, when VPP has started again in between |
+| A reload that brings an earlier config back | `internal/component/config/transaction` `ReloadOrigin` | Says why a reload runs: an operator, a rejected commit, or the end of a confirm window | Reused, for a graph with a cycle ("The undo") |
 
 ## Design documents
 
 | Document | Section | Derived from | Binding statement | Verdict | How this design stands against it |
 |----------|---------|--------------|-------------------|---------|-----------------------------------|
-| `docs/architecture/config/transaction-protocol.md` | Design decisions | decision of 2027-01-01 | "A commit or a reload that fails leaves everything as it was" | agrees | A failed apply is undone in the reverse order, and LDP takes part |
+| `docs/architecture/config/transaction-protocol.md` | Design decisions | decision of 2027-01-01 | "A commit or a reload that fails leaves everything as it was, so everything is checked before anything is changed. Thomas said (typed): "Yes, we should always have things left as they were if the commits fail. So we should check things beforehand to ensure that it's fine. I believe the protocol we have allows us to do multiple passes of checks if required". The rest of this row is the main session's reading, not his words: the rule holds for the kernel, VPP and every plugin, a plugin that the commit starts included; a check has no side effect, so a further pass is added where one pass cannot see everything; and a failure during the apply is undone to the same state" | departs | The new order makes VPP refuse a return that works today: one that moves the firewall back to VPP while the DDoS protection, or `anomaly shape`, still has a rule in it (R-3). The rejected commit then stays in part. It is under "Documents departed from". For the rest, this spec does one part of the decision: when a plugin fails while it applies, all are asked to go back, in the reverse order. Two parts stay as they are today, and child 3 does them: a plugin that the commit starts acts before the checks, and a commit that the hub rejects after every plugin accepted it can stay in part. Some plugins put nothing back when they are asked ("Known Limitations") |
+| `docs/architecture/config/transaction-protocol.md` | Design decisions | decision of 2026-04-07 | "Plugins apply a configuration change in the order they depend on each other, and undo it in the reverse order. A plugin starts to apply only after the plugins it depends on have finished. Plugins that do not depend on each other can apply at the same time. This is the design of 2026-04-07. On 2027-01-01 Thomas ordered (typed): "Put your design back where it should be and let's make sure that we have code, we follow the design". The wording of the order is the one of the page of 2026-04-07, shortened by the main session" | departs | The plugins that are kept or arrive apply dependencies first, and every undo is the reverse. Four groups apply before something they depend on, which the decision forbids: BGP filters before BGP, other kept plugins before the routing protocol they depend on, plugins that the commit stops ("One order"), and what lets go of a VPP that the commit takes away. All four are under "Documents departed from" |
+| `docs/architecture/config/transaction-protocol.md` | Apply order | `internal/component/config/transaction` | "(`registry.TopologicalTiers`). Plugins in tier 0 have no dependencies in the" | agrees | Part 2 of the list comes from the three kinds of edge that this function reads. The server makes the list, because it knows which registration each process runs |
+| `docs/architecture/config/transaction-protocol.md` | Apply order | `internal/component/config/transaction` | "sections by participant name. So the deadline above is the sum of all budgets." | agrees | The sections get the order of the list. One node still applies at a time, so the deadline stays the sum |
 | `docs/architecture/config/transaction-protocol.md` | 1. Design Principles | `internal/component/config/transaction` | "The engine does not manage per-plugin dependency graphs at runtime." | departs | The engine orders the section applies by the graph it already has for starts and stops |
 | `docs/architecture/config/transaction-protocol.md` | Phase 2: Apply | `internal/component/config/transaction` | "the engine does not track inter-plugin" | departs | The same |
-| `docs/architecture/config/transaction-protocol.md` | Phase 3: Rollback (conditional) | `internal/component/config/transaction` | "Drains rollback acks in reverse dependency-tier order" | departs | The plugins also get the event in that order |
-| `docs/architecture/config/transaction-protocol.md` | 1. Design Principles | `internal/component/config/transaction` | "The engine drains rollback acks in reverse dependency-tier order." | departs | It sends the rollback in that order, one plugin after the other, so the answers come in it |
-| `docs/architecture/config/transaction-protocol.md` | Phase 3: Rollback (conditional) | `internal/component/config/transaction` | "CodeBroken restarts happen between tiers so a plugin marked broken is" | departs | The restarts come after every undo, and a plugin restarts after the plugins it depends on |
-| `docs/architecture/config/transaction-protocol.md` | 14. Failure Modes | `internal/component/config/transaction` | "Engine restarts plugin once via 5-stage protocol between rollback tiers." | departs | The same |
-| `docs/architecture/config/transaction-protocol.md` | Rollback ordering | `internal/component/config/transaction` | "Rollback acks are collected in reverse" | departs | The rollback itself goes out in that order. Operations still go back before sections |
-| `docs/architecture/ldp/mpls-ldp.md` | Decision: local label exhaustion refuses the FEC | `internal/plugins/ldp` | "1048575, and local labels are never freed." | agrees | An undo keeps the label for its prefix, and only stops giving it out |
-| `docs/architecture/ldp/mpls-ldp.md` | Decision: reconcile discovery, do not restart the engine | `internal/plugins/ldp` | "alternative, restarting the whole engine, was rejected because it disturbs" | agrees | A change of interfaces still uses `reconcile`. Only another `lsr-id` or transport address restarts the engine, because a session keeps the old one |
-| `docs/architecture/ldp/mpls-ldp.md` | Decision: LDP names no forwarding writer | `internal/plugins/ldp` | "`mplsfib.ApplyReplay`, so a writer that opens after LDP started, or after VPP" | agrees | The stop ends this replay before it removes the pops, as the stop of the engine does today |
-| `docs/architecture/config/transaction-protocol.md` | 9. Dependency Waiting | `internal/component/config/transaction` | "Dependency TIERS still decide the order" | departs | The order decides the applies too. A plugin can still wait for an event of another one |
-| `docs/architecture/config/transaction-protocol.md` | Decomposition ownership | `internal/component/config/transaction` | "ordered by participant name" | departs | Ordered by the graph, then by name |
-| `docs/architecture/config/apply-ordering.md` | The decisions | `internal/component/config/transaction` | "Two coarse nodes are ordered against each other by participant name." | departs | The page's reason is that nothing ordered them. The dependency of `copp` on the firewall does |
+| `docs/architecture/config/transaction-protocol.md` | Phase 3: Rollback (conditional) | `internal/component/config/transaction` | "Drains rollback acks in reverse dependency-tier order" | agrees | The undo of a plugin now also starts only when the plugins that depend on it have answered |
+| `docs/architecture/config/transaction-protocol.md` | 1. Design Principles | `internal/component/config/transaction` | "The engine drains rollback acks in reverse dependency-tier order." | agrees | The same |
+| `docs/architecture/config/transaction-protocol.md` | Phase 3: Rollback (conditional) | `internal/component/config/transaction` | "CodeBroken restarts happen between tiers so a plugin marked broken is" | agrees | It becomes true: today every undo has run before the first restart |
+| `docs/architecture/config/transaction-protocol.md` | 14. Failure Modes | `internal/component/config/transaction` | "Engine restarts plugin once via 5-stage protocol between rollback tiers." | agrees | The same |
+| `docs/architecture/config/transaction-protocol.md` | Rollback ordering | `internal/component/config/transaction` | "Rollback acks are collected in reverse" | agrees | The undo runs in that order too. Operations still go back before sections |
+| `docs/architecture/config/transaction-protocol.md` | 9. Dependency Waiting | `internal/component/config/transaction` | "The order in which plugins apply comes from their dependencies (section 3," | agrees | This spec builds it for sections. A plugin can still wait for an event of another one |
+| `docs/architecture/config/transaction-protocol.md` | Decomposition ownership | `internal/component/config/transaction` | "operations complete. Today it orders them by participant name, which departs from the" | agrees | The code stops departing from the design, and the sentence goes |
+| `docs/architecture/config/apply-ordering.md` | The decisions | `internal/component/config/transaction` | "Two coarse nodes are ordered against each other by their dependencies: a plugin" | agrees | `vpp` applies before `firewall`. The four groups that do not follow it are the departure from the row of 2026-04-07. The name decides only where no dependency does |
 | `docs/architecture/plugin/plugin-system.md` | Dependencies | `internal/component/plugin/server` | "drives cycle preflight, phase promotion, per-phase handshakes, and reverse-order" | agrees | The same graph, with one more use |
-| `docs/architecture/hub-architecture.md` | Design decisions | decision of 2026-12-14 | "The three ordering decisions of 2026-12-13 govern configuration apply order on boot, recovery and live commits." | agrees | The section applies keep their place |
+| `docs/architecture/hub-architecture.md` | Design decisions | decision of 2026-12-14 | "The three ordering decisions of 2026-12-13 govern configuration apply order on boot, recovery and live commits." | agrees | What is kept or arrives keeps its place around routing. Only plugins that the commit stops move, before or behind it, and they start nothing |
 | `docs/architecture/hub-architecture.md` | Design decisions | decision of 2026-12-13 | "Start interfaces first, then configured SSH independently of BGP" | agrees | The same |
-| `docs/architecture/hub-architecture.md` | Design decisions | decision of 2026-12-13 | "Start eligible routing protocols in ascending order of configured `rib distance`." | agrees | Routing nodes are not reordered |
-| `docs/architecture/core-design.md` | Design decisions | decision of 2026-12-14 | "Keep existing plugin failure handling." | agrees | No plugin declares anything new |
-| `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-26 | "A reload whose config cannot be served stays refused as a whole, and the running services keep what they serve." | agrees | The running services get back what they served |
-| `docs/architecture/plugin/component-boundaries.md` | Design decisions | decision of 2026-10-21 | "the code should only import subsystem/plugin which are used" | agrees | The transaction package is given the order, and drops its use of the registry |
-| `standards/rfc/short/rfc5036.md` | Compliance Checklist | `internal/plugins/ldp` | "[RFC5036-3.5.2-1] [MUST] A value of 0 means use the default, which is 15 seconds for Link Hellos and 45 seconds for Targeted Hellos. (§3.5.2)" | agrees | Hellos keep their content and their timers. Only the interfaces they go out on follow the config |
+| `docs/architecture/hub-architecture.md` | Design decisions | decision of 2026-12-13 | "Start eligible routing protocols in ascending order of configured `rib distance`." | agrees | The protocols that are kept or arrive keep that order. One that leaves starts nothing, and applies before or after them |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-12-14 | "Keep existing plugin failure handling." | agrees | What Ze does with a plugin that fails does not change, only when it restarts one. `vpp`, which declares an operation today, gets a second one. No other plugin has to declare anything |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-26 | "A reload whose config cannot be served stays refused as a whole, and the running services keep what they serve." | agrees | After a failed apply the running services get back what they served. A rejection after the last apply is the work of child 3 |
+| `docs/architecture/plugin/component-boundaries.md` | Design decisions | decision of 2026-10-21 | "the code should only import subsystem/plugin which are used" | agrees | The transaction package is given the order, and drops its use of the registry. The VPP backend of `traffic` asks the interface component whether it waits, which is a state of that component and not its config |
 | `docs/architecture/hub-architecture.md` | Design decisions | decision of 2027-01-01 | "A Ze that runs as root on its own store refuses a change that sets" | agrees | That refusal comes at a check, before any apply |
 | `docs/architecture/hub-architecture.md` | Design decisions | decision of 2026-12-13 | "Start configured SSH without waiting for VPP" | agrees | Management applies before the section applies, as today |
-| `docs/architecture/hub-architecture.md` | Design decisions | decision of 2026-12-13 | "Stagger eligible routing protocol starts by" | agrees | The stagger does not change |
+| `docs/architecture/hub-architecture.md` | Design decisions | decision of 2026-12-13 | "Stagger eligible routing protocol starts by" | agrees | The second stays between the protocols that are kept or arrive. One that leaves does not start, so it waits for none |
 | `docs/architecture/hub-architecture.md` | Design decisions | decision of 2026-12-14 | "Order BGP in the routing configuration apply" | agrees | The distance of BGP does not change |
 | `docs/architecture/plugin/plugin-system.md` | Design decisions | decision of 2026-12-25 | "runs as one VRF-aware process serving all network instances (Option B2)" | agrees | The order is one for each process, and no process is added |
 | `docs/architecture/plugin/plugin-system.md` | Design decisions | decision of 2026-12-01 | "With no daemon running, a command that parses" | agrees | The daemon runs in every path of this spec |
@@ -133,7 +161,7 @@ Not in this spec, because it concerns commits that succeed: LDP gives no label t
 | `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` | Design decisions | decision of 2026-12-14 | "The 2026-12-13 cross-table row above is narrowed" | agrees | No set changes |
 | `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-29 | "The two rows of 2026-11-26 above hold for the additional services only." | agrees | It is about a boot, which does not change |
 | `docs/architecture/core-design.md` | Design decisions | decision of 2027-01-01 | "Traffic that the configuration sends through a tunnel goes through the tunnel, or Ze drops it." | agrees | What IPsec applies does not change |
-| `docs/architecture/core-design.md` | Design decisions | decision of 2026-12-14 | "Requiring new declarations or a management-only recovery mode for policy groups, source lists or configuration ordering." | agrees | The order comes from declarations that exist |
+| `docs/architecture/core-design.md` | Design decisions | decision of 2026-12-14 | "Requiring new declarations or a management-only recovery mode for policy groups, source lists or configuration ordering." | agrees | The order comes from declarations that exist. `vpp` declares an operation today, and gets a second one. No other plugin has to declare anything |
 | `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-23 | "A commit fails when it configures a feature" | agrees | The general checks give that refusal first, as today |
 | `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-23 | "A configuration that holds such a mismatch is" | agrees | The verdict does not change |
 | `docs/architecture/core-design.md` | Design decisions | decision of 2026-11-23 | "The VPP firewall verifier, not a YANG annotation," | agrees | The verifier does not change |
@@ -304,7 +332,7 @@ Not in this spec, because it concerns commits that succeed: LDP gives no label t
 | `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-27 | "clears a shared draft that Ze cannot read" | agrees | The editor does not change |
 | `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-27 | "confirms a discard that Ze stopped" | agrees | The editor does not change |
 | `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2026-12-27 | "Resuming a session that clashes with the current" | agrees | The editor does not change |
-| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2027-01-01 | "exchanges heartbeats over the SSH connection of the session" | agrees | Its rollback is a reload to the earlier config, which gets the order of that config |
+| `docs/architecture/config/yang-config-design.md` | Design decisions | decision of 2027-01-01 | "exchanges heartbeats over the SSH connection of the session" | agrees | Its rollback is a reload to the earlier config, which gets the same order. The one return that VPP refuses is a departure from the decision on a commit that fails, and stands there |
 | `docs/architecture/config/syntax.md` | Design decisions | decision of 2026-12-04 | "The short form at the edge of the tree is a" | agrees | No config text changes |
 | `docs/architecture/config/syntax.md` | Design decisions | decision of 2026-12-04 | "A list the printer groups into one multi-entry" | agrees | No config text changes |
 | `docs/architecture/config/syntax.md` | Design decisions | decision of 2026-12-05 | "A validation hint whose line is the line that" | agrees | No config text changes |
@@ -313,71 +341,329 @@ Not in this spec, because it concerns commits that succeed: LDP gives no label t
 | `docs/architecture/config/syntax.md` | Design decisions | decision of 2026-12-18 | "`connection md5` of a BGP peer, a group and" | agrees | No config word changes |
 | `docs/architecture/config/syntax.md` | Design decisions | decision of 2026-12-23 | "A BGP configuration where the address of a single" | agrees | That refusal comes at a check, before any apply |
 | `docs/architecture/config/syntax.md` | Design decisions | decision of 2026-12-25 | "A duplicate watchdog route, or a watchdog route" | agrees | It is about a boot, which does not change |
+| `docs/architecture/traffic/fw-7-traffic-vpp.md` | Recording config on a missing connection | `internal/component/traffic` | "When VPP is not connected at the start of `Apply`, the VPP backend returns" | agrees | That case stays. The same error gains a second case: VPP is connected, and the interface is still to come |
+| `docs/architecture/traffic/fw-7-traffic-vpp.md` | An interface that cannot be served | `internal/component/traffic` | "Such an interface fails a commit as a whole. It fails no start of Ze, no undo and" | departs | A commit is accepted while the interfaces wait for VPP. An interface that is missing while nothing waits still fails it |
+| `docs/architecture/traffic/fw-7-traffic-vpp.md` | Leaving the backend | `internal/component/traffic` | "none: not connected, no reply in time, or a broken connection" | departs | The page reports limits that can still be in VPP in each of these cases. When Ze itself has stopped VPP, none can be there, and Ze reports none |
+| `docs/architecture/iface/management.md` | A config apply places the interfaces around the creation of the devices | `internal/component/iface` | "before, applies the previous config to it, and drops the undo of every other operation." | agrees | It stays so. When VPP has started again since the commit, that apply makes every interface, and the followers are told after it |
+| `docs/features/interfaces.md` | VPP (opt-in, via GoVPP) | `internal/component/iface` | "each is applied again once this pass has ended, even when it failed, because the" | agrees | The same now holds after an undo that went back to VPP |
+| `docs/features/interfaces.md` | Design decisions | decision of 2026-11-22 | "`ze init` claims every discovered device by default" | agrees | `ze init` does not change |
+| `docs/features/interfaces.md` | Design decisions | decision of 2026-11-22 | "`ze init --confirm` takes only an explicit answer" | agrees | `ze init` does not change |
+| `docs/features/interfaces.md` | Design decisions | decision of 2026-12-06 | "MAC address, and interface/IP migration are declarative" | agrees | No command changes |
+| `docs/architecture/bgp/interface-event-reactions.md` | Design decisions | decision of 2026-12-02 | "Ze excludes BGP route-flap dampening (RFC 2439)" | agrees | No route advertisement changes |
+| `docs/architecture/bgp/interface-event-reactions.md` | Design decisions | decision of 2026-11-22 | "Interface and neighbor change re-advertisement runs" | agrees | No route advertisement changes |
+| `docs/architecture/bgp/interface-event-reactions.md` | Design decisions | decision of 2026-11-30 | "The unit of an interface or neighbor change re-advertisement" | agrees | No route advertisement changes |
+| `docs/architecture/bgp/interface-event-reactions.md` | Design decisions | decision of 2026-11-30 | "A peer's link scope is published by the watch fan-out" | agrees | What BGP reads of an interface does not change |
+| `docs/architecture/bgp/interface-event-reactions.md` | Design decisions | decision of 2026-12-24 | "A commit that removes an address BGP uses is refused." | agrees | That refusal comes at a check, before any apply |
+| `docs/architecture/bgp/interface-event-reactions.md` | Design decisions | decision of 2026-12-24 | "The loss of its local address does not stop an established session." | agrees | How BGP follows an address does not change |
+| `docs/architecture/iface/logical-name-resolution.md` | Design decisions | decision of 2027-01-01 | "The factory MAC address identifies a network card, and a name never does" | agrees | How Ze finds a card does not change |
+| `docs/architecture/iface/logical-name-resolution.md` | Design decisions | decision of 2027-01-01 | "A protocol names an interface that the configuration declares" | agrees | No name of the operating system is accepted in a new place |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-11-23 | "Ze refuses to run VPP unmanaged." | agrees | How Ze starts and restarts VPP does not change |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-11-23 | "Ze knows how to manage and restart an external VPP" | agrees | How Ze starts and restarts VPP does not change |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-11-23 | "After a failure, when the VPP process is alive, forwarding continued" | agrees | How Ze recovers a VPP does not change |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-11-23 | "Ze reflects it in its own model and makes sure IGP and BGP peers are updated" | agrees | How Ze recovers a VPP does not change |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-11-23 | "One timer: the alive test and the loss declaration use the same time" | agrees | How Ze recovers a VPP does not change |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-11-23 | "As soon as a loss is declared, Ze makes sure the process is terminal" | agrees | How Ze recovers a VPP does not change |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-11-23 | "has exactly two forms. (1) Inside the single timer" | agrees | How Ze recovers a VPP does not change |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-11-23 | "Blackholing during the restart is accepted. Routes are withdrawn" | agrees | How Ze recovers a VPP does not change |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-11-23 | "systemd configuration: Ze cannot be sure that an OS update" | agrees | How Ze starts and restarts VPP does not change |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-11-23 | "Two limits. The alive test and the loss declaration use the same time" | agrees | How Ze recovers a VPP does not change |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-11-23 | "Form (1) adopts on the presence of data" | agrees | How Ze recovers a VPP does not change |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-11-23 | "A recovery deadline and a crash-loop limit (N restarts inside a window) bound recovery." | agrees | How Ze recovers a VPP does not change |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-11-23 | "After a withdrawal Ze keeps retrying recovery with a growing backoff." | agrees | How Ze recovers a VPP does not change |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-11-23 | "The VPP loss itself triggers no withdrawal" | agrees | How Ze recovers a VPP does not change |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-12-24 | "Ze's own VPP started outside `ze-vpp@<release>.service`" | agrees | Which VPP Ze accepts does not change |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-12-31 | "Ze's own VPP build is always shipped with Ze" | agrees | What Ze ships does not change |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-11-28 | "Ze starts only its own VPP, the one installed with Ze." | agrees | Which VPP Ze accepts does not change |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-11-28 | "Every Ze patch is ported to VPP version 26" | agrees | No patch of VPP changes |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-11-28 | "asked whether every image carries VPP, test images included" | agrees | What Ze ships does not change |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-11-28 | "nFPM stays the tool that assembles the package" | agrees | What Ze ships does not change |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-11-28 | "VPP is post-release. The first release ships the Linux kernel data plane" | agrees | The page says that this row no longer holds. This spec covers VPP and the kernel |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-12-24 | "Ze starts VPP only in a way that it controls" | agrees | How Ze starts and restarts VPP does not change |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-12-24 | "Who starts VPP and which VPP runs are two questions." | agrees | How Ze starts and restarts VPP does not change |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-12-31 | "On a Linux server the `ze` program carries Ze's VPP" | agrees | What Ze ships does not change |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-12-24 | "Without Ze's own VPP, Ze refuses to run the VPP backend." | agrees | Which VPP Ze accepts does not change |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-12-24 | "A DEB, an RPM and every other package carry the same single `ze` program" | agrees | What Ze ships does not change |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-12-24 | "Ze does not work with a VPP that is not its own" | agrees | Which VPP Ze accepts does not change |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-12-24 | "The time between two tries to start VPP doubles" | agrees | How Ze starts and restarts VPP does not change |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-12-24 | "After a withdrawal for repeated crashes, the VPP-backed interfaces come up" | agrees | How Ze recovers a VPP does not change |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-12-28 | "Ze detects how to start VPP, and no configuration setting chooses it." | agrees | How Ze starts and restarts VPP does not change |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-12-28 | "When a new Ze finds the VPP that an older Ze release started" | agrees | Which VPP Ze accepts does not change |
+| `docs/research/vpp-deployment-reference.md` | Design decisions | decision of 2026-12-31 | "Every appliance image carries Ze's VPP unless its appliance.json says" | agrees | What Ze ships does not change |
+| `docs/architecture/provisioning/image-server.md` | Design decisions | decision of 2026-12-22 | "An enabled image server names the interfaces it listens on" | agrees | The interfaces it listens on do not change |
+| `docs/architecture/update-building.md` | Design decisions | decision of 2026-11-23 | "Gate draft-simpson 0x0800 FlowSpec MP_REACH next-hop emission" | agrees | No message to a peer changes |
+| `docs/architecture/update-building.md` | Design decisions | decision of 2026-11-30 | "is a same-session write that carries the stored sent receipt" | agrees | No message to a peer changes |
+| `docs/architecture/update-building.md` | Design decisions | decision of 2026-10-14 | "Preserve LLGR_STALE on every further advertisement" | agrees | No message to a peer changes |
+| `docs/architecture/update-building.md` | Design decisions | decision of 2026-10-14 | "suppresses standard communities, the Section 4.6 NO_EXPORT" | agrees | No message to a peer changes |
+| `docs/architecture/l2tp/bng-1-radius-attributes.md` | Design decisions | decision of 2026-12-30 | "RADIUS Access-Accept and CoA select a named subscriber rate policy" | agrees | The limits of a session do not change. Only the kernel backend holds them |
+| `standards/rfc/short/rfc8907.md` | Compliance Checklist | `internal/component/plugin/server` | "[RFC8907-8.3-2] [MUST] Start and stop records for the same event MUST have matching task_id argument values. (§8.3, Accounting Arguments)" | agrees | The command that commits is accounted once, as today. The order of the applies inside it writes no record |
+| `docs/architecture/vpp-host-tuning.md` | Design decisions | decision of 2026-11-23 | "When Ze does not believe the host has enough resources for VPP to remain stable, it warns and still starts VPP." | agrees | How Ze starts VPP does not change |
+| `docs/architecture/vpp-direct-start.md` | Design decisions | decision of 2026-12-31 | "Ze starts VPP directly from the bytes in the ze binary." | agrees | How Ze starts VPP does not change |
+| `docs/architecture/vpp-direct-start.md` | Design decisions | decision of 2026-12-31 | "A preloaded wrapper answers the file calls of a program that starts from memory" | agrees | How Ze starts VPP does not change |
+| `docs/architecture/vpp-direct-start.md` | Design decisions | decision of 2026-12-31 | "A build of Ze without VPP needs no C compiler" | agrees | No build changes |
+| `docs/architecture/vpp-direct-start.md` | Design decisions | decision of 2027-01-01 | "VPP stops when Ze stops, with systemd too." | agrees | A stop of Ze does not change. This spec moves only the stop of VPP inside a commit |
+| `docs/architecture/vpp-direct-start.md` | Design decisions | decision of 2026-12-31 | "One program is on the disk, `ze`." | agrees | What Ze ships does not change |
+| `docs/architecture/l2tp/bng-5-pppoe.md` | Design decisions | decision of 2026-11-23 | "D-1, a VPP API loss with the process alive, is resolved by the VPP lifecycle rules" | agrees | How Ze recovers a VPP does not change |
+| `docs/architecture/l2tp/bng-5-pppoe.md` | Design decisions | decision of 2026-11-23 | "When Ze adopts the VPP, retained owners are read back by exact identity" | agrees | How Ze recovers a VPP does not change |
+| `docs/architecture/l2tp/bng-5-pppoe.md` | Design decisions | decision of 2026-11-23 | "Adoption happens only inside the single VPP loss timer: a reconnect to the same pidfd-proven process" | agrees | How Ze recovers a VPP does not change |
+| `docs/architecture/l2tp/bng-5-pppoe.md` | Design decisions | decision of 2026-11-23 | "D-1 (a VPP API loss with the process alive) resolves on the VPP lifecycle's two recovery forms." | agrees | How Ze recovers a VPP does not change |
+| `docs/architecture/l2tp/bng-5-pppoe.md` | Design decisions | decision of 2026-12-30 | "E-1 (unknown-outcome PPPoE session creation during a Form 1 reconnect)" | agrees | How Ze recovers a VPP does not change |
+| `docs/architecture/l2tp/bng-5-pppoe.md` | Design decisions | decision of 2026-12-30 | "C-1 (configured subscriber rate for PPPoE on VPP and kernel)" | agrees | No config word changes |
 
 ## Design
 
 ### One order
 
-The server puts the participants of a transaction in the order below and gives that list to the coordinator. The applies and their undo use it. The restarts use a second list, which the server makes with the same function for the config from before the commit:
+One commit has one list of plugins. The server makes it and gives it to the coordinator. A plugin is **kept** when it runs before the commit and after it.
+
+| Part | Which plugins | Order inside | Why there |
+|---|---|---|---|
+| 1. First | The ones that the commit stops, when no kept plugin depends on them | Dependents first | They let go before anything they stand on changes. `copp` takes its rules out of the kernel before the firewall moves to VPP |
+| 2. | The kept ones and the new ones that are no routing protocol | Dependencies first | A plugin builds on what is there |
+| 3. | The routing protocols that are kept or new | By distance, as today | The order of 2026-12-13 |
+| 4. Last | The other ones that the commit stops | Dependents first | A kept plugin lets go of them first. OSPF takes its routes out of the FIB writer before that one leaves |
+
+A plugin that the commit stops is in part 4 also when a plugin of part 4 depends on it. Plugins that the dependencies do not order go by name. A routing protocol is a plugin with a distance (`RoutingDistance`), so `ldp` is in part 2.
 
 | What | How |
 |---|---|
-| The applies of whole sections | In the order of the list. Routing protocols do not follow it: they apply after all of these, by distance, as today |
-| `config-rollback` | Backwards through the whole list, routing protocols included. For sections that is the reverse of the apply. A routing protocol goes back at its place in the list, which its distance does not change |
-| The restart of a plugin whose undo failed | In the order of the second list, after the last plugin has answered. So a plugin restarts on one that already runs again |
+| The applies of whole sections | Forwards through the list, one plugin at a time |
+| `config-rollback` | Backwards through the same list, one plugin at a time. The next plugin goes back only when this one has answered |
+| The restart of a plugin whose undo failed | When it has answered, before the next plugin goes back. So a broken `firewall` is on the kernel again before `copp` puts its rules back |
+| The stop after an accepted commit | Part 1, then part 4 |
 
-Operations keep their own undo, which runs before all of this, as today.
+**Who is in the list.** Every participant of the transaction. The apply passes over the ones that apply by operations in this commit, such as `interface` or a running `bgp`: their operations keep their own place. The undo passes over none of them, because each participant gets `config-rollback`. The operations themselves are undone before all of this, as today. A plugin that Ze starts only after the transaction (`deferredAutoLoad`) is no participant.
 
-The list:
+Interfaces and SSH apply before the first section, as today. So a plugin of part 1 that stands on an interface lets go after the operations of that interface.
 
-1. Each plugin that keeps a root in the config the transaction goes to, after every plugin that its registration names in `Dependencies`, `OptionalDependencies` or `StartAfter`. Inside one tier, by name.
-2. Then each plugin whose roots are all absent from that config, in the reverse of that order.
+**Whose order it is.** The list is the main session's reading of two decisions of Thomas: his design of 2026-04-07 (build in the order of the dependencies, undo in the reverse order) and his order of 2026-12-13 (interfaces, then SSH, then the routing protocols by distance). He has not seen the places of part 1 and part 4 yet. They are shown to him under "Documents departed from".
 
-Rule 2 is for a removal. When a commit removes `vpp` and the `firewall` that is on it, the firewall has to take its rules out while VPP still runs. The order by name gives this by luck today. A plugin of rule 2 comes before another one only when that one leaves too, so the two rules cannot contradict each other.
+**What the commit stops.** `collectReloadStopProcesses` says it. It is not each plugin whose block goes: a `firewall` block that goes while `copp` is kept does not stop the firewall, because `copp` needs it. So that firewall is in part 2. Two cases need a word:
 
-The restarts cannot use this list, because of rule 2. A commit that removes `vpp` and the `firewall`, and then fails, would restart the firewall before the VPP that it needs. The config from before the commit keeps both, so in the second list each one falls under rule 1, and `vpp` comes first. A plugin that the commit started is not in that config, so it comes last. Its place matters to no other plugin, because Ze stops it when the rollback is over (`autoStopPluginNames`).
-
-An external program has no registration in Ze. Its edges are those of its Stage 1 declaration, as they already are for the delivery of state events (`sortByReverseDependencyTier`, `internal/component/bgp/server/events.go`).
-
-`restoreReload` goes from the new config to the old one, so the function computes the order for the old one. Nothing special is needed.
-
-A graph with a cycle gives no order. Such a transaction is refused before its verify. A startup refuses the cycle earlier, so the case needs a Ze defect.
-
-### LDP
-
-One function takes LDP from the config it runs to another one. The start, the apply and the rollback call it.
-
-| It runs | It gets | It does |
-|---|---|---|
-| nothing | an `lsr-id` | The start: what the start does today |
-| an `lsr-id` | none, or no `ldp` block | The stop: takes out all that the start and the sessions made, as the next table says |
-| an `lsr-id` | another `lsr-id` or transport address | The stop, then the start, because a running session keeps the old one |
-| an `lsr-id` | the same, with other interfaces | `reconcile`, as today |
-
-What the stop takes out, in this order:
-
-| What the start or a session made | How it goes |
+| Case | Its place |
 |---|---|
-| Discovery, and the connects that run | Ended first, so that no new session opens |
-| The answer to a FIB writer that asks for the pops again | Ended before the pops go, so that no writer gets an entry that is about to leave |
-| The sessions, and the labels of the neighbors in `sysrib` | Closed and withdrawn |
-| The egress pops in the kernel or VPP, one for each local prefix | Removed through the FIB writer, which answers each removal |
-| The local labels and addresses that LDP gives to its neighbors | No longer given out or shown. Each label stays reserved for its prefix |
-| The neighbor table and the waits after a failed connect | Emptied |
+| The operator wrote the plugin under `bus { endpoint }`, and its block goes | Ze does not stop it, but it lets go all the same. It counts as leaving in the list, unless a kept plugin names it in `Dependencies`. The stop leaves it alone |
+| `vpp`, when the commit removes its block or sets `enabled false` | VPP stops. What the commit moves away from VPP has to let go first, and a routing protocol has to find the cards in Linux. So `vpp` applies both changes by an operation, behind part 1 and part 2 and before part 3 ("A commit that takes VPP away"). Its place in the list, part 4 or part 2, then only says when it gets `config-rollback` and when the plugin stops |
 
-The apply keeps the config it replaced, and the prefixes and addresses it stopped giving out, until the commit ends. The rollback goes back to them. It does not read the interfaces again, so the prefixes get the pops they had, with the same labels.
+#### The graph
 
-A removal that the FIB writer refuses makes the apply or the rollback answer an error, unless no writer ever took the pop (`ldpFIB.refusals` has those). An undo that answers an error makes Ze restart LDP, as it does today for each plugin.
+A plugin depends on every plugin that its registration names in `Dependencies`, `OptionalDependencies` or `StartAfter`, the providers that another plugin adds with `registry.AddConfigNeed` included. The graph holds all the running plugins, and the list then keeps the participants. So `firewall` applies after `sysctl` also in a commit that leaves the `vpp` between them alone. What leaves is judged by the plugins that ran before the commit: a new plugin never used it.
+
+There is one more edge, from each plugin that needs the data plane to each FIB writer, as `stopOrderGraph` has it. It cannot count everywhere. Each FIB writer starts after `network-instance`, which depends on `static`, `ospf` and `isis`, and each of these needs the data plane. With all edges, a router that has a network instance and one of these protocols has a cycle. So:
+
+| For | The edge to the FIB writer | The `StartAfter` of the FIB writer |
+|---|---|---|
+| Part 2 | Counts for the plugins of part 2 alone, `ldp` and `bgp-epe`. The routing protocols come after part 2 anyway | Counts |
+| What leaves: which part, and the order inside | Counts for all | Does not count. The writer reads `network-instance` and `bgp-rib` when it starts, and needs neither to let go |
+
+A script read the registrations on 2027-01-01 and built both graphs with every plugin in them. Neither has a cycle. `TestEveryRegistrationHasAnOrder` keeps it so.
+
+**There is always a list.** Each part is ordered by a graph with no cycle, and each plugin is in one part. A leaving plugin always comes before the leaving ones that it depends on, because nothing in part 4 depends on part 1. One wish can stay open: a plugin of part 4 that stands on a kept one lets go after that one has changed. Nothing can order that. When the kept A uses the leaving B, and B stands on the kept C, then C comes before A, A before B, and B would have to come before C.
+
+| Plugin of part 4, and who keeps it there | It stands on | What happens when that changes first |
+|---|---|---|
+| `firewall`, by `bgp`, `vrrp` or `network-instance` | `vpp` | When the commit takes VPP away, VPP stops first, and the rules go with it. Without a cure Ze then reports rules that wait for VPP ("What leaves after VPP has stopped") |
+| `traffic`, by `l2tp-shaper` | `vpp` | The same, with limits that Ze reports as left behind |
+| `fib-vpp`, by a protocol | `vpp`, `rib` | Nothing. Its apply only stores its settings, and it stops after the commit, when VPP has stopped today too |
+| `bfd`, by `static` | `interface` | The interfaces apply by operations, before every section, as today. BFD ends its sessions only when the commit is accepted |
+| `static`, `ospf` or `isis`, by `network-instance`, `routing-table` or `bgp-ls-export` | The FIB writer, `rib`, `interface` | They withdraw their routes through what the new config has. The writer that leaves comes after them |
+
+No plugin of this table keeps rules in the firewall. The ones that do are `copp`, `ddos-local`, `anomaly-shape`, `policy-routes`, `ike`, `vrrp`, `flowspec-firewall`, `firewall-irr`, `firewall-wireguard` and `container`. Nothing depends on any of them, so they always leave in part 1. BGP has rules there too (`internal/component/gtsm`), and so has the kernel backend of the interfaces. Both act by operations, which keep their own place.
+
+**Commits that were followed through the list:**
+
+| The commit | The list |
+|---|---|
+| Removes `control-plane-protection`, moves the firewall to VPP | `copp`, `firewall`. When the commit turns VPP on: `copp`, `vpp`, `firewall` |
+| Removes `vpp`, or sets `enabled false`, and moves the firewall to the kernel | `firewall`, then VPP stops |
+| Removes `vpp` and the firewall | `firewall`, then VPP stops. On a router with BGP: VPP stops, then `firewall` |
+| Moves the firewall, with `ddos-local` or `anomaly-shape` kept | `firewall`, then that plugin. Today the names put that plugin first |
+| The same, and removes that plugin | That plugin, `firewall` |
+| Removes `vpp`, and moves the routes to the kernel, with `static` | `rib`, `fib-kernel`, then VPP stops, `static`, `fib-vpp` |
+| Removes the last plugin that needs `rib`, and `rib` | The FIB writer, `rib` |
+| Removes `bfd`, and BFD from a static route | `static`, `bfd` |
+
+#### How the coordinator places the parts
+
+`placeZone3Nodes` has one group for the sections that do not route, and then one for each distance. Part 1 and part 2 are the first group, in the order of the list. Part 4 is one more group after the last one.
+
+| What changes | Why |
+|---|---|
+| A participant says its part | This wins over its distance. Without it, a protocol that leaves applies at its distance |
+| A commit without a routing protocol gets the same last group | Today such a commit applies every section before the operations that start something |
+| A protocol that leaves waits no second, and `RoutingStaggerAllowance` does not count it | The second between two protocols gives the first one time to install its routes |
+
+#### Exception: kept plugins that depend on a routing protocol
+
+They stay in part 2, before it, as today. By the design of 2026-04-07 they would apply after it. By the order of 2026-12-13 the routing protocols come last, and the decision row of 2026-12-14 says that this holds for live commits. These are all of them:
+
+| Plugins | Why they stay before |
+|---|---|
+| BGP filters: `bgp-filter-community`, `bgp-filter-irr`, `bgp-filter-family`, `bgp-filter-path-asn`, `bgp-filter-remove-private-as` | No session runs with the old filter (question 1) |
+| On `bgp`: `bgp-role`, `bgp-rpki`, `bgp-rpki-decorator`, `bgp-gr`, `bgp-hostname`, `bgp-llnh`, `bgp-route-refresh`, `bgp-softver`, `bgp-watchdog`, `bgp-healthcheck`, `ddos-flowspec`, `redistribute-orchestrator`, and `as112` through the last one | None. This is unfinished (question 2) |
+| On `isis` and `ospf`: `bgp-ls-export`. On `static`, `isis`, `ospf` and `bgp`: `network-instance`. On `static`: `routing-table` | None. This is unfinished (question 2) |
+
+The FIB writers depend on the protocols too, through `network-instance`. They have to be first, because the protocols send them their routes. The other pairs that do not follow their dependencies are under "Known Limitations".
+
+#### The undo
+
+**How the undo waits.** There is one `rollback` event, as today. The bridge sends one `config-rollback` at a time, and emits the answer, which reaches the coordinator inside the same call, because an engine event runs in the goroutine of its emitter (`dispatchEngineEvent`). Today the coordinator only stores the answer there (`trySendRollbackAck`), and handles it when the whole `rollback` event has returned. It changes to handle the answer there, the restart included. So the bridge sends the next `config-rollback` only after that. `collectRollbackAcks` then only finds the plugins that did not answer. All of this stays under the one rollback deadline. The comment of `SubscribeConfigEvent` (`internal/component/config/transaction/gateway.go`) says that a handler "must not block on external I/O". It is not true of the bridge today, and this makes it untrue of the coordinator too, so phase 2 corrects it.
+
+This is the undo of a commit that fails while it is applied. The way back of a commit that the hub rejects later begins with starts, before any list, and this spec does not change it ("Known Limitations").
+
+**When the graph has a cycle after all.** It gives no order. A startup refuses a cycle in the registrations earlier, and `TestEveryRegistrationHasAnOrder` covers the edge to the FIB writer, so the case needs a defect of Ze.
+
+| What runs | What Ze does |
+|---|---|
+| A commit or a reload of an operator | Refuses it before its checks. Nothing has changed, and the error names the plugins of the cycle |
+| The return to an earlier config: after a rejected commit, or at the end of a confirm window (`ReloadOrigin`) | Goes on in the order of the names, and logs the cycle. Without the return, the router stays on a config that nobody accepted |
+
+### A commit that turns VPP on
+
+A commit adds `vpp`, moves the interfaces to it, and limits the traffic of an interface that Ze itself makes in VPP, such as the VLAN `uplink.100`. Read in the code, not run:
+
+| Step | Today | With the list and no cure |
+|---|---|---|
+| Interface operations | They come first. VPP does not run, because Ze started the plugin `vpp` on the running config (`startsOnRunning`), and that has no `vpp`. The apply is accepted, and the interfaces wait for VPP (`applyConfig`, "owed") | The same |
+| `traffic` | Its name comes before `vpp`. VPP is not connected, so `traffic` accepts, and waits | It comes after `vpp`. VPP is connected, and does not have `uplink.100` |
+| `vpp` | It starts VPP, and answers when VPP is ready | It has done that already |
+| Answer to the operator | Accepted. After the commit Ze makes the interfaces (`vppWaits`), and then `traffic` sets its limits | Refused, because `uplink.100` is not present in VPP |
+
+So the list alone makes Ze refuse a commit that it accepts today. It does not happen with a port that VPP drives itself, because VPP has that port from its start. It does not happen in the firewall, which puts its rules on the interfaces that VPP has, and on a new one when it comes.
+
+The cure keeps the answer of today. While the interfaces wait for VPP, the VPP backend of `traffic` takes a missing interface as still to come. The commit is then accepted as it is for a VPP that is not connected, and `traffic` sets its limits after the commit (`ReapplyBackend`). An interface that is missing while nothing waits still fails the commit.
+
+**How the backend asks.** The backend imports the interface component already, and registers there to hear when the interfaces are back (`iface.FollowDataplaneRestored`, called in `internal/plugins/traffic/vpp/restored_linux.go`). The registration gives it a `RestoreFollower`, and this follower gains one question: do the interfaces wait for VPP. So only a plugin that hears the end of the wait can ask, and the interface component names no plugin. `interface` and `traffic` both run inside the daemon only (`RunsInProcessOnly`), so the question reaches the state that it is about.
+
+| What exists | Used for the answer |
+|---|---|
+| The owed apply of the interfaces (`owedApply`, read by `applyIsOwed`) | Yes. The interface step of the same commit records it, and another plugin can read it safely. Its answer depends on why it is set, as the next table says |
+| `vppWaits` | No. It belongs to the running engine of `interface`, and is true only when VPP connected while the commit was open |
+| `MissingInterfaceError` | No. It fails a commit, and a start or a reapply leaves the interface out and says that it does not exist (`applyPresent`) |
+| `ErrBackendNotReady` | Yes, as the answer of the backend. `traffic` already records the config, accepts, and warns. Today the error means that VPP is not connected. It gains this second case, with the name of the interface |
+
+| Why an apply is owed | Do the interfaces wait for VPP |
+|---|---|
+| A start or a commit came when VPP was not connected (`applyConfig`) | Yes |
+| VPP restarted, and Ze makes its interfaces again (`oweFullApply`) | Yes |
+| A card that the config names appeared late, and Ze sets up what is on it (`oweLatePortApply`) | Yes, until that is done. `traffic` hears the end, as in the two cases above (`reconcileOnVPPConnected`). A card that has not appeared owes nothing, so the answer is no |
+| The undo of a refused commit is not over (`refused`) | No |
+| VPP refused the apply, and it stays owed | No. It gains a mark for this |
+
+The backend asks first, and then lists the interfaces of VPP, because the wait can end between the two. When an interface is missing and the answer was yes, it says so before it changes anything in VPP. So all the limits of the config wait together, the ones on other interfaces included, as they do today.
+
+**What the operator sees.** The warning that exists for limits that are not in VPP yet, `doctor-traffic-pending`, with the true reason. `raisePendingTraffic` says "because vpp is not connected" today. For an interface that is still to come, the log, `ze show warnings` and `ze show doctor` say:
+
+```
+the committed traffic control configuration is not in vpp, because Ze has not made interface uplink.100 in vpp yet. Ze applies it when the interfaces are in vpp. Until then, vpp keeps the limits that it has.
+fix: ze show doctor
+```
+
+The command shows the fault when Ze cannot make the interface. When several interfaces are missing, the message names the first one by name. The registered description of the code gains the second reason too.
+
+The warning goes when the limits are in VPP. When VPP refuses the interfaces after the commit, the wait is over as well: `traffic` sets the other limits, and the warning gives way to `doctor-traffic-interface-missing`, beside the one of the interfaces (`doctor-iface-vpp-restore`). That is so today.
+
+### A commit that takes VPP away
+
+A commit removes the `vpp` block, or keeps it and sets `enabled false`, and moves the interfaces, the firewall, IPsec and `traffic control` to the kernel. The list alone puts the stop of VPP in a wrong place in both cases:
+
+| The commit | Where the list alone puts `vpp` | What goes wrong |
+|---|---|---|
+| Sets `enabled false` | Part 2, before what depends on it | The firewall, IPsec and `traffic` have to leave a VPP that is gone. And the undo fails: `ike` goes back to VPP before `vpp` has started it again, and `newVPPBackend` refuses that |
+| Removes `vpp` | Part 4, after the routing protocols | A static route over a card of VPP applies while VPP still has the card. With `vpp lcp enabled`, which is the default, Linux then has a TAP device with the name of the interface. `static` takes the route over the TAP, and the TAP goes when VPP stops |
+
+So VPP stops between the two: behind part 1 and part 2, and before the routing protocols. The cards are back in Linux before that step answers, when Ze runs VPP itself and when systemd does. `static` then finds the real card, as today.
+
+The engine cannot give `vpp` that place by itself, because it reads no setting of a plugin. `vpp` says it, by the mechanism that it uses for a restart of VPP: `decomposeVPPOperations` answers one operation when VPP is enabled in the running config, and the new config has `enabled false` or no `vpp`. Today it answers none for either.
+
+| Step | What happens |
+|---|---|
+| Apply | The interfaces leave VPP by their operations. The sections of part 1 and part 2 apply, and what was on VPP lets go of it. Then VPP stops and gives the cards back. Then the routing protocols apply, and then part 4 |
+| Undo | Operations go back before every section, so VPP runs again first, and it is empty. Then the interfaces go back to it, and then the sections. What the interfaces owe to the plugins that have no undo is in "When such a commit fails" |
+
+Three things give the operation that place:
+
+1. It says that it modifies something. An operation that says it destroys something would run before the interfaces.
+2. It declares a resource of its own, as `bgp` does with a neighbor, so `placeZone3Nodes` puts it behind the sections that do not route. Without a resource, the solver would take it for an address and put it before them.
+3. It waits for the operations of the interfaces.
+
+No routing protocol needs VPP to let go: what it had in VPP goes with VPP. Today VPP stops before them too, because every section that does not route comes before routing. The operation runs the same apply as the section of `vpp` does today (`cfgTx.Apply`), so what the stop itself does is unchanged.
+
+`vrrp` applies after `vpp` today, because of its name. No other plugin of part 2 was found that does. With this spec it applies before VPP stops, and can meet the TAP. A link event does not repair that: what `watchLinks` reports only starts or stops the state machine of a group. Only `engine.apply` makes the macvlan and the sockets of a group, and it runs at a commit. The cure is the work of `plan/release/fixes/spec-vrrp-follows-a-commit.md` ("Known Limitations").
+
+Whether Ze sets up the card itself when it comes back is the work of `plan/release/fixes/spec-iface-apply-on-device-appear.md`. Today that waits for the next commit.
+
+#### What leaves after VPP has stopped
+
+A router runs BGP, and a commit removes `vpp` and the `firewall` block. BGP starts after the firewall, so the firewall is in part 4, and VPP has stopped before it applies. No rule is left: the rules went with VPP. But the VPP backend answers that VPP is not connected, as it does for a VPP that is still to start. Ze then keeps the removal for later, and warns with `doctor-firewall-pending` that it applies the firewall when VPP connects. No VPP comes, and by reading nothing takes the warning away until Ze restarts. Today the firewall applies before `vpp`, because of its name, and there is no warning.
+
+`traffic`, kept in part 4 by `l2tp-shaper`, reports `doctor-traffic-left-behind` in the same way: limits that can still be in VPP, when VPP has stopped.
+
+The cure is the same in both backends. When an apply asks for nothing to be left in VPP, and Ze itself has stopped VPP because the config has none, the apply succeeds: nothing is there. The `vpp` component says whether that is so. A VPP that is only not connected gets the answer of today, because it can still hold rules. So does an apply that still has rules or limits for VPP.
+
+The settings that `setActiveVPPSettings` records do not say that Ze has stopped VPP. So `vpp` records it beside them:
+
+| What `vpp` knows | What it says |
+|---|---|
+| `Install` applied settings with VPP disabled, the settings before had it enabled, and the stop of that VPP gave no error | Ze has stopped VPP. It says so until a manager starts VPP again, or `vppLifecycle.Stop` runs |
+| The settings say disabled, and no such `Install` ran. When Ze starts with VPP disabled, a VPP of an earlier Ze can still run, because `vppStopFor` stops none at a start | Unknown |
+| The settings are nil: `vppLifecycle.Stop` has run, or nothing has started | Unknown |
+
+"Unknown" gets the answer of today.
+
+#### When such a commit fails
+
+A router keeps BGP. A commit removes `vpp` and the `firewall` block, moves the interfaces to the kernel, and changes `ospf`, which fails. The firewall is in part 4 and has not applied, so the SDK runs no undo of it. But its rules went with VPP, and the undo starts an empty VPP. The same holds for the limits of `traffic`, when `l2tp-shaper` keeps it in part 4.
+
+A plugin that puts something on the interfaces of VPP follows the interface component (`FollowDataplaneRestored`): it applies again when that one tells it that the interfaces are there. By reading, the undo goes like this:
+
+| Step | What happens | Without a cure |
+|---|---|---|
+| 1 | VPP runs again. The config in force of the interface component is still the refused one, on the kernel (`applyPendingConfig` stored it). So the component makes no interface (`reconcileOnVPPEvent`), and tells its followers all the same (`settleVPPReconnect`) | This signal is too early. VPP has its cards, and none of the interfaces that Ze makes |
+| 2 | The interface component goes back to VPP (`switchBack`), watches it, and makes its interfaces there | It compares the earlier config with itself. So a tunnel or a WireGuard interface counts as there, and is not made. A later step of the same apply does not find it, and the undo fails. Nothing starts the monitor of the backend that it loads, because step 1 used up the connect event |
+| 3 | It tells its followers, now that the interfaces are there | It tells nobody. At the end of the commit it does, but only when links wait for the firewall (`hasWaitingLinks`). So with no firewall on VPP, a limit on `uplink.100` stays away until a later commit |
+| 4 | Each follower gives VPP the running config again (for the firewall and `traffic`: `ReapplyBackend`) | |
+
+Today the interfaces go back before VPP runs. Their apply is then owed, and when VPP comes it makes everything and tells the followers. The new order takes that away, so this spec has to give it back.
+
+**The cure is in `switchBack`:**
+
+1. When VPP has started again since the commit applied, `switchBack` applies the earlier config as at a start, where nothing is there yet. Ze does the same after any restart of VPP (`oweFullApply`). The component counts the restarts already (`dataplaneEpoch`), but not while its config is on the kernel. It now counts those too, and the undo compares the count with the one from when the commit applied.
+2. When it went back to VPP, it tells the followers after that apply, also when VPP refused an interface, as after any restart. While the apply is owed it tells nobody, because the end of an owed apply does. The early signal of step 1 does not count as this one.
+3. Ze watches the interfaces of the backend that it goes back to. `backendFor` loads a backend for a commit and for its undo, and it starts the monitor of what it loads (`StartMonitor`), before the apply. A second start does nothing. When VPP does not answer yet, the connect event starts the monitor, as after any restart.
+
+**The third point also cures a fault of today.** Only a start of Ze and a new connection to VPP start the monitor (`OnConfigure`, `reconcileOnVPPEvent`). So after an accepted commit that moves the interfaces between the kernel and VPP, Ze hears no link that goes up or down, until VPP connects again or Ze restarts. On VPP, the next commit that adds an address also fails after 5 seconds, because it waits for the event of that address (`iface-add-address-settles-addr-added`). This is by reading, not run. Under the order of today the undo starts the monitor, because VPP connects after the interfaces are back. Under the new order VPP connects before, so without this point the undo would leave Ze deaf too.
+
+| Question | Answer |
+|---|---|
+| Why there | Each return to the backend before goes through it: the undo of an interface step that was accepted, and the way back of one that failed (`leaveBackend`). `OnConfigComplete` comes later, and would need a mark that says what happened |
+| Can it tell them twice | Yes, and it does no harm. A follower keeps one request at most, and each run gives VPP the whole running config |
+| Does it wait for a follower under `operationMu` | No. It leaves a message that does not block (`nonBlockingNotify`), and each follower works on its own worker |
+| What does the firewall or `traffic` do while it still has the refused config | Nothing: its reapply compares the backend. Its own undo comes after the interfaces, and brings its config back |
+
+**What each follower needs:**
+
+| Follower | What the early signal does | What the second one does |
+|---|---|---|
+| The firewall | Its rules go on the interfaces that VPP has | They go on all |
+| `traffic` | It leaves `uplink.100` out, and warns with `doctor-traffic-interface-missing` | It sets the limit, and the warning goes |
+| `fib-vpp` | It opens its writer and sends every route again. A route over an interface that is not there is lost | It does the same again (`restartWithMode`), and the interface is there |
+| `static`, for the routes of a routing table of their own. The others go through `fib-vpp` | Nothing, when it had applied the refused config: its undo comes after the interfaces. Otherwise it skips a route over an interface that is not there | It tries each route again, the skipped ones too (`reinstallAfterVPPRestart`) |
+| `ike` | Nothing. It applied before VPP stopped, so it has nothing on VPP then. Its undo opens VPP after the interfaces | Nothing, and it could not cure it: `onDataplaneRestored` does nothing at a second signal of the same connection. So `ike` needs its place before the stop of VPP |
+| `vrrp` on VPP | Nothing, when it had applied the refused config. Otherwise its apply fails on the interface that is not there | It applies its groups again (`reapplyAfterRestore`) |
+| PPPoE access | It fails on the interface that is not there, and tries again by itself after a wait that grows (`runLifecycleWorker`) | Nothing more |
+
+The answer of the commit does not wait for the followers. So rules and limits can come back after the operator has the answer. When VPP refuses them, Ze warns with `doctor-firewall-reapply` or `doctor-traffic-reapply`, as today. AC-16 tests both.
 
 ## Data Flow
 
 ### Entry Point
-- Each path that reaches `reloadConfig`: a commit from any client, SIGHUP, `request reload`, the end of a confirm window, and `restoreReload`
+- Each path that reaches `reloadConfig`: a commit from any client, SIGHUP, `request reload`, and the end of a confirm window
 
 ### Transformation Path
-1. `reloadConfig` collects the affected plugins, and the order function sorts them with both configs and the graph
-2. The coordinator verifies, applies operations and management, then the section nodes in order, then the routing protocols by distance
-3. After a failure: the operations are undone, and `config-rollback` goes from the last participant to the first. When all have answered, broken plugins restart in the order of the second list
+1. `reloadConfig` starts the new plugins and collects the affected ones. It asks which plugins the commit stops, and the order function makes the list
+2. The coordinator verifies, applies operations and management, and then the sections forwards through the list, with the routing protocols as part 3. When the commit takes VPP away, VPP stops right before part 3
+3. After a failure: the operations are undone, and `config-rollback` goes backwards through the list, one plugin at a time. A broken plugin restarts before the next one goes back
+4. After an accepted commit Ze stops the plugins of part 1 and then those of part 4, in the order in which they applied
 
 ### Boundaries Crossed
 | Boundary | How | Verified |
@@ -390,87 +676,117 @@ No wire changes. `SendConfigApply` and `SendConfigRollback` keep their fields, a
 
 ### Integration Points
 - `buildTxInputsWithDeferred` (`internal/component/plugin/server/reload_tx.go`) - builds the participant list of every transaction
+- `collectReloadStopProcesses` (`internal/component/plugin/server/reload_dataplane_writer.go`) - says which plugins leave. Today `reloadConfig` asks it before the new plugins start, and after the transaction. For the list it asks once more, when they have started
 
 ## Risks & Assumptions
 
 | ID | Assumption / Risk | Basis / Early signal | Validation / Mitigation | Status |
 |----|-------------------|----------------------|-------------------------|--------|
-| A-1 | The solver keeps the order in which it gets the section nodes | `appendSectionNodes` walks the sorted list, and those nodes have no edge | `TestSectionAppliesKeepTheOrderTheyAreGiven` | unvalidated |
+| A-1 | The solver keeps the order in which it gets the section nodes of plugins that do not route | `kahnSort` takes the nodes that are ready in the order they come, these nodes have no edge, and `placeZone3Nodes` walks the sorted list, with a routing protocol in the commit or without | `TestSectionAppliesKeepTheOrderTheyAreGiven`, both cases | unvalidated |
 | A-2 | Nothing else reads `tierFn` | A search of `internal/` found `collectRollbackAcks` and its tests | The package test | unvalidated |
+| A-3 | The plugins that leave are the same when the list is made and after the transaction | `collectReloadStopProcesses` gets the same inputs, and the new plugins have started both times | `TestStopFollowsTheOrderOfTheApplies` | unvalidated |
+| A-4 | No plugin needs the `StartAfter` of a FIB writer when the writer leaves | The registrations of `fib-kernel` and `fib-vpp` say that the writer reads `network-instance` and `bgp-rib` as it starts. What the writers do at their stop was read for `fib-vpp` alone | AC-9 and AC-11, with both writers | unvalidated |
 | R-1 | A pair of plugins worked only because of its names | A reload suite turns red | The pair lacks an edge in its registration. Add the edge | open |
 | R-2 | The process of a participant is gone when the undo runs | The answer names the plugin as broken, as today | Its place in the list stays, so the others keep their order | open |
-| A-3 | A FIB writer that removed a pop and gets it again ends with the entry it had | The writer keys the entry by the label, and the label is the same | AC-8 in `TestLDPRollbackRestoresItsLabels` | unvalidated |
-| R-4 | The writer is not connected when the pops are removed, for example a VPP that restarts | `removePop` logs the refusal and forgets the pop today | The stop returns the error. A writer that opens later asks LDP for its pops, and gets none | open |
-| R-3 | A new `lsr-id` drops sessions that today stay up with the old one | The LDP suite | Wanted: today the commit is accepted and has no effect | open |
+| R-3 | A kept plugin has rules in the firewall that the new backend refuses, and takes them out in the same commit that moves the firewall. It is in part 2, so it comes after the firewall. Today the names put `ddos-local` and `anomaly-shape` before it, so Ze accepts such a commit today | It happens. VPP refuses every rule of both: they count what they drop, and `verifyAction` refuses `counter`. The commit is refused, and the error names the table. A container network is no such case. Its bridge is still there when the interfaces move to VPP, and the VPP backend of the interfaces refuses such a bridge (`CreateOwnedBridge`). So the interface step fails before any section applies, today too. And `firewall backend vpp` beside `interface backend kernel` is refused before any apply (`evaluateSecondarySelectors` in the config component) | The operator makes two commits: the rules, then the move. Both plugins have rules only while an attack or an anomaly runs. When such a plugin leaves, it is in part 1, and the commit works. A return to an earlier config can be such a commit too, and nobody can split it. That departs from the decision of 2027-01-01 on a commit that fails. Thomas is shown it under "Documents departed from", and "Known Limitations" has the details | open |
+| R-4 | A plugin leaves first, and a kept one still uses it without naming it in its registration | A kept plugin logs a loss while the commit applies | The pair lacks an edge. Add `StartAfter`. `bfd` was read for this, because OSPF and BGP use it and do not name it: it ends its sessions only when the commit is accepted (`committedConfig`) | open |
+| R-5 | A commit takes VPP away. With `enabled false`, part 2 would stop VPP before `firewall`, `ike` and `traffic` let go, and would start it after they go back. When the block goes, part 4 would stop it after `static` has taken a route over its TAP | The undo of `ike` fails, because VPP does not run. A static route over a card of VPP is lost | VPP stops by one operation in both cases ("A commit that takes VPP away"), AC-3, AC-13 and AC-14 | open |
+| R-6 | A restart takes time from the one rollback deadline, and the plugins that go back after it get less | The `Rollback:` lines name plugins that did not answer in time | The deadline is three times the apply budget, and 90 seconds without one. A plugin past it is restarted, as today | open |
+| R-7 | The list makes Ze refuse a commit that turns VPP on and limits the traffic of an interface that Ze makes there | `traffic` names an interface that is not present in VPP | The cure in "A commit that turns VPP on", and AC-12 | open |
+| R-8 | A kept or new plugin takes something that a leaving plugin of part 4 still holds, such as a port. What a plugin of part 1 holds is free by then. Today the names decide. No real pair was found, and not every plugin was searched | The commit is refused, and the error names the address that is in use | The operator makes two commits: the removal, then the new address | open |
+| R-9 | The firewall or `traffic` leaves after VPP has stopped, and Ze warns about rules or limits that no VPP holds | `doctor-firewall-pending` or `doctor-traffic-left-behind` after a commit that removes `vpp` | The cure in "What leaves after VPP has stopped", AC-3. Nil settings and a start with VPP disabled count as unknown | open |
+| R-10 | `vrrp` applies before VPP stops, and not after it as today. So it meets the TAP of its interface, or no device, and nothing but a later commit makes its group again on the card | A group that is configured is not in `show vrrp` after a commit that takes VPP away. The log says that the group does not start until the configuration is applied again | `plan/release/fixes/spec-vrrp-follows-a-commit.md` owns the cure, and lands before this spec or with it ("Known Limitations") | open |
+| R-11 | A commit that takes VPP away fails, and the undo starts VPP before the interfaces go back to it. The followers of the interfaces are told too early, and then not again. A tunnel or a WireGuard interface is not made, and the undo fails. Nothing watches the interfaces of VPP any more | `doctor-traffic-interface-missing` names an interface that exists. A link of VPP goes down and no event comes. Or the `Rollback:` lines name `interface` | The cure in "When such a commit fails", and AC-16 | open |
 
 ## Wiring Test
 
 | Entry Point | → | Feature Code | Test |
 |-------------|---|--------------|------|
 | `reloadConfig` with two plugins, one a dependency of the other | → | the order function, the coordinator and the bridge | `TestReloadAppliesDependencyFirstAndUndoesItLast` |
-| A commit that adds `lsr-id` | → | the LDP apply | `test/ldp/commit-of-lsr-id-starts-ldp.ci` |
+| A commit that removes `control-plane-protection` and moves the firewall to VPP, in a running Ze | → | the order function and the groups of the solver | `test/plugin/commit-moves-firewall-and-removes-copp.ci` |
 
 ## Acceptance Criteria
 
 | AC ID | Input / Condition | Expected Behavior | Permitted Survivors and Why |
 |-------|-------------------|-------------------|-----------------------------|
-| AC-1 | A commit changes the sections of `vpp`, `firewall` and `copp` | They get `config-apply` in that order | Plugins with no edge between them keep the order of their names, because nothing orders them |
-| AC-2 | A commit removes `vpp`, `firewall` and `copp` together | They get `config-apply` in the order `copp`, `firewall`, `vpp`, and each one can still reach the plugin it depends on | None: each of the three is removed |
-| AC-3 | The apply of a plugin after `copp` fails | `config-rollback` reaches `copp`, then `firewall`. The firewall registry then holds the tables from before the commit | Tables that the commit did not touch |
-| AC-4 | A commit is accepted by every plugin, and the hub then rejects it | The way back applies in the order that the earlier config asks for, and the answer says what it says today | A plugin that could not go back, which the answer names as today |
-| AC-5 | A plugin runs under another process name than its registration | It has the same place in both orders | None: the name of a process is no reason for another place |
-| AC-6 | `ldp` runs without `lsr-id`. A commit adds it with one interface | LDP sends Hellos on that interface after the commit, and `show ldp neighbor` lists the neighbor that answers | None: LDP was silent before |
-| AC-7 | `ldp` runs on `eth0`. A commit adds `eth1`, and a later apply fails | LDP sends Hellos on `eth0` alone, and the session on `eth0` is the one from before | The session and the bindings of `eth0`, because the commit did not change them |
-| AC-8 | The same, with a commit that removed `lsr-id` and failed later | LDP runs with the earlier `lsr-id` and its neighbors come back. Each local prefix has its MPLS pop again, with the label it had | New sessions in place of the ended ones, because the failed apply had ended those |
-| AC-9 | `ldp` runs without `lsr-id`. A commit adds it, LDP applies and has its pops in the data plane, and a later apply fails | The MPLS entries of the data plane are the ones from before the commit. `show ldp binding` and `show ldp neighbor` answer empty lists, and LDP sends no Hello | The MPLS entries of other protocols, because the commit did not change them |
-| AC-10 | `ldp` runs with its pops. An accepted commit changes `lsr-id` | The pop of the prefix of the old `lsr-id` is gone, the one of the new is there, and the prefixes of the interfaces keep their labels | Pops of those interface prefixes, because both configs have the interfaces |
-| AC-11 | The apply of a plugin after `copp` fails, and the undo of `copp` and of `firewall` both answer that they are broken | `firewall` restarts first, then `copp`, and the tables of both are those from before the commit | None: both restart with the earlier config |
-| AC-12 | An external program that declares a dependency on `ldp` and `ldp` are in one commit | `ldp` applies before it, and goes back after it | Programs that declare nothing keep the order of their names among the plugins that depend on nothing |
-| AC-13 | A commit removes `vpp` and `firewall`, and both apply. The apply of a routing protocol then fails, and the undo of `vpp` and of `firewall` both answer that they are broken | `vpp` restarts first, then `firewall`. VPP then has the tables from before the commit | None: both restart with the earlier config |
+| AC-1 | A commit changes the sections of `sysctl`, `vpp` and `firewall`, and VPP does not have to restart. Then the same with `vpp` unchanged | They get `config-apply` in that order, which is not the one of their names. In the second case `sysctl` still comes before `firewall` | Plugins with no dependency between them keep the order of their names, because nothing else orders them |
+| AC-2 | Commit A removes `control-plane-protection`, and moves the interfaces and the firewall from the kernel to VPP. It does so with `copp` started by its block, and again with `copp` written under `bus { endpoint }` | `copp` applies before `firewall`. The commit is accepted, and the operator's firewall is in VPP. Neither the kernel nor VPP has a table of `copp` | The tables of the operator, because the new config has them |
+| AC-3 | Commit B removes `vpp`, and moves the interfaces and the firewall to the kernel. Commit C does the same and removes the firewall, on a router without BGP and on one with BGP | In commit B, and in commit C without BGP, `firewall` applies while VPP runs, and then VPP stops. In commit C with BGP, VPP stops, and then `firewall` applies. Each commit is accepted, and none leaves `doctor-firewall-pending` | In commit B the firewall and its tables in the kernel, because the new config has them |
+| AC-4 | Commit A also changes `ospf`, and the apply of `ospf` fails | `config-rollback` reaches `firewall`, and reaches `copp` only when `firewall` has answered. The kernel then has the tables of both from before the commit | Tables that the commit did not touch |
+| AC-5 | The same, and the undo of `firewall` and of `copp` both answer that they are broken. Then the same with a broken plugin that the commit had started | `firewall` restarts before `copp` gets its `config-rollback`. Then `copp` restarts. The tables of both are those from before the commit. A plugin that the commit started restarts in its place, and stops when the rollback is over, as today | None: both restart with the config that this transaction starts from |
+| AC-7 | A plugin runs under another process name than its registration | It has the same place in the list, for the apply and for the undo | None: the name of a process is no reason for another place |
+| AC-8 | A commit changes the BGP community filter, and a neighbor that uses it | The filter applies before the neighbor changes | The sessions of the other neighbors, because the commit did not change them |
+| AC-9 | A commit changes `ospf`, and the new config chooses another FIB writer. The router has a network instance, and the two writers are `fib-kernel` and `fib-vpp`, in both directions | The new writer applies before `ospf`, and the one that leaves after it. When the commit removes `vpp` too, VPP stops between the new writer and `ospf` | The routes of `ospf`, in the new writer |
+| AC-10 | A commit removes `ospf`, which no kept plugin depends on, and changes `static` and `isis`. Then the same with a kept `bgp ls-export` | `ospf` applies first, with no second of its own. `static` and `isis` follow by distance, one second apart. In the second case `ospf` is the last one | The routes of `static` and `isis`, because both are kept |
+| AC-11 | A router with a network instance and static routes has no other routing protocol. A commit removes both | The commit is accepted. Ze stops `network-instance`, `static` and the FIB writer, in that order | The routes that the kernel makes for the addresses of the interfaces, because no FIB writer made them |
+| AC-12 | The commit of "A commit that turns VPP on", with a limit on `uplink.100`. Then the same with a limit on an interface that the config does not have. Then, when no interface waits for VPP, a commit with a limit on an interface that VPP does not have | The first is accepted, and VPP has the limit on `uplink.100` when Ze has made the interface. `doctor-traffic-pending` names `uplink.100` until the limit is in VPP, and goes then. The second is accepted as today, and when the other interfaces are there, `doctor-traffic-interface-missing` takes the place of that warning. The third is refused, and the error names the interface | In the third commit the limits from before, because it was refused. None in the others: VPP did not run before |
+| AC-13 | The firewall, IPsec and `traffic control` are on VPP, with a limit on `uplink`, a card of VPP. A commit sets `vpp enabled false`, moves the three and the interfaces to the kernel, deletes the limit on `uplink`, and sets one on the bridge `office`, which it makes in Linux. Then the same with a change of `ospf` that fails | In the first, the three let go while VPP runs, and VPP stops before `ospf` applies. The commit is accepted, Linux has the limit on `office`, and Ze reports no `doctor-traffic-left-behind`. In the second, VPP runs again before the three go back to it, and each has in VPP what it had before | In the first, the plugin `vpp`, because its block stays. A limit that stays on a card of VPP is under "Known Limitations" |
+| AC-14 | VPP drives the card of `uplink`, with `vpp lcp enabled`. A commit removes `vpp`, moves the interfaces to the kernel, and adds a static route with `uplink` as its next hop | VPP stops before `static` applies. The commit is accepted, and no `doctor-static-route-skipped` names the route. When the card of `uplink` is up, Linux has the route over it, with no other commit | None: nothing that VPP held stays |
+| AC-15 | The dependencies form a cycle. An operator commits. Then Ze returns to an earlier config | The commit is refused before its checks, and the error names the plugins of the cycle. The return runs | After the refused commit, everything from before it |
+| AC-16 | Three commits on a router with BGP. Each removes `vpp`, moves the interfaces to the kernel, and changes `ospf`, whose apply fails. Ze makes the VLAN `uplink.100` and a WireGuard interface in VPP. (1) The commit also removes the firewall, which is on VPP. (2) No firewall is on VPP. The commit also removes `traffic control`, which limits `uplink.100`, and `l2tp-shaper` is kept. (3) The same as (2), with a firewall on VPP that the commit moves to the kernel | Each commit is refused. VPP runs again, and has `uplink.100` and the WireGuard interface. With no other commit, VPP then has the rules of the firewall in (1) and (3), and the limit on `uplink.100` in (2) and (3). They can come after the answer of the commit. No `doctor-traffic-interface-missing` stays. Ze hears when a link of VPP goes down, and the next commit that adds an address to `uplink.100` is accepted. The same two hold after an accepted commit that moves the interfaces from the kernel to VPP | The tables and limits from before the commit, because it was refused |
 
 ## 🧪 TDD Test Plan
 
 ### Unit Tests
 | Test | Validates | Status |
 |------|-----------|--------|
-| `TestReloadAppliesDependencyFirstAndUndoesItLast` (`internal/component/plugin/server`) | AC-1, AC-3, AC-5 through a real reload with recording plugins | |
-| `TestRemovedPluginsApplyAfterTheirDependents` (`internal/component/plugin/server`) | AC-2, and a table of mixed removals and changes | |
-| `TestWayBackUsesTheOrderOfItsTarget` (`internal/component/plugin/server`) | AC-4 | |
+| `TestReloadAppliesDependencyFirstAndUndoesItLast` (`internal/component/plugin/server`) | AC-1, AC-4, AC-7 through a real reload with recording plugins | |
+| `TestRemovedPluginsApplyFirstOrLast` (`internal/component/plugin/server`) | The order of AC-2, AC-3, AC-9, AC-10 and AC-11 as cases, a removed `bfd` with a kept static route, and a `firewall` block that goes while `copp` is kept: the firewall is in part 2 | |
+| `TestStopFollowsTheOrderOfTheApplies` (`internal/component/plugin/server`) | AC-3, AC-11 and A-3: Ze stops part 1 and then part 4, in the order in which they applied. AC-11 is red today, because the three form a cycle | |
+| `TestEveryRegistrationHasAnOrder` (`internal/component/plugin/all`) | Both graphs of "The graph", with every registration in them, have no cycle | |
+| `TestLeavingProtocolWaitsNoSecond` (`internal/component/config/transaction`) | AC-10: the stagger and its allowance, and a commit without another routing protocol | |
+| `TestBGPFilterAppliesBeforeItsNeighbor` (`internal/component/plugin/server`) | AC-8 | |
+| `TestVPPStopsBetweenWhatIsOnItAndRouting` (`internal/component/plugin/all`) | AC-3, AC-13 and AC-14, with `ike`, the firewall, `traffic` and `static`: the trace of the apply and of the undo, for `enabled false` and for a removed block | |
+| `TestTakingVPPAwayIsOneOperation` (`internal/component/vpp`) | AC-13 and AC-14: the same operation for `enabled false` and for a removed block, none when VPP was not enabled before, and its place with and without a routing protocol in the commit | |
+| `TestEmptyApplySucceedsWhenZeStoppedVPP` (`internal/plugins/firewall/vpp` and `internal/plugins/traffic/vpp`) | AC-3 and R-9: an apply of nothing succeeds when Ze has stopped VPP. It answers as today for a VPP that is only not connected, and when rules or limits are left | |
+| `TestOnlyAStopByACommitSaysThatVPPIsStopped` (`internal/component/vpp`) | R-9: each row of the table in "What leaves after VPP has stopped" as a case: nil settings, a start with VPP disabled, a commit that stops VPP, and a VPP that starts again after it | |
+| `TestWhatHasNotAppliedComesBackWithVPP` (`internal/component/plugin/all`) | AC-16, the three cases, with the real engine of `interface` and the real VPP backends over the VPP of `internal/test/vppstub`. A fake engine that signals after the interfaces would stay green without the cure. The test reads what VPP has: the interfaces, the rules, the limit. It waits for that state, and not for a time. It is shown red three times: without the call that tells the followers, with the earlier config compared with itself, and without the monitor | |
+| `TestBackendOfACommitIsWatched` (`internal/component/iface`) | AC-16: the monitor runs after an accepted change of the backend in each direction, after its undo, and after `leaveBackend`. A backend that is not ready does not fail the commit | |
+| `TestReturnToVPPTellsTheFollowers` (`internal/component/iface`) | R-11: `switchBack` after a restart of VPP and without one, from an undo and from `leaveBackend`. Every interface is there when a follower runs. An apply that is owed tells at its end only, and a return to the kernel tells nobody | |
+| `TestCycleRefusesACommitAndNotAReturn` (`internal/component/plugin/server`) | AC-15 | |
+| `TestInterfacesSayWhetherTheyWaitForVPP` (`internal/component/iface`) | AC-12: each row of the table of reasons as a case, and a VPP that connects while the commit is open | |
+| `TestMissingInterfaceIsStillToComeWhileTheInterfacesWait` (`internal/plugins/traffic/vpp`) | AC-12: the answer of the backend with and without the wait, and no change in VPP. `TestApplyNamesAMissingInterface` stays as it is | |
+| `TestLimitWaitsForAnInterfaceThatIsStillToCome` (`internal/component/traffic`) | AC-12, the three cases: the answer of the commit, the text of the warning, and its end | |
 | `TestSectionAppliesKeepTheOrderTheyAreGiven` (`internal/component/config/transaction`) | A-1 | |
-| `TestBrokenPluginsRestartDependencyFirst` (`internal/component/config/transaction`) | AC-11 | |
-| `TestBrokenRemovedPluginsRestartDependencyFirst` (`internal/component/plugin/server`) | AC-13, through a real reload. Red when the restarts use the order of the applies. A second case has a broken plugin that the commit started: it comes last, and is stopped | |
-| `TestExternalProgramTakesItsPlaceByItsDeclaration` (`internal/component/plugin/server`) | AC-12 | |
-| `TestLDPRollbackGoesBackToTheEarlierConfig` (`internal/plugins/ldp`) | AC-7, AC-8: Hellos, sessions and neighbors | |
-| `TestLDPRollbackRestoresItsLabels` (`internal/plugins/ldp`) | AC-8, AC-9 and AC-10 as cases, with a FIB writer that records the entries it holds | |
-| `TestLDPApplyStartsAnIdleEngine` (`internal/plugins/ldp`) | AC-6, on the real engine and not on a copy | |
+| `TestBrokenPluginRestartsBeforeTheNextOneGoesBack` (`internal/component/plugin/server`) | AC-5, through a real reload: the trace of undo and restart, and the plugin that the commit started (`autoStopPluginNames`). Red today, because every undo comes first | |
 
-The tests of `collectRollbackAcks` that replace `tierFn` state the tiers. They change to state the order, with the approval of `ze-test-judge`.
+`TestOrchestratorRollbackReverseTier` replaces `tierFn` to state the order. It changes to give a list in the same order to the coordinator, and keeps its assertion, with the approval of `ze-test-judge`.
 
 ### Functional Tests (when operator-facing)
 | Test | Location | End-User Scenario | Status |
 |------|----------|-------------------|--------|
-| `commit-of-lsr-id-starts-ldp` | `test/ldp/commit-of-lsr-id-starts-ldp.ci` | AC-6 | |
-| `refused-commit-leaves-no-ldp-label` | `test/ldp/refused-commit-leaves-no-ldp-label.ci` | AC-9 on the kernel: its MPLS routes before the commit, while LDP has applied, and after. A test endpoint that depends on `ldp` refuses its apply | |
+| `commit-moves-firewall-and-removes-copp` | `test/plugin/commit-moves-firewall-and-removes-copp.ci` | AC-2. It needs a VPP, so it runs where the other tests with VPP run | |
 
 ## Subsystems changed
-- `internal/component/plugin/server` - the order of the participants, and `config-rollback` sent backwards
-- `internal/component/config/transaction` - applies in the order it is given; the tiers of the rollback answers go; broken plugins restart after the last answer, in the second order it is given
-- `internal/plugins/ldp` - one function for start, apply and rollback; the conformance fixture runs the real engine
+- `internal/component/plugin/server` - the order function, its list for the transaction and for the stop, and `config-rollback` sent to one plugin at a time
+- `internal/component/config/transaction` - applies forwards through the list it is given, with a last group for part 4; undoes backwards, and restarts a broken plugin before the next one goes back
+- `internal/component/iface` - answers whether the interfaces wait for VPP. After an undo that goes back to VPP, makes every interface again when VPP has started again, and tells its followers. A commit that changes the backend, and its undo, start the monitor of the backend that they load
+- `internal/component/traffic` - the warning for limits that are not in VPP yet says why
+- `internal/plugins/traffic/vpp` - asks that question before it refuses a missing interface, and has nothing to take out of a VPP that Ze has stopped
+- `internal/plugins/firewall/vpp` - has nothing to take out of a VPP that Ze has stopped
+- `internal/component/vpp` - says by an operation that a commit takes VPP away, and answers whether Ze has stopped VPP
 
 ### Integration Checklist
 - [ ] YANG, CLI grammar, doctor check, metrics: N-A, no config word, command, dependency or state is added
 
 ### Documentation Update Checklist
-- [ ] `docs/architecture/config/transaction-protocol.md`, sections 1, 2, 9, 14 and 15, and `docs/architecture/config/apply-ordering.md`, "The decisions": the sentences of the `departs` rows, in the commit that changes the order
-- [ ] `docs/architecture/ldp/mpls-ldp.md`: what an apply, a stop and a rollback do, the pops and the labels included
+- [ ] `docs/architecture/config/transaction-protocol.md`, in the commit that changes the order: the sentences of the `departs` rows (sections 1 and 2). In "Apply order" of section 3: the three kinds of edge, the four parts of the list, the exceptions with the dates of both decisions, and "The code does not do this yet", which becomes what "Known Limitations" says here. In "Decomposition ownership" of section 15, the sentence that the code orders by name. The decision rows of 2026-04-07 and 2027-01-01 change only as Thomas answers
+- [ ] `docs/architecture/config/apply-ordering.md`, "The decisions": "The code does not do this yet", and the last group of `placeZone3Nodes`
+- [ ] `docs/architecture/traffic/fw-7-traffic-vpp.md`, "Recording config on a missing connection" and "An interface that cannot be served": a limit on an interface that is still to come (R-7). In "Leaving the backend": a VPP that Ze has stopped has nothing left behind (R-9)
+- [ ] `docs/architecture/firewall/README.md`, "Backend abstraction, concurrency, and deadlines": the same for `ErrBackendNotReady` (R-9)
+- [ ] `docs/guide/traffic-control.md` ("VPP Backend: Operational Notes", "Failure Modes") and `docs/guide/vpp.md` (the table of doctor codes): the second reason of `doctor-traffic-pending`
+- [ ] `docs/architecture/iface/management.md`, "A config apply places the interfaces around the creation of the devices": what `switchBack` does when VPP has started again, and that it tells the followers (R-11). The comments of `switchBack`, `notifyDataplaneRestored` and `FollowDataplaneRestored` say when followers are told
+- [ ] `docs/features/interfaces.md`, "VPP (opt-in, via GoVPP)": the followers apply again after such an undo too (R-11)
+- [ ] `docs/architecture/plugin/plugin-system.md`, "Dependencies": the order of a stop, and where the edge to the FIB writer counts
+- [ ] `docs/architecture/vpp-direct-start.md`: when VPP stops in a commit that takes it away. The comment of `decomposeVPPOperations` says that a removal stays unchanged
 - [ ] `./le spec citation anchors spec <path>` at the start of the phase
 
 ### Public Pages
 | Surface | Page, or `none: <search run>` | What the fix makes wrong or missing |
 |---------|-------------------------------|-------------------------------------|
 | Feature declaration (`features/`) | none: no capability is added | nothing known |
-| User documentation (`docs/guide/`, `docs/features/`) | not searched yet: phase 3 searches `docs/guide` for `lsr-id` | nothing known |
-| Website-only (`website/use-cases/`, `faq/`, `labs/`, `guides/`) | not searched yet: phase 3, the same search | nothing known |
+| User documentation (`docs/guide/`, `docs/features/`) | `docs/guide/traffic-control.md` and `docs/guide/vpp.md` | Both say that `doctor-traffic-pending` means a VPP that is not connected |
+| Website-only (`website/use-cases/`, `faq/`, `labs/`, `guides/`) | not searched yet: phase 2 searches them for `doctor-traffic-pending` | nothing known |
 | Comparison (`docs/comparison.md`, `website/compare/`) | none: a correction | nothing known |
 | Wiki, updated by the wiki sync | follows `docs/` | nothing known |
 
@@ -478,58 +794,289 @@ The tests of `collectRollbackAcks` that replace `tierFn` state the tiers. They c
 
 ### What changes
 
-Plugins that apply whole sections apply a commit in the order of their dependencies. When it fails, they go back in the reverse order. A plugin that cannot go back restarts after the ones it depends on. Routing protocols still apply by distance. LDP goes back too, with its labels in the kernel or VPP, and it starts when a commit gives it an `lsr-id`.
+This builds the apply order of the design of 2026-04-07, with the order of 2026-12-13 inside it. A commit has one list of plugins, in four parts:
+
+1. What the commit removes and nothing else needs. It lets go first.
+2. What is kept or new, each plugin after the ones it builds on.
+3. The routing protocols, by distance, as today.
+4. What the commit removes and something kept was using. It goes last.
+
+VPP has a place of its own when a commit takes it away: between 2 and 3.
+
+When the commit fails, Ze walks the list backwards, one plugin at a time. A plugin that cannot go back restarts before the next one goes back.
+
+Plugins that do not depend on each other could apply at the same time. That is not built here ("Known Limitations").
 
 ### Before and after
 
-1. A router runs this without the line `lsr-id`, and the operator adds it:
+1. **The firewall goes to VPP, and the control-plane protection goes away.** VPP refuses that protection, so an operator has to do both in one commit:
 
 ```
-ldp {
-	lsr-id 10.0.0.1;
-	interfaces [ eth0 ];
-}
+delete control-plane-protection
+set interface backend vpp
+set firewall backend vpp
 ```
 
-   Before: the commit is accepted, and LDP sends nothing until a restart. After: LDP sends Hellos on `eth0`.
-2. A commit adds `eth1` to LDP and fails in another plugin. Before: LDP goes on sending Hellos on `eth1`. After: it stops.
-3. A commit adds `lsr-id` and fails in another plugin. With only the start added, the MPLS entries of LDP would stay in the kernel. After: they are gone, and the kernel has the entries from before the commit.
-4. A commit changes the firewall backend and the control-plane protection, and a later plugin fails:
+   The commit also changes `ospf`, and `ospf` fails:
 
 ```
-before   apply: copp > firewall > X fails      undo: no fixed order      broken: copp restarts, then firewall
-after    apply: firewall > copp > X fails      undo: copp > firewall     broken: firewall restarts, then copp
+before   apply: copp > firewall > ospf fails     undo: no fixed order. When copp is first, its rules go to VPP, which refuses them
+after    apply: copp > firewall > ospf fails     undo: firewall > copp. The firewall is on the kernel again, and copp puts its rules back there
+```
+
+   The apply does not change. Today it is right because "copp" comes before "firewall" in the alphabet.
+
+2. **The firewall leaves VPP, and VPP goes away.** The commit also changes `ospf`:
+
+```
+delete vpp
+set interface backend kernel
+set firewall backend kernel
+```
+
+```
+before   apply: firewall > VPP stops > ospf      undo: no fixed order between VPP and the firewall
+after    apply: firewall > VPP stops > ospf      undo: VPP runs again > ospf > firewall
+```
+
+   The apply does not change. Today it is right because "firewall" comes before "vpp" in the alphabet. The firewall takes its rules out while VPP runs. Then VPP stops, and the network cards that it had are back in Linux before a routing protocol looks for them. It is the same when the commit says `set vpp enabled false` in place of `delete vpp`.
+
+3. **A commit turns VPP on and moves the firewall to it.** Before: `firewall` applies before `vpp`, so Ze accepts the commit before VPP has the rules. After: VPP runs first, and the answer to the operator says whether it took them.
+
+How the pieces fit:
+
+```
+registrations + which plugins the commit stops
+        |
+   server: one list
+        |
+        |   1. leave first    2. kept or new             3. routing               4. leave last
+        |   copp           >  sysctl > vpp > firewall >  static > ospf > bgp   >  fib-kernel
+        |
+   coordinator   apply   >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+                 undo    <<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<  a restart before the next undo
+   server        stop, after an accepted commit:  part 1, then part 4
 ```
 
 ### Alternatives set aside
-- Resources that `firewall` produces and `copp` consumes: they repeat in a second place what `Dependencies` says.
+- All that leaves goes last. Then the firewall moves to VPP while `copp` still has its rules, and VPP refuses the commit that Ze accepts today.
+- All that leaves goes first. Then a FIB writer leaves before the protocols whose routes it holds.
+- Dependencies first for the plugins that leave too, as the words of the decision row say. Then a FIB writer leaves before the protocols that leave with it have taken their routes back.
+- VPP stops last, as the other plugins that something kept was using. Then a static route over a card of VPP applies to the TAP that Linux has in its place, and is lost when VPP stops.
+- Resources that one plugin produces and another consumes: they repeat in a second place what `Dependencies` says.
 - A stage number for each plugin: a central list that each new plugin has to fit into.
-- The graph order for removals too: `vpp` would stop before the firewall on it lets go.
+- The edge to the FIB writer in every part, as the stop has it today. A router with a network instance and `static`, `ospf` or `isis` then has a cycle, and no order.
+- Restarts after the last undo, dependencies first. The design restarts a broken plugin before the plugins it depends on go back.
 
 ### Documents departed from
 
-These sentences are the pages' own. None is a decision of Thomas.
+There are six. Two are from decisions of Thomas, two from sentences of the traffic control page, and two from sentences of the transaction page.
+
+**The first is from the decision of 2026-04-07**, his design of the order:
+
+- The BGP filters, and the other plugins that use a routing protocol, are questions 1 and 2 below.
+- Where a plugin goes that the commit removes is the main session's reading of his design, and not his words. His design builds in the order of the dependencies and undoes in the reverse order. A removal is an undo, so the plugin lets go before what it stands on. When something kept was using the plugin, that one has to let go first, so the plugin goes last. In example 1 the control-plane protection goes first. The plugin that writes the routes goes last: OSPF takes its routes out of it before. VPP is a case of its own, in example 2: it stops after what the commit moves away from it, and before the routing protocols, because they need its network cards back in Linux.
+
+**The second is from the decision of 2027-01-01**, that a commit that fails leaves everything as it was. His design of the order causes it. It begins with a commit that Ze accepts today and then refuses. A router blocks an attack, and one commit ends the blocking and moves the firewall to VPP:
+
+```
+set ddos local response-level alert
+set interface backend vpp
+set firewall backend vpp
+```
+
+Today the DDoS protection takes its rule out first, because "ddos-local" comes before "firewall" in the alphabet. By the design, the firewall moves first, because the protection is built on it. VPP cannot hold that rule, so Ze refuses the commit, names the rule, and changes nothing. The operator commits the first line alone, and then the other two. It is the same for a rule of `anomaly shape`. Without an active rule, and when the whole block is deleted, one commit is enough. So far nothing departs: the refused commit changed nothing.
+
+But Ze itself can have to make that change, when it goes back to an earlier config. Then nobody can make two commits. The firewall of a router is on VPP, and the protection only watches. An operator changes both:
+
+```
+set ddos local response-level enforce
+set interface backend kernel
+set firewall backend kernel
+```
+
+An attack runs, and the protection puts its rule into the kernel. Now Ze has to go back. The firewall moves to VPP first, the rule is still there, and VPP refuses it. There are two ways to get there:
+
+| The operator ends the three lines with | Why Ze goes back | Today | After this spec |
+|---|---|---|---|
+| `commit confirmed 600`, and does not accept | The 600 seconds are over | The earlier config is back | The new config stays, whole, and Ze reports `doctor-commit-window-stuck`. Ze tries the return eight times, over about two minutes. Each try moves the interfaces to VPP, then the firewall refuses, and the interfaces move back to the kernel. So each try disturbs the traffic of the router. After the eighth, somebody has to type `commit abort`, and it works only when the rule is gone |
+| `commit` | Every plugin has accepted the commit, and then Ze rejects it, for example because it cannot store the config | The earlier config is back | The answer says that the return is not complete. The interfaces are on VPP again, and the firewall and the protection are still those of the rejected commit. So the rules of the firewall are in the kernel, and VPP forwards without them. Ze does not try again by itself: somebody has to commit or reload again, and the return works only when the rule is gone |
+
+So the end of the attack alone is not enough. The rule has to be gone, and somebody has to act, except when one of the eight tries comes after the rule has gone. A restart of Ze ends both too. This was read in the code, and not run.
+
+It is rare. One commit has to change the protection and move the firewall off VPP, a rule has to be active at the moment of the return, and there has to be a return. For the second way, the rule has to come in the seconds between the apply and the rejection, and the rejection needs a fault of its own, such as a full disk.
+
+No cheap cure was found:
+
+- A check cannot help. It can refuse the commit of an operator, but a return that is refused leaves the same router.
+- The protection before the firewall, as the names have it today, breaks the other direction: a commit that starts the blocking and leaves VPP would put the new rule into VPP. The protection would have to apply twice, to let go before the firewall and to build after it.
+- An operation that takes the rule out first comes close. But operations go back before every section, so its undo would put the rule into VPP, which refuses it.
+- A firewall that leaves out what VPP refuses would accept rules that do not act.
+
+So it needs a plugin that applies in two steps, and one undo order for operations and sections. That is a design of its own, and no spec owns it ("Known Limitations").
+
+**The third and the fourth** are from no decision of Thomas. They are two sentences of the traffic control page, and each gains one case.
+
+**The fifth and the sixth** are sentences that stood on the page of 2026-04-07 too, beside the order that it gives. The decision row of that date settles them. They are about a plugin that waits for an event of another one, such as an interface that appears. Read alone they deny the order, so they change.
 
 | Page and section | Before | After |
 |---|---|---|
-| `docs/architecture/config/transaction-protocol.md`, 1. Design Principles | "The engine does not manage per-plugin dependency graphs at runtime." | The engine applies and undoes sections in the order of the startup graph |
+| `docs/architecture/config/transaction-protocol.md`, Design decisions, 2026-04-07 | "A plugin starts to apply only after the plugins it depends on have finished", without exception | The same, with four exceptions. (1) BGP filters apply before BGP. (2) The other kept plugins that depend on a routing protocol apply before it until somebody moves them. (3) A plugin that the commit removes lets go before the plugins it depends on, as in an undo. It goes first, and last when a kept plugin was using it. (4) When the commit takes VPP away, VPP stops after what moves away from it, and before the routing protocols |
+| The same page, Design decisions, 2027-01-01 | "A commit or a reload that fails leaves everything as it was", without exception | The same, with one exception. A return that moves the firewall back to VPP fails while the DDoS protection or `anomaly shape` has a rule that VPP refuses. At the end of a confirm window the new config then stays whole. After a late rejection a part of it stays |
+| `docs/architecture/config/transaction-protocol.md`, 1. Design Principles | "The engine does not manage per-plugin dependency graphs at runtime." | The engine applies and undoes sections in the order of the dependencies. It does not wait for an event on behalf of a plugin |
 | The same page, Phase 2: Apply | The engine "does not track inter-plugin dependencies during apply" | A plugin applies after the plugins that its registration names. It can still wait for an event |
-| The same page, Phase 3: Rollback (conditional) | "Drains rollback acks in reverse dependency-tier order" | Sends the rollback to each participant in the reverse order of the apply |
-| The same page, 1. Design Principles | "The engine drains rollback acks in reverse dependency-tier order." | It sends the rollback in that order, one plugin after the other |
-| The same page, Phase 3, and 14. Failure Modes | "CodeBroken restarts happen between tiers", and "Engine restarts plugin once via 5-stage protocol between rollback tiers." | Broken plugins restart after the last undo, dependencies first |
-| The same page, Rollback ordering | "Rollback acks are collected in reverse" dependency-tier order | The rollback goes out in that order |
-| The same page, 9. Dependency Waiting | "Dependency TIERS still decide the order" of the rollback answers only | One order decides the applies and their undo |
-| The same page, Decomposition ownership | "ordered by participant name" | By the startup graph, then by name |
-| `docs/architecture/config/apply-ordering.md`, The decisions | "Two coarse nodes are ordered against each other by participant name." | By the startup graph, then by name. `firewall` applies before `copp` |
+| `docs/architecture/traffic/fw-7-traffic-vpp.md`, An interface that cannot be served | An interface that does not exist "fails a commit as a whole" | The same, except while the interfaces wait for VPP. The commit is then accepted, with a warning until the limits are in VPP |
+| The same page, Leaving the backend | A VPP that is not connected can still hold limits, and Ze reports them as left behind | The same, except when Ze itself has stopped VPP. Nothing is left then, and Ze reports nothing |
 
 ### Choices for Thomas
-none
+
+**Question 1: a BGP filter and the neighbor that uses it.** Your design of April says that a plugin changes only after the plugins it needs. A BGP filter needs BGP. So by your design BGP changes first, and then the filter. A router runs this. It is an excerpt: the addresses and the AS numbers of `paris` are left out.
+
+```
+bgp {
+	community {
+		standard from-paris { value 65000:100; }
+	}
+	peer paris {
+		filter {
+			import { filters [ bgp-filter-community:ingress ]; final accept; }
+			ingress { community { tag from-paris; } }
+		}
+	}
+}
+```
+
+One commit changes `value` to `65000:200`, and changes the address of `paris`, so that its session starts again.
+
+- Today: the filter changes, then BGP. The new session marks its routes with `65000:200` from the first one.
+- By the design without an exception: BGP changes, then the filter. For a moment the new session marks routes with `65000:100`.
+
+May the BGP filters change before BGP, as an exception? These are the filters for communities, IRR, families, AS numbers in a path and private AS numbers.
+
+**Question 2: the other plugins that use a routing protocol.** By your design they change after that protocol. Today they change before it. We found nothing that goes wrong, and have not moved them. That is unfinished work, and not a reason to leave them. A router redistributes BGP into OSPF:
+
+```
+redistribute {
+	destination ospf { import bgp; }
+}
+```
+
+One commit adds this, and adds the neighbor `paris`.
+
+- Today, and with yes: the redistribution changes, then BGP gets `paris`.
+- By the design: BGP gets `paris`, then the redistribution changes.
+
+The router ends the same way. These plugins are meant:
+
+| What they need | The plugins |
+|---|---|
+| BGP | `bgp-role`, `bgp-rpki`, `bgp-rpki-decorator`, `bgp-gr`, `bgp-hostname`, `bgp-llnh`, `bgp-route-refresh`, `bgp-softver`, `bgp-watchdog`, `bgp-healthcheck`, `ddos-flowspec`, `redistribute-orchestrator` and, through it, `as112` |
+| OSPF and IS-IS | `bgp-ls-export` |
+| Static routes, OSPF, IS-IS and BGP | `network-instance` |
+| Static routes | `routing-table` |
+
+`bgp-role` and `bgp-rpki` also decide what a session accepts. So who moves them has to ask question 1 for them first.
+
+| # | Choice | Options | Decision |
+|---|--------|---------|----------|
+| 1 | May the BGP filters change before BGP? | Yes (recommended): no session runs with the old filter, and the page names the exception. No: they change after BGP | |
+| 2 | May the other plugins stay where they are for now? | Yes (recommended): the page says that this part is unfinished, and "Known Limitations" keeps it. No: this spec moves them too, each with a test | |
 
 ## Implementation Steps
 
-1. **Phase: Wiring** -- `TestReloadAppliesDependencyFirstAndUndoesItLast` and `test/ldp/commit-of-lsr-id-starts-ldp.ci`, both red
-2. **Phase: order** -- the order function, the list through the coordinator and the bridge, `tierFn` deleted, the pages
-3. **Phase: LDP** -- the one function, the stop with its labels, the rollback, the fixture on the real engine
+1. **Phase: Wiring** -- `TestReloadAppliesDependencyFirstAndUndoesItLast` and `test/plugin/commit-moves-firewall-and-removes-copp.ci`. The first is red. The second passes today because of the names, so it is shown red with all that leaves put last
+2. **Phase: order** -- the order function, its list through the coordinator and the bridge, the last group for part 4, `tierFn` deleted, the comment of `SubscribeConfigEvent`, what Ze does with a cycle, the cures of R-5, R-7, R-9 and R-11, the pages. R-11 lands with R-5, because the operation of R-5 is what starts VPP before the interfaces go back
+
+## Known Limitations
+
+**A commit that is rejected late.** An operator removes the control-plane protection and moves the firewall to VPP in one commit. Every plugin accepts it. Then the hub rejects it, for example because it cannot store the config.
+
+| | What the operator has |
+|---|---|
+| Today | The router stays on VPP, with no control-plane protection, and the answer says that the return is not complete. To go back, Ze first starts the protection again with the earlier config. The firewall is still on VPP, which refuses those rules. Ze stops there, before it moves the firewall back |
+| After this spec | The same. This spec orders what a commit applies, and the failure comes before that |
+| After `plan/release/fixes/spec-refused-commit-changes-nothing-3-start-on-the-running-config.md` | The firewall is on the kernel again, with the protection. That spec owns the case, because the cure is a plugin that does not act when it starts |
+
+By reading: `restoreReload` calls `restoreOriginalJournals`, whose `runRecoverySchedule` starts the plugin, and it returns before `runTxCoordinator`.
+
+**A return that VPP refuses (R-3).** The DDoS protection only watches, and the firewall is on VPP. An operator types `commit confirmed` for a change that lets the protection block attacks, and moves the interfaces and the firewall to the kernel. An attack runs when the window ends. The earlier config moves the firewall to VPP while the protection still has its rule, and VPP refuses the rule.
+
+| What brings the earlier config back | What stays on the router |
+|---|---|
+| The end of a confirm window | The newer config: the firewall on the kernel, with the rule. Ze keeps the window open, tries eight times over about two minutes (`defaultRevertRetry`), and reports `doctor-commit-window-stuck`. Each try moves the interfaces to VPP and back, because they apply before the firewall refuses, so it disturbs the traffic. A try works when the attack is over and the rule is gone. After the last try somebody has to type `commit abort` or `commit accept`. A restart of Ze starts on the earlier config |
+| A commit that the hub rejects late | The answer says that the return is not complete. `restoreReload` first undoes the operations of the interfaces, so they are on VPP again. Then the sections go back, and VPP refuses the firewall. The firewall stays on the kernel with the rule, and VPP forwards without the rules of the firewall. Ze does not try again by itself. The next reload tries the return again first (`retryReloadCompensation`), so somebody has to commit or reload once more, after the rule has gone |
+
+It takes a commit that changes both settings, and an attack at the moment of the return. Today the names let such a return pass. It departs from the decision of 2027-01-01, and "Documents departed from" says why no cheap cure was found. No spec owns it.
+
+**A VRRP group and a commit that takes VPP away (R-10).** VPP drives the card of `uplink`, and a VRRP group runs on it. One commit removes `vpp` and moves the interfaces to the kernel. The group does not start on the card, and the router stops backing the virtual address. By reading, there are two causes:
+
+| Cause | Producing function | Since when |
+|---|---|---|
+| A group on the kernel needs a macvlan, and the interface component makes it only when the commit has ended. VRRP waits 10 seconds for it inside the commit, gives up, and does not try again. It is so for each group that a commit adds on the kernel | `waitDevicePresent`, `internal/plugins/vrrp/register.go`. `registryWaits`, `internal/component/iface/register.go` | Today |
+| VRRP applies before VPP stops. It meets the TAP of `uplink`, or no device | `engine.apply`, `internal/plugins/vrrp/engine.go` | With this spec |
+
+`plan/release/fixes/spec-vrrp-follows-a-commit.md` owns both: VRRP applies its groups when the commit has ended. It lands before this spec or with it. Otherwise a router that removes `vpp` and keeps a group loses the group until a later commit.
+
+With the order of today, the operator can commit the group once more. A commit that changes nothing does not reach VRRP, so one value of the group has to change:
+
+```
+set interface ethernet uplink unit 0 ipv4 vrrp group gateway priority 150
+commit
+```
+
+The macvlan is there by then, and the group starts. This holds for the order of today only, where VRRP applies after VPP has stopped: it asks for the macvlan on the card, and gets it at the end of the first commit.
+
+With the order of this spec, VRRP asks before VPP stops. It asks for the macvlan on the TAP, or for none. The name of the macvlan comes from the index of the device under it (`deviceName`), so one for the TAP does not serve the card. By reading, the second commit is then the first that asks for it on the card, and it ends as the first one does today: the group does not start. So the landing order matters. If this spec landed alone, one more commit would not be enough.
+
+**A limit on a card of VPP.** A router limits the traffic of `uplink`, a card that VPP drives. One commit switches VPP off and moves the limit to the kernel. `traffic control` applies before VPP stops, and Linux does not have the card yet. With `vpp lcp enabled`, which is the default, the limit goes on the TAP of `uplink`, and goes with it when VPP stops. Without it, the commit is refused, because the interface does not exist. It is so today too. The operator makes two commits. First VPP goes off, without the limit:
+
+```
+delete traffic control
+set vpp enabled false
+set interface backend kernel
+set firewall backend kernel
+commit
+```
+
+Then Linux has the card, and the limit goes on it:
+
+```
+set traffic control interface uplink qdisc type htb
+set traffic control interface uplink qdisc class fast rate 10mbit
+commit
+```
+
+No spec owns the limit that is accepted and then goes with the TAP. `plan/release/fixes/spec-iface-apply-on-device-appear.md` sets up the card when it comes back, and does not name the limits of `traffic control`.
+
+**An undo that puts nothing back.** LDP has its own spec. The undo of these three only drops the config that waits for its apply, and the SDK calls it only when that config was applied already. So they stay on the refused commit, as today:
+
+| Plugin | What stays after a commit that another plugin refused | Producing function |
+|---|---|---|
+| `ddos-local` | The commit sets `response-level alert`, and the apply takes the rule of a running attack out. The attack is not blocked any more, and Ze only reports it | `pendingConfig.rollback`, `internal/plugins/ddos/local/register.go` |
+| `vrrp` | The groups and priorities of the refused commit | The `OnConfigRollback` handler, `internal/plugins/vrrp/register.go` |
+| `ntp` | The time servers of the refused commit | The `OnConfigRollback` handler, `internal/plugins/ntp/register.go` |
+
+VRRP has its own spec, `plan/release/fixes/spec-vrrp-follows-a-commit.md`: when VRRP applies only after an accepted commit, a refused one leaves nothing of it. No spec owns `ddos-local` and `ntp`. They need one, for all plugins that do this: `ddos-flowspec` has the same undo, and `ddos-flowtriq`, `ddos-observe`, `anomaly-detect`, `anomaly-observe` and `traffic-usage` have one that does nothing. What these six apply was not read.
+
+An external program is placed by its name alone, as if it depended on nothing: the order does not read the dependencies of its Stage 1 declaration.
+
+The design of 2026-04-07 is not finished by this spec. These parts are left, and no spec owns them yet.
+
+| Part of the design | What the code does after this spec | What stands in the way, and what it takes |
+|---|---|---|
+| Plugins that do not depend on each other can apply at the same time | One plugin applies at a time | See below |
+| A plugin applies after the ones it depends on: kept plugins that depend on a routing protocol, the BGP filters excepted | They apply before it (question 2 names them) | Nothing was found that needs them moved, and nobody looked at each of them. It takes a group after each protocol, and a test for each plugin |
+| The same: `interface`, which applies by operations | It depends on `sysctl` and on `vpp`, and its operations run before their sections. Only a restart of VPP comes before it (`apply-vpp-startup`), and when a commit switches VPP off it has to come first. When a commit turns VPP on and puts interfaces on it, the commit is accepted, and the interfaces appear after it. When Ze then cannot make one, the operator gets a warning in `ze doctor`, and no refused commit. It is so today too | Thomas put interfaces first on 2026-12-13. The start of VPP would have to become an operation too. SSH would then wait for it, which he decided against on the same day, so that is a design of its own |
+| A plugin that leaves lets go after the ones that depend on it: a `bgp` that leaves | BGP removes its neighbors by operations, which run before every section. So it acts before the plugins that depend on it | Each of them would have to apply its removal by operations too |
+| The undo runs in the reverse order: operations | Every operation goes back before every section (`rollbackApplied`). After a restart of VPP, VPP goes back before the `firewall` that is on it | A section can need an interface that the undo of an operation makes again (`docs/architecture/config/apply-ordering.md`, "The decisions"). One undo order for both needs a place for each section between the operations, as `planRecoverySchedule` gives to a plugin that restarts |
+
+What stands in the way of applies at the same time, read in the code. A tier is a set of plugins of one part that do not depend on each other:
+
+1. The bridge asks the plugin inside the emit of the coordinator. `dispatchEngineEvent` runs each handler in the goroutine of its emitter, one after the other, and `subscribePhase` makes the call to the plugin in that handler. So the emit of an apply returns only when the plugin has answered. The bridge needs a worker for each plugin of a tier.
+2. `OperationExecutor.Execute` walks one list and waits for each node. `applySection` waits for one plugin, because its filter for answers holds one name (`ackFilter`). It has to send a whole tier and wait for all its answers.
+3. When one plugin of a tier fails, others can still be applying. The undo has to wait for them, as section 2 of `docs/architecture/config/transaction-protocol.md` asks of a plugin that gets a rollback while it applies.
+4. The deadline is the sum of all budgets for reason 1 (commit `5d49ea61c1`). It becomes the sum over the tiers of the largest budget in each (`computeSequentialDeadline`), and not before: with it, a commit whose plugins still apply one after the other would fail while it works.
+5. Two plugins of one tier can need each other without an edge, and one at a time hides that. Each such pair has to be found, and gets its edge.
 
 ## Owned journal rows
 | Class file | Date | Surface (short) |
@@ -540,6 +1087,6 @@ none
 - [ ] Tests written
 - [ ] Tests FAIL (paste output)
 - [ ] Tests PASS (paste output)
-- [ ] Scoped verification run by main thread: the package tests and the lint of each directory of `## Subsystems changed`, `./le test functional reload`, `./le test functional ldp`
+- [ ] Scoped verification run by main thread: the package tests and the lint of each directory of `## Subsystems changed`, `./le test functional reload`, and the functional test above
 - [ ] Every A-N confirmed or broken
 - [ ] Closure: append `plan/templates/TEMPLATE-CLOSURE.md`, complete `/ze-review` gate, land Commit A + Commit B (`remove <spec-path>`)

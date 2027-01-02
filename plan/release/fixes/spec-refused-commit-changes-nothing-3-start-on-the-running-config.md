@@ -37,10 +37,11 @@ Three readings of it here are the author's, not his words:
 | A stop of a firewall that applied nothing writes to the kernel | `flushOnStop` applies an empty set, and the apply loads the default backend when old tables can be there | A refused commit can remove tables that were there, on a router that forwards with VPP too |
 | `ike` replaces the certificates of the daemon | `parseIPsecSections` (`internal/component/ike/engine/config.go`) calls `pki.Load` at Stage 2 | With the running config, that would put the old certificates in place of the new ones |
 | A plugin that was down stays up after a refusal | `restoreHeldDown` (`internal/component/plugin/server/startup_optional.go`) skips each plugin that `restartDownPluginsForReload` started, because its record says `started` false | The commit failed and the router does not run what it ran |
+| A commit that is rejected late does not go back | `restoreReload` (`internal/component/plugin/server/reload_compensation.go`) first calls `restoreOriginalJournals`. Its `runRecoverySchedule` starts each plugin that the rejected commit had stopped, and gives it the earlier config (`startAutoLoaded`) | One commit removes `control-plane-protection` and moves the firewall to VPP. Every plugin accepts it, and then the hub rejects it. `copp` applies its rules at its start, while the firewall is still on VPP, which refuses them. `restoreReload` returns there, before the transaction that moves the firewall back. The router stays on VPP with no control-plane protection |
 
 `test/plugin/ni-vpp-refused.ci` shows the second defect, as read in the code. It waits for the refusal that `refuseInstanceBackend` gives. Its text stays as it is, and it goes green.
 
-Goal: a commit that is refused has started plugins, and no started plugin has changed anything.
+Goal: a commit that is refused has started plugins, and no started plugin has changed anything. A commit that is rejected after every plugin accepted it goes back whole.
 
 ## Required Reading
 
@@ -48,7 +49,8 @@ Goal: a commit that is refused has started plugins, and no started plugin has ch
   → Decision: a plugin with operations already starts on the running config, and its start makes nothing. This spec makes that the rule.
   → Constraint: a plugin that waits for `routing-activate` gets the candidate, because the activation carries no config.
 - [ ] `docs/architecture/config/transaction-protocol.md` - sections 2, 5 and 13
-  → Constraint: a boot, a restart after a crash and a recovery have no transaction after the start. They give the one config that they have.
+  → Constraint: a boot, a restart after a crash and the restart of a broken plugin have no transaction after the start. They give the one config that they have.
+  → Constraint: the way back of a commit that is rejected late has one. `restoreReload` starts the plugins that the commit had stopped, and then runs a transaction from the rejected config to the earlier one. So "a recovery" under "Behavior to preserve" means the restart of a broken plugin, and not this.
 - [ ] `docs/architecture/firewall/table-ownership-and-shutdown-flush.md` - Rules 1, 2a and 3
   → Constraint: the backend loads on demand, and a stop removes the tables of every owner only when the daemon stops.
 - [ ] `docs/architecture/ike/ipsec-7-ikev2-engine.md` - start and reload
@@ -441,6 +443,7 @@ after    start firewall(running): nothing > checks: firewall warns, interface re
 | R-2 | The first commit of a feature takes longer, because the apply has a deadline and the start had another one | The `ApplyBudget` of each plugin | The plugin states what its first apply needs | open |
 | R-3 | A plugin that only a third party knows acts at Stage 2 | None that Ze can see | Stated in the protocol pages | open |
 | R-4 | A restarted plugin that goes down again leaves an object that it changed at its restart | AC-9 compares rules and routes | It applied the running config, so the object is the one that config describes | open |
+| R-5 | Open point: when the way back of a commit that is rejected late starts a plugin that applies whole sections. Cure 1: it starts on the rejected config, in which its block is absent, so it does nothing. The transaction of the way back then gives it the earlier config. Cure 2: it starts after that transaction, on the earlier config | Cure 1: the plugin is checked, applies in the order of spec 1, and has an undo. It has to become a participant of that transaction, which today holds only the plugins that the rejected commit reached (`undo.affected`). Cure 2: no participant is added. But nothing checks the plugin or undoes it, and a plugin that needs it goes back before it is there | The design chooses one before phase 2, and phase 2 builds it. A plugin that applies by operations keeps its place of today (`planRecoverySchedule`). AC-15 holds for both cures | open |
 
 ## Wiring Test
 
@@ -448,11 +451,13 @@ after    start firewall(running): nothing > checks: firewall warns, interface re
 |-------------|---|--------------|------|
 | SIGHUP with a first `network instance` | → | the start on the running config, then the verify of `interface` | `test/plugin/ni-vpp-refused.ci`, unchanged |
 | A commit with a first `firewall` block that another plugin refuses | → | the firewall engine | `test/firewall/refused-first-commit-leaves-no-table.ci` |
+| A commit that the hub rejects after every plugin accepted it, with a plugin that acts at Stage 2, as `copp` does | → | `restoreReload` | `TestRejectedCommitBringsAStoppedSectionPluginBack` (`internal/component/plugin/server`), for AC-15. The plugin stands on another one that refuses its rules until that one has gone back. Red today: the start is refused, and no transaction follows |
 
 ## Acceptance Criteria
 
 | AC ID | Input / Condition | Expected Behavior | Permitted Survivors and Why |
 |-------|-------------------|-------------------|-----------------------------|
+| AC-15 | One commit removes `control-plane-protection`, and moves the interfaces and the firewall from the kernel to VPP. Every plugin accepts it, and then the hub rejects it | The firewall is on the kernel again, with the tables of the operator and of `copp` from before the commit. VPP has none of them. The answer names the rejection, and no return that is not complete | None: the router runs the earlier config |
 | AC-1 | A router runs no firewall. A commit adds a `firewall` block, and a running plugin refuses it | `nft monitor` sees no change of a `ze_` table during the commit, and `nft list ruleset` gives the same text before and after | Tables of other programs, and the tables of `copp` when it runs |
 | AC-2 | The same commit, accepted | The rules are in the kernel when the commit answers | None |
 | AC-3 | The same commit. The firewall applies, and a later plugin fails | No table of this commit is left, and the backend that it loaded is closed | The same as AC-1 |
