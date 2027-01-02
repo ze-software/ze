@@ -7,7 +7,12 @@ package sshclient
 import (
 	"errors"
 	"io"
+	"os"
+	"path/filepath"
 	"strconv"
+	"syscall"
+
+	"golang.org/x/sys/unix"
 
 	zeconfig "github.com/ze-software/ze/internal/component/config"
 	resolvecli "github.com/ze-software/ze/internal/component/resolve/cli"
@@ -45,7 +50,7 @@ func operatorHeartbeatSettings() (OperatorHeartbeat, []*opererr.Error, error) {
 	}
 
 	var warnings []*opererr.Error
-	tree, path, warning := operatorConfigTree()
+	tree, local, warning := operatorConfigTree()
 	if warning != nil {
 		warnings = append(warnings, warning)
 	}
@@ -59,42 +64,134 @@ func operatorHeartbeatSettings() (OperatorHeartbeat, []*opererr.Error, error) {
 	zeconfig.ApplyConfigPathOverridesReadOnly(tree, nil)
 
 	var heartbeat OperatorHeartbeat
-	heartbeat, warnings = setHeartbeatValue(heartbeat, warnings, tree, path, heartbeatIntervalName, OperatorHeartbeat.WithInterval)
-	heartbeat, warnings = setHeartbeatValue(heartbeat, warnings, tree, path, heartbeatLossLimitName, OperatorHeartbeat.WithLossLimit)
+	heartbeat, warnings = setHeartbeatValue(heartbeat, warnings, tree, local, heartbeatIntervalName, OperatorHeartbeat.WithInterval)
+	heartbeat, warnings = setHeartbeatValue(heartbeat, warnings, tree, local, heartbeatLossLimitName, OperatorHeartbeat.WithLossLimit)
 	return heartbeat, warnings, nil
 }
 
 // operatorConfigTree parses the operator's own ze.conf. It answers an empty tree
-// when there is none, and an empty tree with a warning when the file cannot be
-// used.
-func operatorConfigTree() (tree *zeconfig.Tree, path string, warning *opererr.Error) {
+// when there is none, and an empty tree with a warning when the operator has one
+// that cannot be used.
+func operatorConfigTree() (tree *zeconfig.Tree, local resolvecli.LocalConfig, warning *opererr.Error) {
 	local, err := resolvecli.ReadLocalConfig(nil)
 	if errors.Is(err, resolvecli.ErrNoLocalConfig) {
-		return zeconfig.NewTree(), "", nil
+		return zeconfig.NewTree(), local, nil
+	}
+	if unreadable, ok := errors.AsType[*resolvecli.LocalConfigError](err); ok {
+		return zeconfig.NewTree(), local, unreadableConfigWarning(unreadable)
+	}
+	if err == nil {
+		tree, err = zeconfig.ParseTreeForValidation(string(local.Data))
 	}
 	if err != nil {
-		path = "your ze.conf"
-		if unreadable, ok := errors.AsType[*resolvecli.LocalConfigError](err); ok {
-			path, err = unreadable.Path, unreadable.Cause
-		}
-		return zeconfig.NewTree(), path, unusableConfigWarning(path, "cannot be read", err)
+		return zeconfig.NewTree(), local, unusableConfigWarning(local, "is not a valid configuration", err)
 	}
-	tree, err = zeconfig.ParseTreeForValidation(string(local.Data))
-	if err != nil {
-		return zeconfig.NewTree(), local.Path, unusableConfigWarning(local.Path, "is not a valid configuration", err)
-	}
-	return tree, local.Path, nil
+	return tree, local, nil
 }
 
-// unusableConfigWarning says that Ze took no heartbeat value from the operator's
-// ze.conf. It does not say which values apply instead: the router decides that
-// when the commit is typed, and this client does not know the router's values.
-func unusableConfigWarning(path, state string, cause error) *opererr.Error {
+// heartbeatSettingsWhy does not say which values apply instead of the operator's:
+// the router decides that when the commit is typed, and this client does not know the
+// router's values.
+const heartbeatSettingsWhy = "Ze reads your own heartbeat settings from it, or from the file that --config-file names. " +
+	"The answer to commit monitored names the values that it uses"
+
+// noHeartbeatSetting ends the problem line of each warning about the ze.conf.
+const noHeartbeatSetting = ": Ze uses no heartbeat setting from it"
+
+// unusableConfigWarning says that Ze read the operator's ze.conf and took no heartbeat
+// value from it. Its fix is the command that shows what is wrong: a configuration in
+// the store is no file, so it is printed for the validator to read.
+func unusableConfigWarning(local resolvecli.LocalConfig, state string, cause error) *opererr.Error {
 	var problem, fix textbuf.Buffer
+	if !local.Stored {
+		return opererr.Wrap(cause,
+			problem.Str(local.Path).Byte(' ').Str(state).Str(noHeartbeatSetting).String(), heartbeatSettingsWhy,
+			fix.Str("ze config validate ").Str(hostKeyShellArg(local.Path)).String())
+	}
+	dir, name := filepath.Dir(local.Path), filepath.Base(local.Path)
 	return opererr.Wrap(cause,
-		problem.Str(path).Byte(' ').Str(state).Str(": Ze uses no heartbeat setting from it").String(),
-		"Ze reads your own heartbeat settings from this file. The answer to commit monitored names the values that it uses",
-		fix.Str("ze config validate ").Str(hostKeyShellArg(path)).String())
+		problem.Str(name).Str(" in the configuration store of ").Str(dir).Byte(' ').Str(state).Str(noHeartbeatSetting).String(),
+		heartbeatSettingsWhy,
+		fix.Str("ze --config-dir ").Str(hostKeyShellArg(dir)).Str(" config cat ").Str(hostKeyShellArg(name)).
+			Str(" | ze config validate -").String())
+}
+
+// unreadableConfigWarning says that Ze could not read a place that can hold the
+// operator's ze.conf, and nil when that place is not theirs. The folder that every ze on
+// a router uses belongs to the router, and an account with no right to read it has no
+// settings there: a warning at each login would ask them to repair what works. An
+// operator who named the place with ze.config.file or ze.config.dir is always told.
+func unreadableConfigWarning(unreadable *resolvecli.LocalConfigError) *opererr.Error {
+	if unreadable.OtherAccount() {
+		if !unreadable.Named {
+			return nil
+		}
+	}
+	var problem textbuf.Buffer
+	if unreadable.Stored {
+		problem.Str("the configuration store at ")
+	}
+	return opererr.Wrap(unreadable.Cause,
+		problem.Str(unreadable.Path).Str(" cannot be read").Str(noHeartbeatSetting).String(),
+		heartbeatSettingsWhy, unreadableConfigFix(unreadable))
+}
+
+// unreadableConfigFix is the command for the kind of failure.
+func unreadableConfigFix(unreadable *resolvecli.LocalConfigError) string {
+	var fix textbuf.Buffer
+	path := hostKeyShellArg(unreadable.Path)
+	if errors.Is(unreadable.Cause, syscall.EISDIR) {
+		// A folder with another name than the file was named as the file, and it can be
+		// the configuration folder of the router, with its store. Nothing may tell the
+		// operator to move that one: name the file in it instead.
+		if filepath.Base(unreadable.Path) != "ze.conf" {
+			return fix.Str("ze --config-file ").Str(hostKeyShellArg(filepath.Join(unreadable.Path, "ze.conf"))).Str(" cli").String()
+		}
+		return fix.Str("mv ").Str(path).Byte(' ').Str(hostKeyShellArg(unreadable.Path + ".old")).String()
+	}
+	if unreadable.OtherAccount() {
+		if grant := ownReadGrant(unreadable.Path); grant != "" {
+			return fix.Str("chmod ").Str(grant).Byte(' ').Str(path).String()
+		}
+	} else if unreadable.Stored {
+		// The cause names the repair of the store, and the doctor checks the rest of it.
+		return fix.Str("ze --config-dir ").Str(hostKeyShellArg(storeFolderOf(unreadable.Path))).Str(" doctor").String()
+	}
+	// The place is of no use to this account. Ze starts without a file that does not
+	// exist, so this works before the operator has written one.
+	return "ze --config-file \"$HOME/ze.conf\" cli"
+}
+
+// ownReadGrant is the mode that gives this account the access it lacks to path, when it
+// owns path and can set it, and empty otherwise.
+func ownReadGrant(path string) string {
+	var st unix.Stat_t
+	// refuse-by-default: guards unreadableConfigFix -- a path that cannot be looked at is not one this account can open up
+	if err := unix.Stat(path, &st); err != nil {
+		return ""
+	}
+	if int(st.Uid) != os.Geteuid() {
+		return ""
+	}
+	need, grant := uint32(0o400), "u+r"
+	if uint32(st.Mode)&unix.S_IFMT == unix.S_IFDIR { //nolint:unconvert // Mode is uint16 on darwin and freebsd
+		need, grant = 0o500, "u+rx"
+	}
+	if uint32(st.Mode)&need == need { //nolint:unconvert // Mode is uint16 on darwin and freebsd
+		return ""
+	}
+	return grant
+}
+
+// storeFolderOf is the folder of the store that failed at path, which is the folder
+// itself or a configuration in its store.
+func storeFolderOf(path string) string {
+	if info, err := os.Stat(path); err == nil {
+		if info.IsDir() {
+			return path
+		}
+	}
+	return filepath.Dir(path)
 }
 
 // heartbeatOverrideFindings judges the option and the variable of one leaf. The
@@ -164,7 +261,8 @@ func setHeartbeatValue(
 	heartbeat OperatorHeartbeat,
 	warnings []*opererr.Error,
 	tree *zeconfig.Tree,
-	path, name string,
+	local resolvecli.LocalConfig,
+	name string,
 	set func(OperatorHeartbeat, uint8) (OperatorHeartbeat, error),
 ) (OperatorHeartbeat, []*opererr.Error) {
 	text, found := heartbeatLeaf(tree, name)
@@ -178,7 +276,7 @@ func setHeartbeatValue(
 			return updated, warnings
 		}
 	}
-	return heartbeat, append(warnings, unusableConfigWarning(path, "holds a heartbeat "+name+" that Ze does not accept", err))
+	return heartbeat, append(warnings, unusableConfigWarning(local, "holds a heartbeat "+name+" that Ze does not accept", err))
 }
 
 // writeHeartbeatWarnings writes each warning for a session whose screen the

@@ -17,10 +17,13 @@ import (
 )
 
 // editorStreamPayload is what other sessions did to the configuration this
-// session edits: a notice for the operator, whether the session's view moved so
-// the client must fetch it, and whether a confirmed-commit window is open.
+// session edits: a notice for the operator, how a commit window ended, whether the
+// session's view moved so the client must fetch it, and whether a confirmed-commit
+// window is open. The end is apart from the notice, because the client draws it over
+// the error of an earlier command.
 type editorStreamPayload struct {
 	Notice         string `json:"notice,omitempty"`
+	WindowEnd      string `json:"window-end,omitempty"`
 	Changed        bool   `json:"changed,omitempty"`
 	ConfirmPending bool   `json:"confirm-pending,omitempty"`
 }
@@ -40,8 +43,11 @@ func (e *cliSubsystemEditor) lookShared(tellWindowEnd bool) {
 		e.news.Changed = true
 	}
 	e.news.Notice = joinNotice(e.news.Notice, shared.Notice)
-	if tellWindowEnd {
-		e.news.Notice = joinNotice(e.news.Notice, shared.WindowEnd)
+	if !tellWindowEnd {
+		return
+	}
+	if shared.WindowEnd != "" {
+		e.news.WindowEnd = shared.WindowEnd
 	}
 }
 
@@ -145,7 +151,7 @@ func (w *editorStreamWorker) look() {
 	}
 	raw, err := json.Marshal(news)
 	if err != nil {
-		// A string and two booleans always encode, whatever the string holds.
+		// Strings and booleans always encode, whatever the strings hold.
 		panic("BUG: hub: encode editor news: " + err.Error())
 	}
 	w.emit(protocol.PushData{StreamID: w.sid, Payload: json.RawMessage(raw)})

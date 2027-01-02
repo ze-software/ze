@@ -308,6 +308,7 @@ func (m *Model) clearInputLine() {
 	m.completions = nil
 	m.history.resetBrowsing()
 	m.statusMessage = ""
+	m.windowOutcome = ""
 	if m.hasEditor() && !m.showingConfig {
 		m.showConfigContent()
 	}
@@ -745,6 +746,7 @@ func (m Model) handleEnter() (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 
+	m.windowOutcome = "" // The operator had it on the screen while they typed.
 	input := strings.TrimSpace(m.textInput.Value())
 	if input == "" {
 		// Empty Enter refreshes config view when viewport shows non-config content.

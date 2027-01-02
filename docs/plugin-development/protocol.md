@@ -1908,6 +1908,9 @@ the route were its own. `vrf` names the network instance that holds the route, a
 absent for the default one. In Go, `VerifyOrigin.SessionRouteFor(<protocol>)` applies the
 first rule. When `egress-interface`, `next-hop` or `route-prefix` is absent, it is unknown
 too: judge everything that can carry the session, and say in the warning that it may.
+`SessionRouteFor` answers whether the protocol can own the route now. A plugin that can add a
+better route checks that too, whatever protocol owns the route, as static does. Never put a
+configured value in a warning, because it can be a secret.
 <!-- source: pkg/plugin/rpc/session_route.go -- VerifyOrigin.SessionRouteFor -->
 <!-- source: pkg/plugin/sdk/sdk_callbacks.go -- OnConfigVerify, OnConfigApply, initCallbackDefaults, configVerifyCallback, refuseConfigApply -->
 <!-- source: pkg/plugin/sdk/config_verify_context.go -- OnConfigVerifyWithContext, OnConfigOperationVerifyWithContext -->

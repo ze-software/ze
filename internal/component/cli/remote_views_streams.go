@@ -169,6 +169,7 @@ type remoteConfirmState struct {
 	deadline     time.Time
 	user         string
 	revertFailed bool
+	keepFailed   bool // the store refused to make a monitored commit permanent
 	endStatus    string
 	// line is the daemon's own status line for this viewer, and own says that
 	// the viewer started the window.
@@ -185,15 +186,20 @@ type remoteConfirmState struct {
 }
 
 // drawnAsMonitored says that the message area draws the window as this user's
-// monitored commit (Model.monitoredView), so nothing writes it on the status line.
+// monitored commit (Model.monitoredView), so nothing writes it on the status line. A
+// window whose end failed is not drawn so: no heartbeat decides it any more.
 func (s remoteConfirmState) drawnAsMonitored() bool {
-	return s.pending && s.monitored && s.own && !s.revertFailed
+	return s.pending && s.monitored && s.own && !s.revertFailed && !s.keepFailed
 }
 
 // status is the line the feedback row shows while the window is open. Only its
 // owner can answer the window, so only the owner reads the local countdown:
-// every other viewer reads whose window it is, in the daemon's words.
+// every other viewer reads whose window it is, in the daemon's words. A keep that
+// failed is in the daemon's words for everyone.
 func (s remoteConfirmState) status(seconds int) string {
+	if s.keepFailed {
+		return s.line
+	}
 	if s.line != "" && !s.own {
 		return s.line
 	}
@@ -212,6 +218,7 @@ type remoteConfirmStreamPayload struct {
 	Line         string `json:"line"`
 	Own          bool   `json:"own"`
 	Monitored    bool   `json:"monitored"`
+	KeepFailed   bool   `json:"keep-failed"`
 }
 
 // remoteConfirmTracker maintains local confirmed-commit countdown state over a
@@ -355,6 +362,7 @@ func (c *remoteConfirmTracker) applyPayloadLocked(raw json.RawMessage) {
 	prevPending := c.state.pending
 	c.state.pending = payload.Pending
 	c.state.revertFailed = payload.RevertFailed
+	c.state.keepFailed = payload.KeepFailed
 	c.state.line = payload.Line
 	c.state.own = payload.Own
 	c.state.monitored = payload.Monitored
@@ -529,18 +537,21 @@ func (m *Model) handleRemoteConfirmCountdown() tea.Cmd {
 		m.confirmTimerActive = false
 		m.confirmSecondsLeft = 0
 		m.windowWatch.revertFailed = revertErr
+		m.windowOutcome = "" // It told of an earlier window.
 		m.setError(revertErr)
 		m.remoteConfirm.Close()
 		return nil
 	}
+	wasFailing := m.windowWatch.failing
+	m.windowWatch.failing = snap.keepFailed
 	if !snap.pending {
 		m.confirmTimerActive = false
 		m.confirmSecondsLeft = 0
 		switch {
 		case snap.endStatus != "":
-			m.statusMessage = snap.endStatus
+			m.showWindowOutcome(snap.endStatus)
 		case snap.seen:
-			m.statusMessage = contract.CommitClosedElsewhere
+			m.showWindowOutcome(contract.CommitClosedElsewhere)
 		}
 		if backend, ok := m.editorBackend.(*RemoteEditorBackend); ok {
 			backend.watch.noteChanged()
@@ -556,8 +567,19 @@ func (m *Model) handleRemoteConfirmCountdown() tea.Cmd {
 		secs = m.confirmSecondsLeft - 1
 	}
 	m.confirmSecondsLeft = secs
-	if !snap.drawnAsMonitored() {
-		m.statusMessage = snap.status(secs)
+	line := snap.status(secs)
+	if snap.keepFailed {
+		m.showWindowOutcome(line)
+		return m.tick(time.Second, confirmCountdownMsg{})
+	}
+	if wasFailing {
+		m.windowOutcome = "" // Another commit replaced the window whose end failed.
+	}
+	if snap.drawnAsMonitored() {
+		m.dropWindowCountdown()
+	} else {
+		m.statusMessage = line
+		m.windowCountdown = line
 	}
 	return m.tick(time.Second, confirmCountdownMsg{})
 }

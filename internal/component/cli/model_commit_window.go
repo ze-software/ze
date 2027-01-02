@@ -9,6 +9,8 @@ import (
 	"errors"
 	"time"
 
+	"charm.land/lipgloss/v2"
+
 	"github.com/ze-software/ze/internal/component/cli/contract"
 	"github.com/ze-software/ze/internal/component/config/confirm"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -27,6 +29,9 @@ type WindowWatch struct {
 	// started is the number of the monitored commit this session made
 	// (confirm.HeartbeatStatus.Apply), 0 for none.
 	started uint64
+	// failing says that the window was last seen with an end that failed: its revert,
+	// or the keep of a monitored commit.
+	failing bool
 }
 
 // WindowNews is what one poll of the daemon window has to say to its viewer:
@@ -52,6 +57,7 @@ func (w *WindowWatch) Poll(window *confirm.Window, viewer string) (WindowNews, b
 		}
 		w.revertFailed = status.RevertFailed
 		w.monitored = status.Monitored
+		w.failing = status.RevertFailed != nil || status.KeepFailed != nil
 		return WindowNews{Line: status.Line(viewer)}, true
 	}
 	watched := *w
@@ -164,6 +170,7 @@ func (m *Model) cmdCommitWindowRequest(window *confirm.Window, req contract.Comm
 		return commandResult{
 			statusMessage: contract.CommitAccepted,
 			windowWatch:   &WindowWatch{},
+			windowEnded:   true,
 		}, nil
 	case contract.CommitAbort:
 		if err := commit.Run(req, nil); err != nil {
@@ -171,6 +178,7 @@ func (m *Model) cmdCommitWindowRequest(window *confirm.Window, req contract.Comm
 		}
 		result := m.windowReverted(contract.CommitAborted)
 		result.windowWatch = &WindowWatch{}
+		result.windowEnded = true
 		return result, nil
 	case contract.CommitVerify:
 		return m.cmdCommitVerify()
@@ -283,23 +291,79 @@ func (m *Model) windowReverted(msg string) commandResult {
 // pollDaemonWindow is the draft poll's look at the daemon window
 // (WindowWatch.Poll). A window that ended rebuilds the view over the
 // configuration it left. It answers the status line, and false when there is
-// nothing to say.
+// nothing to say. How a window ended, and an end that failed, also become the
+// outcome that is drawn over an error.
 func (m *Model) pollDaemonWindow() (string, bool) {
 	window := m.editor.daemonWindow()
 	if window == nil {
 		return "", false
 	}
+	wasFailing := m.windowWatch.failing
 	news, ok := m.windowWatch.Poll(window, m.editor.session.User)
 	if !ok {
 		return "", false
 	}
 	if news.Ended {
-		return m.windowReverted(news.Line).statusMessage, true
+		m.showWindowOutcome(m.windowReverted(news.Line).statusMessage)
+		return m.windowOutcome, true
+	}
+	if m.windowWatch.failing {
+		m.showWindowOutcome(news.Line)
+		return m.windowOutcome, true
+	}
+	if wasFailing {
+		m.windowOutcome = "" // Another commit replaced the window whose end failed.
 	}
 	// The message area draws the state of a monitored commit itself, so it takes no
 	// command's answer off the status line.
 	if _, drawn := m.monitoredView(); drawn {
+		m.dropWindowCountdown()
 		return "", false
 	}
+	m.windowCountdown = news.Line
 	return news.Line, true
+}
+
+// showWindowOutcome puts line, which says how a window ended or that its end failed,
+// on the first message line, over the error of a command. The error moves to the second
+// line (outcomeCompanion) and stays in m.err, because it can also be newer than the
+// outcome: a poll learns the end of a window up to two seconds late.
+func (m *Model) showWindowOutcome(line string) {
+	m.statusMessage = line
+	m.windowOutcome = line
+	m.windowCountdown = line // So that a later monitored commit takes it off the status line too.
+}
+
+// keepErrorUnderOutcome puts back commandErr, the error that was on the screen before
+// a poll drew the configuration again, which clears it. It does so only while an
+// outcome is shown: without one, an error would hide what the poll has to say.
+func (m *Model) keepErrorUnderOutcome(commandErr error) {
+	if m.windowOutcome != "" {
+		m.err = commandErr
+	}
+}
+
+// outcomeCompanion answers what the outcome of a window keeps off the first message
+// line: an error, or the answer to a command. False means that there is none.
+func (m Model) outcomeCompanion() (string, lipgloss.Style, bool) {
+	if m.windowOutcome == "" {
+		return "", styleAsIs, false
+	}
+	if m.question != "" {
+		return "", styleAsIs, false
+	}
+	return m.answerRow()
+}
+
+// dropWindowCountdown takes the countdown of an earlier window off the status line,
+// once the message area draws the state of the monitored commit that replaced it. A
+// command's answer on that line stays.
+func (m *Model) dropWindowCountdown() {
+	if m.windowCountdown == "" {
+		return
+	}
+	if m.statusMessage == m.windowCountdown {
+		m.statusMessage = ""
+	}
+	m.windowCountdown = ""
 }

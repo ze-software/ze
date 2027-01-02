@@ -369,6 +369,7 @@ func (m *Model) executeBackendConfigCommandWithContent(line string, content *str
 	cr := commandResult{
 		output:        res.Output,
 		statusMessage: res.Feedback,
+		windowEnded:   endsCommitWindow(line),
 	}
 	if res.Navigated {
 		if len(res.Path) == 0 {
@@ -400,6 +401,26 @@ func (m *Model) executeBackendConfigCommandWithContent(line string, content *str
 		cr.refreshConfig = true
 	}
 	return cr, nil
+}
+
+// endsCommitWindow reports whether line, once the daemon has run it, ended the open
+// commit window. Its own answer then says so, while the confirm stream can have reported
+// the same end as the act of another session.
+func endsCommitWindow(line string) bool {
+	rest, _ := LineBehindTop(strings.TrimSpace(line))
+	words := strings.Fields(rest)
+	if len(words) == 0 {
+		return false
+	}
+	if words[0] != cmdCommit {
+		return false
+	}
+	req, err := contract.ParseCommit(words[1:])
+	// refuse-by-default: guards executeBackendConfigCommandWithContent -- a line that is no commit ends no window
+	if err != nil {
+		return false
+	}
+	return req.Action == contract.CommitAccept || req.Action == contract.CommitAbort
 }
 
 // Command implementations

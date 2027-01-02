@@ -90,5 +90,5 @@ func TestWebCompletionLeavesOutMonitoredCommit(t *testing.T) {
 	assert.Empty(t, complete("commit mon"))
 	assert.Empty(t, complete("commit monitored 60 "))
 	assert.Equal(t, []string{"force"}, complete("commit confirmed 60 "))
-	assert.NotContains(t, complete("top commit "), "monitored")
+	assert.Equal(t, []string{"now", "confirmed", "accept", "abort", "verify"}, complete("top commit "))
 }

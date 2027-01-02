@@ -19,11 +19,18 @@ The error zone is one place per surface:
 
 | Surface | Where a fault appears |
 |---------|-----------------------|
-| CLI, ordinary command | line 1 of the message area, above the prompt (`Model.feedbackLine`) |
+| CLI, ordinary command | line 1 of the message area, above the prompt (`Model.feedbackLine`). Line 2 while line 1 says how a commit window ended (`Model.outcomeCompanion`) |
 | CLI, live view (`monitor bgp`, `ping`, `traceroute`) | the same zone, rendered under the view |
 | Web | the page's own error region, from the same value |
 
 An operator learns one place. What they learned holds for the next command.
+
+The end of a commit window comes before an error because it answers no command: an
+operator whose change was rolled back must read so, whatever they typed wrong meanwhile.
+It stays until the next line is entered. Only a question that waits for a key comes
+before it.
+<!-- source: internal/component/cli/model_render.go -- feedbackLine, answerRow, warningText -->
+<!-- source: internal/component/cli/model_commit_window.go -- showWindowOutcome, outcomeCompanion -->
 
 ## Why the rule exists
 

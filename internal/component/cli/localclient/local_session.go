@@ -21,6 +21,7 @@ import (
 	"github.com/ze-software/ze/internal/component/cli/sshclient"
 	"github.com/ze-software/ze/internal/core/crashlog"
 	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
 const (
@@ -171,11 +172,17 @@ func heartbeatReading(responder *sshclient.HeartbeatResponder) func() cli.Heartb
 }
 
 // settingsLoginWarnings words each refused setting of the operator's own machine
-// for the login warnings, which give one line to the problem and one to the fix.
+// for the login warnings, which give one line to the problem and one to the fix. The
+// cause joins the problem, because it is often all that tells the operator what to do.
 func settingsLoginWarnings(refused []*opererr.Error) []cli.LoginWarning {
 	warnings := make([]cli.LoginWarning, 0, len(refused))
 	for _, setting := range refused {
-		warnings = append(warnings, cli.LoginWarning{Message: setting.Problem(), Command: setting.Fix()})
+		var message textbuf.Buffer
+		message.Str(setting.Problem())
+		if cause := setting.Unwrap(); cause != nil {
+			message.Str(": ").Err(cause)
+		}
+		warnings = append(warnings, cli.LoginWarning{Message: message.String(), Command: setting.Fix()})
 	}
 	return warnings
 }

@@ -859,11 +859,13 @@ func (m Model) modeRule() string {
 // messageLines returns the two lines for the message area above the prompt.
 //
 // Line 1 (top): command feedback — a lifecycle question waiting for its
-// answer, else the welcome banner, a command result, or the error. A question
-// outranks an error here (feedbackLine), and nothing on line 2 can hide
-// either. With none of them, the state of an open monitored commit.
+// answer, else how a commit window ended, else the welcome banner, a command
+// result, or the error. A question outranks an error here (feedbackLine), and
+// nothing on line 2 can hide either. With none of them, the state of an open
+// monitored commit.
 // Line 2 (bottom): help, in this order — the ? hint, the selected candidate's
-// summary while the menu is open, the state of an open monitored commit that line 1
+// summary while the menu is open, the error or the answer that the outcome of a
+// window keeps off line 1, the state of an open monitored commit that line 1
 // has no room for, the validation hint, the idle banner.
 func (m Model) messageLines() (string, string) {
 	// Line 1: command feedback
@@ -876,13 +878,17 @@ func (m Model) messageLines() (string, string) {
 }
 
 // feedbackLine returns the top message line: a lifecycle question waiting for
-// its answer, else command results and status.
+// its answer, else how a commit window ended, else command results and status.
 //
 // The question is drawn first, before any error: its confirm flag takes the
 // next key whatever is on screen (handleKeyMsg), so a row that showed an
 // error or a later status instead would have that key answer a question the
 // operator cannot see. What lands while it waits stays in err and
 // statusMessage and is drawn once a key cancels the question.
+//
+// The outcome of a window comes before an error, because it answers no command:
+// an operator whose change was rolled back must read so, whatever they typed
+// wrong meanwhile. The error is then on line 2 (outcomeCompanion).
 func (m Model) feedbackLine() string {
 	if rows := m.monitoredQuestionRows(); len(rows) > 0 {
 		return warnStyle.Render(rows[len(rows)-1])
@@ -891,27 +897,12 @@ func (m Model) feedbackLine() string {
 		var tb textbuf.Buffer
 		return warnStyle.Render(tb.Str("► ").Str(m.question).String())
 	}
-	if err := m.feedbackError(); err != nil {
-		// A refusal a command wrote whole reads as `ze <command>` prints it.
-		if line, refused := plugin.RefusalLine(err); refused {
-			return errorStyle.Render(line)
-		}
-		// The row holds the first line; an error of several lines is whole in
-		// the viewport (setError).
-		problem, _, _ := strings.Cut(err.Error(), "\n")
+	if m.windowOutcome != "" {
 		var tb textbuf.Buffer
-		return errorStyle.Render(tb.Str("Error: ").Str(problem).String())
+		return successStyle.Render(tb.Str("► ").Str(m.windowOutcome).String())
 	}
-	if m.statusMessage != "" {
-		if strings.HasPrefix(m.statusMessage, "welcome") {
-			return welcomeStyle.Render(m.statusMessage)
-		}
-		style := successStyle
-		if strings.HasPrefix(m.statusMessage, "commit blocked") {
-			style = errorStyle
-		}
-		var tb textbuf.Buffer
-		return style.Render(tb.Str("► ").Str(m.statusMessage).String())
+	if text, style, held := m.answerRow(); held {
+		return style.Render(text)
 	}
 	if text, style, open := m.monitoredRow(); open {
 		return style.Render(text)
@@ -925,8 +916,41 @@ func (m Model) feedbackLine() string {
 	return ""
 }
 
-// feedbackError is the error that line 1 shows: the last command's, or that the
-// history of this mode could not be read.
+// answerRow is what the last command left for the message area: its error, else its
+// status. False means that there is neither. The outcome of a window is no such answer,
+// although statusMessage holds it too.
+func (m Model) answerRow() (string, lipgloss.Style, bool) {
+	// refuse-by-default: guards feedbackLine -- the error is the text to draw, not a failure of this read
+	if err := m.feedbackError(); err != nil {
+		// A refusal a command wrote whole reads as `ze <command>` prints it.
+		if line, refused := plugin.RefusalLine(err); refused {
+			return line, errorStyle, true
+		}
+		// The row holds the first line; an error of several lines is whole in
+		// the viewport (setError).
+		problem, _, _ := strings.Cut(err.Error(), "\n")
+		var tb textbuf.Buffer
+		return tb.Str("Error: ").Str(problem).String(), errorStyle, true
+	}
+	if m.statusMessage == m.windowOutcome {
+		return "", styleAsIs, false // Line 1 has it, or both are empty.
+	}
+	if m.statusMessage == "" {
+		return "", styleAsIs, false
+	}
+	if strings.HasPrefix(m.statusMessage, "welcome") {
+		return m.statusMessage, welcomeStyle, true
+	}
+	style := successStyle
+	if strings.HasPrefix(m.statusMessage, "commit blocked") {
+		style = errorStyle
+	}
+	var tb textbuf.Buffer
+	return tb.Str("► ").Str(m.statusMessage).String(), style, true
+}
+
+// feedbackError is the error that the message area shows: the last command's, or that
+// the history of this mode could not be read.
 func (m Model) feedbackError() error {
 	if m.err != nil {
 		return m.err
@@ -937,10 +961,10 @@ func (m Model) feedbackError() error {
 	return nil
 }
 
-// feedbackHeld reports whether line 1 shows a question, an error or an answer, so that
-// nothing else can use it.
+// feedbackHeld reports whether line 1 shows a question, the outcome of a window, an
+// error or an answer, so that nothing else can use it.
 func (m Model) feedbackHeld() bool {
-	return m.question != "" || m.statusMessage != "" || m.feedbackError() != nil
+	return m.question != "" || m.windowOutcome != "" || m.statusMessage != "" || m.feedbackError() != nil
 }
 
 // warningLine returns the bottom message line: warnings, help, and hints.
@@ -988,6 +1012,10 @@ func (m Model) warningText() (string, lipgloss.Style) {
 		if summary != "" && summary != oneRow(m.explanation) {
 			return summary, dimStyle
 		}
+	}
+	// An error or an answer that the outcome of a window keeps off line 1.
+	if text, style, held := m.outcomeCompanion(); held {
+		return oneRow(text), style
 	}
 	// An open monitored commit, when line 1 is taken.
 	if m.feedbackHeld() {

@@ -125,7 +125,7 @@ func TestOperatorHeartbeatSettings(t *testing.T) {
 		var terminal bytes.Buffer
 		require.NoError(t, writeHeartbeatWarnings(&terminal, warnings))
 		assert.Contains(t, terminal.String(), "warning: "+path)
-		assert.Contains(t, terminal.String(), "fix: ze config validate")
+		assert.Contains(t, terminal.String(), "\nfix: mv '"+path+"' '"+path+".old'\n")
 	})
 }
 

@@ -1758,11 +1758,14 @@ request/response grammar (`#<id> <method> [<json>]`, `#<id> ok [<json>]`,
   whose window it is. When the window ends, `line` says how: its deadline
   reverted it, or another session closed it. `monitored` says that the open window
   is a `commit monitored`, which its owner does not have to confirm, and
-  `confirm-monitored` says the same in the `hello` answer.
+  `confirm-monitored` says the same in the `hello` answer. `keep-failed` says that the
+  period of a monitored commit ended well and that the store did not let Ze make the
+  change permanent: the window is still `pending`, and `line` says what to type.
 - **What other sessions did:** the client opens the `editor` stream when it
   enters configuration mode. The daemon looks at the shared draft and at the
   window every 2 seconds, and pushes only what is new: a `notice` for the
-  operator, `changed` when the client must fetch `config.tree` again, and
+  operator, `window-end` with the line that says how a window ended when no `confirm`
+  stream told it, `changed` when the client must fetch `config.tree` again, and
   `confirm-pending` when a window opened. The client sends no request to ask, so
   an idle session still meets the SSH idle timeout.
 - **Leaving the editor:** `exit-safe` in the `config.enter`, `config.exec` and

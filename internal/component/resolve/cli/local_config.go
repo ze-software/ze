@@ -9,8 +9,10 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 
 	configstorage "github.com/ze-software/ze/internal/component/config/storage"
+	"github.com/ze-software/ze/internal/core/env"
 	"github.com/ze-software/ze/internal/core/paths"
 	internalresolve "github.com/ze-software/ze/internal/core/resolve"
 	"github.com/ze-software/ze/internal/core/textbuf"
@@ -27,6 +29,8 @@ type LocalConfig struct {
 	// holds, it is the name in the folder of the store.
 	Path string
 	Data []byte
+	// Stored says that the store holds it, so there is no file at Path.
+	Stored bool
 }
 
 // LocalConfigError says that a ze.conf is there, or can be there, and could not
@@ -34,6 +38,24 @@ type LocalConfig struct {
 type LocalConfigError struct {
 	Path  string
 	Cause error
+	// Stored says that the store refused, and not a file.
+	Stored bool
+	// Named says that the operator chose the place, with ze.config.file or
+	// ze.config.dir. Otherwise it is the folder that every ze on this machine uses,
+	// which on a router is the router's own.
+	Named bool
+}
+
+// OtherAccount reports that this account has no right to read the place. It is false
+// for a store of this account whose mode is wrong, which the account can repair.
+func (e *LocalConfigError) OtherAccount() bool {
+	if errors.Is(e.Cause, syscall.EACCES) {
+		return true
+	}
+	if errors.Is(e.Cause, syscall.EPERM) {
+		return true
+	}
+	return errors.Is(e.Cause, configstorage.ErrOtherOwner)
 }
 
 // Error names the path and the cause.
@@ -59,7 +81,7 @@ func ReadLocalConfig(store configstorage.Storage) (LocalConfig, error) {
 		return readExplicitConfig(explicit, store)
 	}
 
-	var search localConfigSearch
+	search := localConfigSearch{named: env.Get("ze.config.dir") != ""}
 	dir := internalresolve.StoreDir("")
 	if store != nil {
 		if local, found := search.defaultFromStore(store, dir); found {
@@ -85,14 +107,14 @@ func ReadLocalConfig(store configstorage.Storage) (LocalConfig, error) {
 func readExplicitConfig(explicit string, store configstorage.Storage) (LocalConfig, error) {
 	resolved, err := internalresolve.DefaultConfig(nil)
 	if err != nil {
-		return LocalConfig{}, &LocalConfigError{Path: explicit, Cause: err}
+		return LocalConfig{}, &LocalConfigError{Path: explicit, Cause: err, Named: true}
 	}
 	if resolved == "" {
 		return LocalConfig{}, ErrNoLocalConfig
 	}
 	dir, name := filepath.Dir(resolved), filepath.Base(resolved)
 
-	var search localConfigSearch
+	search := localConfigSearch{named: true}
 	if local, found := search.file(dir, name); found {
 		return local, nil
 	}
@@ -103,7 +125,7 @@ func readExplicitConfig(explicit string, store configstorage.Storage) (LocalConf
 	}
 	folderStore, err := configstorage.OpenReadOnly(dir, dir)
 	if err != nil {
-		search.note(dir, err)
+		search.noteStore(dir, err)
 		return LocalConfig{}, search.outcome()
 	}
 	defer func() { _ = folderStore.Close() }() //nolint:errcheck // a read-only store holds nothing to lose
@@ -115,19 +137,32 @@ func readExplicitConfig(explicit string, store configstorage.Storage) (LocalConf
 
 // localConfigSearch remembers the first place that could not be read, while the
 // search goes on to the next one.
-type localConfigSearch struct{ failure *LocalConfigError }
+type localConfigSearch struct {
+	named   bool // LocalConfigError.Named of each failure
+	failure *LocalConfigError
+}
 
-// note records why the place at path gave nothing. An absent file or store is no
-// failure.
-func (s *localConfigSearch) note(path string, err error) {
-	if errors.Is(err, fs.ErrNotExist) {
+// noteFile records why the file at path gave nothing.
+func (s *localConfigSearch) noteFile(path string, err error) {
+	s.note(LocalConfigError{Path: path, Cause: err})
+}
+
+// noteStore records why the store gave nothing at path.
+func (s *localConfigSearch) noteStore(path string, err error) {
+	s.note(LocalConfigError{Path: path, Cause: err, Stored: true})
+}
+
+// note keeps the first failure. An absent file or store is none.
+func (s *localConfigSearch) note(failure LocalConfigError) {
+	if errors.Is(failure.Cause, fs.ErrNotExist) {
 		return
 	}
-	if errors.Is(err, configstorage.ErrNoStore) {
+	if errors.Is(failure.Cause, configstorage.ErrNoStore) {
 		return
 	}
 	if s.failure == nil {
-		s.failure = &LocalConfigError{Path: path, Cause: err}
+		failure.Named = s.named
+		s.failure = &failure
 	}
 }
 
@@ -145,14 +180,14 @@ func (s *localConfigSearch) file(dir, name string) (LocalConfig, bool) {
 	root, err := os.OpenRoot(dir)
 	// refuse-by-default: guards ReadLocalConfig -- note keeps the reason, and outcome answers it when no place holds a configuration
 	if err != nil {
-		s.note(path, err)
+		s.noteFile(path, err)
 		return LocalConfig{}, false
 	}
 	defer func() { _ = root.Close() }() //nolint:errcheck // opened for reading only
 	data, err := root.ReadFile(name)
 	// refuse-by-default: guards ReadLocalConfig -- note keeps the reason, and outcome answers it when no place holds a configuration
 	if err != nil {
-		s.note(path, err)
+		s.noteFile(path, err)
 		return LocalConfig{}, false
 	}
 	return LocalConfig{Path: path, Data: data}, len(data) > 0
@@ -163,10 +198,10 @@ func (s *localConfigSearch) fromStore(store configstorage.Storage, dir, name str
 	data, err := store.ReadFile(name)
 	// refuse-by-default: guards ReadLocalConfig -- note keeps the reason, and outcome answers it when no place holds a configuration
 	if err != nil {
-		s.note(path, err)
+		s.noteStore(path, err)
 		return LocalConfig{}, false
 	}
-	return LocalConfig{Path: path, Data: data}, len(data) > 0
+	return LocalConfig{Path: path, Data: data, Stored: true}, len(data) > 0
 }
 
 // defaultFromStore reads the configuration that store names as the one of this
@@ -175,7 +210,7 @@ func (s *localConfigSearch) defaultFromStore(store configstorage.Storage, dir st
 	name, err := internalresolve.DefaultConfig(store)
 	// refuse-by-default: guards ReadLocalConfig -- note keeps the reason, and outcome answers it when no place holds a configuration
 	if err != nil {
-		s.note(dir, err)
+		s.noteStore(dir, err)
 		return LocalConfig{}, false
 	}
 	if name == "" {
@@ -188,7 +223,7 @@ func (s *localConfigSearch) defaultFromFolderStore(dir string) (LocalConfig, boo
 	store, err := configstorage.OpenReadOnly(dir, dir)
 	// refuse-by-default: guards ReadLocalConfig -- note keeps the reason, and outcome answers it when no place holds a configuration
 	if err != nil {
-		s.note(dir, err)
+		s.noteStore(dir, err)
 		return LocalConfig{}, false
 	}
 	defer func() { _ = store.Close() }() //nolint:errcheck // a read-only store holds nothing to lose

@@ -68,7 +68,7 @@ func secureNode(file *os.File, directory bool) error {
 		return fmt.Errorf("%w: %s mode %04o: chmod %04o %s", ErrPermissions, file.Name(), st.Mode&0o7777, mode, file.Name())
 	}
 	if int(st.Uid) != os.Geteuid() {
-		return fmt.Errorf("%w: %s owner %d, caller %d: run maintenance as owner %d", ErrPermissions, file.Name(), st.Uid, os.Geteuid(), st.Uid)
+		return fmt.Errorf("%w: %s owner %d, caller %d: run maintenance as owner %d", ErrOtherOwner, file.Name(), st.Uid, os.Geteuid(), st.Uid)
 	}
 	return nil
 }

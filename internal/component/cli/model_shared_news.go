@@ -71,12 +71,17 @@ func (m Model) ExitSafe() bool {
 
 // remoteEditorNews is one push of the editor stream.
 type remoteEditorNews struct {
-	Notice         string `json:"notice"`
+	Notice string `json:"notice"`
+	// WindowEnd says how a commit window ended that the confirm stream did not see.
+	WindowEnd      string `json:"window-end"`
 	Changed        bool   `json:"changed"`
 	ConfirmPending bool   `json:"confirm-pending"`
 }
 
 func (n *remoteEditorNews) add(next remoteEditorNews) {
+	if next.WindowEnd != "" {
+		n.WindowEnd = next.WindowEnd
+	}
 	if next.Changed {
 		n.Changed = true
 	}
@@ -323,6 +328,9 @@ func (b *RemoteEditorBackend) syncIfEntered() error {
 
 func (m Model) handleRemoteNewsResult(msg remoteNewsMsg) (tea.Model, tea.Cmd) {
 	defer msg.turnDone()
+	if msg.news.WindowEnd != "" {
+		m.showWindowOutcome(StatusLine(msg.news.WindowEnd))
+	}
 	if msg.news.Notice != "" {
 		m.statusMessage = StatusLine(msg.news.Notice)
 	}
@@ -334,8 +342,10 @@ func (m Model) handleRemoteNewsResult(msg remoteNewsMsg) (tea.Model, tea.Cmd) {
 		m.searchCache = ""
 		m.syncRemoteValidation()
 		if m.showingConfig {
+			commandErr := m.err
 			// The turn of this news is still held, so showConfigContent would skip.
 			m.drawConfigContent()
+			m.keepErrorUnderOutcome(commandErr)
 		}
 	}
 	if !msg.news.ConfirmPending {

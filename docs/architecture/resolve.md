@@ -518,7 +518,12 @@ uses for the operator's heartbeat settings. It looks at the file that
 `ze.config.file` names, then at the store of the configuration folder, then at
 `ze.conf` in that folder. It answers `ErrNoLocalConfig` when there is none, and a
 `LocalConfigError` with the place and the cause when one could not be read. The
-DNS lookup reads both as "no server configured here".
+DNS lookup reads both as "no server configured here". `LocalConfig.Stored` and
+`LocalConfigError.Stored` tell the store from a file, because a stored configuration
+has no file at its path. `LocalConfigError.Named` says that the operator chose the
+place with `ze.config.file` or `ze.config.dir`, and `OtherAccount` says that this
+account has no right to read it. A store of this account with a wrong mode is not such
+a case, because the account can repair it.
 Ze's internal DNS resolver (`internal/component/resolve/dns`) dials each server
 through `network.DialUDP` using that entry's `source-address` (`auto` for
 learned servers); an unstated zero `network.SourceAddress` is refused without

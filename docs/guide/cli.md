@@ -112,10 +112,26 @@ all read these settings.
 
 Ze refuses an option out of range before it connects. A variable out of range, or
 a `ze.conf` that Ze cannot read, does not stop the session. It opens with a
-warning that names the variable or the file, and Ze does not use that value. In place
+warning that names the variable or the file, why Ze cannot use it, and the command that
+shows or repairs it. Ze does not use that value. In place
 of a refused variable it uses the value in your `ze.conf`, when there is one.
 `ze ssh` prints the warning before the session takes the screen, so you see it
 again when you leave.
+
+On a router, the default `ze.conf` is the router's own configuration. When your account
+has no right to read it, Ze uses no heartbeat setting from it and gives no warning,
+because there is nothing for you to repair. To use settings of your own there, write them
+in a file and name it:
+
+```bash
+ze --config-file "$HOME/ze.conf" cli
+```
+
+A file or a folder that you name yourself, with `--config-file`, `--config-dir` or their
+variables, always gives a warning when Ze cannot read it. A file that does not exist gives none.
+<!-- source: internal/component/cli/sshclient/heartbeat_settings.go -- unreadableConfigWarning, unreadableConfigFix -->
+<!-- source: internal/component/resolve/cli/local_config.go -- ReadLocalConfig, LocalConfigError -->
+<!-- test: internal/component/cli/sshclient/heartbeat_warning_test.go TestUnreadableConfigWarning -->
 <!-- source: internal/component/cli/sshclient/heartbeat_settings.go -- operatorHeartbeatSettings, writeHeartbeatWarnings -->
 <!-- source: internal/component/cli/localclient/local_session.go -- settingsLoginWarnings -->
 

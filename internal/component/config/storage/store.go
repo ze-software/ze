@@ -19,8 +19,12 @@ import (
 var (
 	ErrNoStore     = errors.New("no configuration store")
 	ErrPermissions = fmt.Errorf("unsafe store permissions or node: %w", fs.ErrPermission)
-	ErrReadOnly    = errors.New("storage is read-only")
-	ErrBusy        = errors.New("store is owned by another process")
+	// ErrOtherOwner is the ErrPermissions of a store that another account owns. The
+	// store is then not the caller's own, while every other ErrPermissions can be
+	// about a store of theirs that they have to repair.
+	ErrOtherOwner = fmt.Errorf("%w", ErrPermissions)
+	ErrReadOnly   = errors.New("storage is read-only")
+	ErrBusy       = errors.New("store is owned by another process")
 	// ErrImportPending reports an unfinished or unreadable import intent,
 	// beside an absent tree or an existing one. It is never ErrNoStore, so
 	// nothing auto-creates an empty tree over the operator's store; the repair

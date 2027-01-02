@@ -247,6 +247,14 @@ type Model struct {
 	windowWatch        WindowWatch // The daemon window this session last saw open (model_commit_window.go)
 	confirmSecondsLeft int         // Countdown seconds remaining
 	confirmBackupPath  string      // Path to backup for rollback on timeout/abort
+	// windowOutcome says how a commit window ended, or that its end failed
+	// (showWindowOutcome). It is held apart from statusMessage and err, because
+	// nobody typed the command that it answers: it is drawn over both until the
+	// operator enters the next line.
+	windowOutcome string
+	// windowCountdown is the countdown or the outcome last written to statusMessage, so
+	// that it can be taken off once another commit replaced its window.
+	windowCountdown string
 
 	// Paste mode state (for load terminal ...)
 	pasteMode         bool             // True if accumulating paste input
@@ -451,6 +459,9 @@ type commandResult struct {
 	// copy of the Model, so the daemon window it saw opened or closed is
 	// propagated through the result like the confirm timer.
 	windowWatch *WindowWatch
+	// windowEnded says that the command itself ended the open window, so its answer
+	// replaces what the model learned elsewhere of that end.
+	windowEnded bool
 	quit        bool // End the session once the command has worked (acceptThenQuit)
 
 	// Paste mode state (for load terminal ...)
@@ -916,6 +927,9 @@ func (m Model) handleCommandResult(msg commandResultMsg) (tea.Model, tea.Cmd) {
 	if r.windowWatch != nil {
 		m.windowWatch = *r.windowWatch
 	}
+	if r.windowEnded {
+		m.windowOutcome = ""
+	}
 	// A nested `commit confirmed <s> force` restarts a running countdown. Its
 	// tick chain re-arms itself while the window is open, so a second
 	// tea.Tick here would count the window down twice a second.
@@ -1366,7 +1380,8 @@ func (m Model) hasPendingChanges() bool {
 // status line. The viewport is redrawn only while it shows the config: a
 // command's answer on screen (a conflict list, a show, an error with its fix)
 // stays until the operator moves on, and the next config view draws the
-// refreshed tree. Reschedules the next poll.
+// refreshed tree. How a window ended is drawn over an error, which keeps the
+// second line (showWindowOutcome). Reschedules the next poll.
 func (m Model) handleDraftPoll() (tea.Model, tea.Cmd) {
 	if m.editor == nil {
 		return m, nil
@@ -1383,6 +1398,7 @@ func (m Model) handleDraftPoll() (tea.Model, tea.Cmd) {
 	if m.dispatch.busy() {
 		return m, next
 	}
+	commandErr := m.err
 	changed, notification := m.editor.checkDraftChanged()
 	if changed {
 		if notification != "" {
@@ -1398,6 +1414,7 @@ func (m Model) handleDraftPoll() (tea.Model, tea.Cmd) {
 			m.showConfigContent()
 		}
 	}
+	m.keepErrorUnderOutcome(commandErr)
 
 	return m, next
 }
@@ -1421,11 +1438,14 @@ func (m *Model) autoSaveOnQuit() {
 }
 
 // StatusMessage returns the status the feedback row draws: the lifecycle
-// question while one waits for its answer, the current status message
-// otherwise.
+// question while one waits for its answer, how a commit window ended until the
+// next line is entered, the current status message otherwise.
 func (m Model) StatusMessage() string {
 	if m.question != "" {
 		return m.question
+	}
+	if m.windowOutcome != "" {
+		return m.windowOutcome
 	}
 	return m.statusMessage
 }
@@ -1772,6 +1792,9 @@ func (m *Model) applyResult(r commandResult) {
 	}
 	if r.windowWatch != nil {
 		m.windowWatch = *r.windowWatch
+	}
+	if r.windowEnded {
+		m.windowOutcome = ""
 	}
 	if r.setConfirmTimer {
 		m.confirmTimerActive = r.confirmTimerValue

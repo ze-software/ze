@@ -245,6 +245,9 @@ func (m Model) handleConfirmCountdown() (tea.Model, tea.Cmd) {
 		}
 		m.applyResult(result)
 		m.statusMessage = contract.CommitTimedOut
+		if err == nil {
+			m.showWindowOutcome(contract.CommitTimedOut)
+		}
 		return m, nil
 	}
 

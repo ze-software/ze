@@ -86,9 +86,16 @@ area and for the question at quit. It is read at each redraw.
   daemon is drawn.
 - **Who is asked at quit.** `ze cli` asks when the heartbeats reach it. `ze ssh`
   compares the apply number of its own commit with the one that is watched.
-- **The end.** The line that says how the window ended takes the status line. A
+- **The end.** How a monitored or a confirmed window ended is held apart from the
+  answers of commands (`windowOutcome`), because nobody typed a command for it. It takes
+  the first message line over an error, and the error, also a newer one, takes the second.
+  Enter, Ctrl-C or the session's own `commit accept` and `commit abort` take it off. A
   `confirm` stream that never saw the window open writes nothing over it: after a
   change that cut the session off, the `editor` stream brings the outcome.
+- **A keep that failed.** The window stays open, and no heartbeat decides it any more. Its
+  line is drawn as an outcome, in the words of the daemon, and quitting asks nothing.
+<!-- source: internal/component/cli/model_commit_window.go -- showWindowOutcome, outcomeCompanion, pollDaemonWindow -->
+<!-- test: internal/component/cli/model_window_outcome_test.go TestWindowOutcomeOverAnEarlierError, TestKeepThatFailedInLocalClient -->
 <!-- source: internal/component/cli/model_monitored.go -- monitoredView, quitSession, acceptThenQuit -->
 <!-- source: internal/component/cli/remote_views_streams.go -- remoteConfirmState, handleRemoteConfirmCountdown -->
 <!-- source: internal/component/cli/localclient/local_session.go -- heartbeatReading -->
@@ -99,6 +106,15 @@ environment, then their `ze.conf`
 A refused option ends before the client connects. A refused variable or an unusable
 `ze.conf` gives a warning: `ze cli` and `ze config edit` add it to the login
 warnings, and `ze ssh` writes it to stderr before the router draws the screen.
+
+The warning holds the cause, and its fix depends on what failed: a file or the store that
+does not parse, a store of this account that is damaged, a file without its read bit, a
+folder in place of the file, or a place of another account. There is no warning when this
+account has no right to read the default place and the operator named none with
+`ze.config.file` or `ze.config.dir`. On a router that place is the router's own
+configuration, and the operator has nothing to repair.
+<!-- source: internal/component/cli/sshclient/heartbeat_settings.go -- unusableConfigWarning, unreadableConfigWarning, unreadableConfigFix -->
+<!-- test: internal/component/cli/sshclient/heartbeat_warning_test.go TestUnreadableConfigWarning, TestUnusableStoredConfigWarning -->
 <!-- source: internal/component/cli/sshclient/heartbeat_client.go -- HeartbeatResponder, HeartbeatState, refusedLoginsMax -->
 <!-- source: internal/component/cli/sshclient/answer.go -- dialDaemonHeartbeat, connectDaemon, loginAgain -->
 <!-- source: internal/component/cli/sshclient/heartbeat_settings.go -- operatorHeartbeatSettings, writeHeartbeatWarnings -->

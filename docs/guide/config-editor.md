@@ -367,9 +367,21 @@ and lists each warning and fix (`commit confirmed <seconds>` or
 connected to. When it cannot tell which protocol owns that route, each of them warns
 about a change that could affect it. When it cannot find the route at all, OSPF, IS-IS and
 BGP warn about a change to any interface or peer that could carry your session, and the
-warning about an interface says that it may. `force` overrides plugin `"risk"` warnings only; direct
+warning says that it may. `force` overrides plugin `"risk"` warnings only; direct
 service ACL and interface-VRF lockouts remain hard-gated on `commit confirmed`.
 Local console commits proceed and still report the warnings.
+
+For BGP, the warning covers the peer that gave the route, its group, and the settings of the
+`bgp` level. Any change there counts, unless it is known to be harmless, such as a new
+description or one more route to announce. A new static route gives a warning too, when it
+covers your address and would take over from the route you use now.
+
+No warning is not a promise that you stay connected. Ze gives none when you change the route
+that leads to the next hop of your route, the content of a filter that the peer names, a
+`bgp healthcheck`, or the value of a TCP MD5 password. It gives none when you correct a static
+route that did not work before, for the first static route of a router that had none, or for a
+change in another network instance from which your route is leaked.
+When you are not sure, use `commit monitored` or `commit confirmed`.
 <!-- source: internal/component/cli/verify_live.go -- FormatVerifyWarning, FormatVerifyWarnings -->
 <!-- source: cmd/ze/hub/verify_hook.go -- newLiveVerifyHook, newReloadWithOriginFunc -->
 <!-- source: cmd/ze/hub/verify_origin.go -- VerifyCandidateConfig, resolveVerifyOrigin -->
@@ -1845,8 +1857,13 @@ session". In an SSH session these lines, like every notice of the two-second
 check for changes by other sessions, take the status line and never replace a
 command's answer on screen: a conflict list, a `show` or an error with its fix
 stays until your next command or Esc, and the configuration view drawn then
-holds the configuration the window left.
+holds the configuration the window left. How a window ended is shown over the
+error of an earlier command, in `ze cli` and in `ze ssh`: that error moves to
+the line below, and a newer one appears there too. The line stays until you enter
+the next line.
 <!-- source: internal/component/cli/model.go -- handleDraftPoll -->
+<!-- source: internal/component/cli/model_commit_window.go -- showWindowOutcome, outcomeCompanion -->
+<!-- test: internal/component/cli/model_window_outcome_test.go TestWindowOutcomeOverAnEarlierError, TestWindowOutcomeOverAnEarlierErrorInLocalClient -->
 
 A web user with a page open sees the same lines in the
 notification bar, refreshed every second over the page's live-update stream:
@@ -2052,7 +2069,8 @@ The second form wears the warning color. While a question, an error or the answe
 command is on that line, the state is on the line below it. `ze cli` counts the lost
 heartbeats itself, so it goes on while the router cannot be reached. `ze ssh` keeps its
 last screen then, because the router draws it. At the end, that line says how the commit
-ended. When the change cuts you off before the router has answered the command, `ze cli`
+ended, also when an error was on it: the error is then on the line below. It stays until
+you enter the next line. When the change cuts you off before the router has answered the command, `ze cli`
 shows nothing new until the connection works again. The outcome then follows the answer.
 
 When you quit the session that started the commit, the CLI asks first, because your
@@ -2080,7 +2098,7 @@ heartbeat counts as a closed connection, so the change is rolled back.
 When a rollback fails, Ze tries again as for a confirmed commit, and a heartbeat that is
 answered meanwhile never keeps the change. When the period ended well but the store does
 not let Ze make the change permanent, the change stays in use, the status line shows the
-error, and Ze tries again with the same waits. A restart in that state rolls back. In both
+error and the commands that end it, and Ze tries again with the same waits. A restart in that state rolls back. In both
 cases `show doctor` reports `doctor-commit-window-stuck` until the window ends.
 
 When a defect in Ze stops the change before it is complete, Ze rolls it back at once, and
