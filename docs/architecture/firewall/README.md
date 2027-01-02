@@ -128,7 +128,7 @@ Forked plugins compiled into `ze` that have reserved table names contribute tabl
 
 A dataplane can restart and lose its tables while Ze keeps running. Its backend then calls `ReapplyBackend` with the name it registered under. That is one more reconcile of every owner's tables behind `reconcileMu`, and it does nothing when another backend is active. A failure is logged and raised as `doctor-firewall-reapply`, and the next reconcile that succeeds clears it.
 
-When a caller needs its own failure finding instead of the VPP-restart finding, it calls `ReapplyBackendWithCause` with a `ReapplyCause`. The VPP backend uses `ReapplyBackend` after a VPP restart and `ReapplyBackendWithCause` after `interface/created` and `interface/up` NAT events (raising `doctor-firewall-vpp-nat-reapply`). `clearReapplyFailure` withdraws all tracked findings at the next successful apply.
+When a caller needs its own failure finding instead of the VPP-restart finding, it calls `ReapplyBackendWithCause` with a `ReapplyCause`. The VPP backend uses `ReapplyBackend` after a VPP restart and `ReapplyBackendWithCause` after `interface/created` and `interface/up` NAT events (raising `doctor-firewall-vpp-nat-reapply`). The firewall engine uses `ReapplyBackendWithCause` when an interface has [another device](#the-rules-are-loaded-again-when-a-device-changes). `clearReapplyFailure` withdraws all tracked findings at the next successful apply.
 <!-- source: internal/component/firewall/reapply.go -- ReapplyBackend, ReapplyBackendWithCause, ReapplyCause, ReapplyFinding, clearReapplyFailure -->
 <!-- source: internal/plugins/firewall/vpp/restored_linux.go -- followRestoredInterfaces -->
 <!-- source: internal/plugins/firewall/vpp/nat_events_linux.go -- followNATInterfaceEvents, natEventFollower -->
@@ -150,7 +150,7 @@ On the kernel `resolveDevice` is `iface.ResolveDevice`. On VPP it asks VPP for e
 
 One call of `bindTables` asks for 10 seconds at most, checked before each question, because every other load waits for it. The names that are left are answered as in the last row. A pass that the dataplane refuses binds again without the unanswered tables of other owners, and it can do both once more to put the previous tables back. So a pass calls it four times at most, for 40 seconds, and the last answer of each call comes on top.
 
-The last row raises one finding for each interface on the report bus and in the log, after the pass released the lock. It names the cause and the fix for it: several cards with one MAC address, interfaces that cannot be read, or the 10 seconds that are spent. It describes the tables that the dataplane holds, so a pass that is refused or queued changes no finding. It is raised once while it lasts, and it goes when a pass finds the device or when no rule names the interface.
+The last row raises one finding for each interface on the report bus and in the log, after the pass released the lock. It names the cause and the fix for it: several cards with one MAC address, interfaces that cannot be read, or the 10 seconds that are spent. It describes the tables that the dataplane holds, so a pass that is refused or queued changes no finding. It is raised once while it lasts, and it goes when a pass or a look finds the device, or when no rule names the interface. The tables that the dataplane took have a number (`loadCount`), so a report about older tables changes nothing.
 
 The model keeps the name of the configuration, so `show firewall ruleset`, the groups, the trace and the web page print it. `Table.OnDevices` answers the table as the kernel backend writes it. An absent card leaves a set, a flowtable and the members of an instance. Its single match compares with `/`, which Linux refuses as a device name. An empty name would match a packet with no input device, such as one that the router sends. A name that no entry declares is its own device, and a pattern such as `ppp*` is compared with the names of the kernel.
 
@@ -166,6 +166,45 @@ With the kernel backend, the check of a commit refuses a pattern that fits the n
 <!-- test: internal/component/firewall/binding_test.go TestTableIsBoundOnceForEachOwner, TestVPPIsAskedForEachInterface, TestInterfaceThatIsGoneLosesItsDevice, TestUnknownDeviceIsAFinding, TestEachCauseHasItsFix, TestFlowtableFollowsTheLifeOfADevice, TestDeviceBackWithItsIndexIsWritten, TestOnDevicesWritesEveryForm, TestBindingHasOneTimeBudget, TestPatternOverASelectedInterfaceIsRefused -->
 <!-- test: internal/component/firewall/plugins/irr/interface_leaves_test.go TestEveryFirewallLeafFollowsItsInterface -->
 <!-- test: internal/plugins/firewall/nft/binding_integration_linux_test.go TestBoundNamesReachTheKernelRule, TestNewDeviceKeepsLearnedEntries -->
+
+### The rules are loaded again when a device changes
+
+The firewall engine has one worker (`deviceWorker`), which starts with it and ends with it. It looks at the devices of the running tables:
+
+| It looks | Why |
+|---|---|
+| After `created`, `up` and `down` of an interface | A card came, got another name, or went. A device that is deleted comes as `down` |
+| At the end of each commit that the firewall took part in, accepted or refused | The firewall can have applied before the interface component published the selectors of the commit. A refused commit has published the old ones again by then |
+| Every 5 seconds | The resolver drops what it knew at the same event, and can do so after the look. The interface component hears of the end of a commit after the firewall |
+
+A look is `bindTables` on a slice of its own that holds the tables of `LastApplied`. It asks without `reconcileMu`, so no load and no commit waits for its questions. When every interface has the device that it had, the look writes nothing. When one differs, it runs one pass of every owner's tables with `ReapplyBackendWithCause`, which binds again. Only the tables whose binding changed are written. A look that an event starts comes at least 1 second after the one before it (`deviceLookRest`), so a router where thousands of sessions connect again does not look without a pause.
+
+When a flowtable device goes, the look also runs a pass, and the backend finds every table equal and writes nothing. The pass records in the binding that the device is gone. So its return is a difference also when it comes back with the index that it had, as a card does that went to another namespace and back. A PPPoE session that drops and returns costs one write, at its return.
+
+A look also reports what it could not tell, because those rules run. A second card with the MAC address of `uplink` therefore raises `doctor-firewall-interface-device` when it comes, and not at the next commit.
+
+The worker does not look while tables are queued (`LastQueuedReason`), behind a filter restore or for a VPP that is not connected. The pass that ends the queue binds them. Every answer ends the queue, a refusal by the verifier or the dataplane included.
+
+It does not look either while a `SettlingBackend` says that its interfaces are not settled. VPP loses its interfaces when it restarts, and until the interface component has made them again, one that cannot be found says nothing ([after a VPP restart](fw-6-firewall-vpp.md#after-a-vpp-restart)).
+
+When a load fails, the worker raises `doctor-firewall-reapply` with the interface as its subject. What it does next depends on what the dataplane holds (`heldRules`, from the contract of `Backend.Apply`):
+
+| The load failed with | The dataplane holds | The next try | The finding goes |
+|---|---|---|---|
+| A plain error | The tables of before | After 30 seconds, or at once for another device | At the next pass that succeeds, or when the interface has the device of before again |
+| No answer (`IsMissingAnswer`) | The tables of before, or the new ones | The same, and also when the interface has the device of before again | At the next pass that succeeds |
+| `sdk.ErrRunningConfigLost` | Neither for certain | At the next look, which comes within 1 second the first time | At the next pass that succeeds |
+
+A plain refusal after one of the last two rows settles nothing, because it leaves what was there. Any pass that succeeds does, also one of another owner. The log has one line while the failure stays the same.
+
+The end of a commit comes through the one `OnConfigComplete` handler that the firewall has, beside the end of a restore (`registerRestore`). It wakes the worker for every transaction, at once and without the pause that an event waits for, and does not match its identifier: it releases nothing that a newer transaction holds.
+
+The engine tells the worker to end before it flushes its tables, and waits for it after. A look in progress can read the interfaces for seconds, and the flush MUST NOT wait for that. A load that such a look still starts applies what the registry holds then, and does nothing once the backend is closed.
+<!-- source: internal/component/firewall/device_worker.go -- deviceWorker, deviceLookInterval, deviceLookRest, refusedLoadTicks, heldRules, refusedLoadProblem -->
+<!-- source: internal/component/firewall/backend.go -- SettlingBackend -->
+<!-- source: internal/component/firewall/sourced_restore.go -- sourcedReader.registerRestore -->
+<!-- source: internal/component/firewall/reapply.go -- ReapplyBackendWithCause, withdrawReapplyFinding -->
+<!-- test: internal/component/firewall/device_worker_test.go TestFirewallLooksAtDevicesAgain, TestLookLoadsOnceForASessionThatReturns, TestRefusedLoadIsAFindingAndIsTriedAgain, TestRefusalEndsWithTheDeviceOfBefore, TestUnsettledLoadIsTriedAgainWithTheDeviceOfBefore, TestLookWritesADeviceThatIsBackWithItsIndex, TestLookReportsWhatItCannotTell, TestNoLookWhileTablesAreQueued, TestLookAfterTheQueueEndedWithARefusal, TestNoLookBeforeTheInterfacesAreRestored, TestDeviceWorkerWakes, TestStopDoesNotWaitForALook, TestEndOfACommitLoadsTheRules -->
 
 ## Marks reserved for Ze's routing
 

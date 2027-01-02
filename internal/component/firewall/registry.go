@@ -236,7 +236,8 @@ func setLastQueuedReason(reason QueuedReason) {
 
 // LastQueuedReason reports the reason tables were queued: QueuedRestore while a
 // filter restore owns the writer, QueuedNotConnected when the backend answered
-// ErrBackendNotReady, or QueuedNone otherwise. Safe for concurrent use.
+// ErrBackendNotReady, or QueuedNone otherwise. It ends with the next pass that gets an
+// answer, a refusal included. Safe for concurrent use.
 func LastQueuedReason() QueuedReason {
 	restoreWriters.Lock()
 	restoring := restoreWriters.restore != nil
@@ -496,7 +497,8 @@ func applyMerged(pass *reconcilePass, seen *applyObservation) (ReconcileResult, 
 	pass.linkHold = lh
 	pass.backendName = backendName
 	// all is the copy of this pass, so the registry keeps the tables unbound and the
-	// next pass asks again. LastApplied holds what the last accepted pass found.
+	// next pass asks again. LastApplied holds what the last accepted pass found, and
+	// deviceWorker asks for the devices of its tables between two passes.
 	doubts := bindTables(all, LastApplied(), backendName)
 	// Plugin-owned tables bypass OnConfigVerify. Verify the same merged state
 	// Apply will receive, using the verifier captured with that backend under
@@ -505,6 +507,7 @@ func applyMerged(pass *reconcilePass, seen *applyObservation) (ReconcileResult, 
 	// correct or withdraw its desired tables through the normal registry path.
 	if hasVerifier {
 		if verifyErr := verify(all); verifyErr != nil {
+			setLastQueuedReason(QueuedNone) // Tables that waited got this answer.
 			return ReconcileUnspecified, &backendVerifierError{backend: backendName, err: verifyErr}
 		}
 	}
@@ -546,8 +549,9 @@ func applyMerged(pass *reconcilePass, seen *applyObservation) (ReconcileResult, 
 		setLastQueuedReason(QueuedNotConnected)
 		return ReconcileQueued, nil
 	}
+	// The dataplane answered, so nothing waits for it any more, also when it refused.
+	setLastQueuedReason(QueuedNone)
 	if err == nil {
-		setLastQueuedReason(QueuedNone)
 		// The reconcile reached a backend, which is where the one-time removal
 		// of an older build's tables happens. Record it so the empty-set
 		// exemption above lasts one reconcile rather than the whole process.
@@ -566,7 +570,7 @@ func applyMerged(pass *reconcilePass, seen *applyObservation) (ReconcileResult, 
 		// previous snapshot, so a red reconcile never publishes state the
 		// kernel does not hold.
 		StoreLastApplied(all)
-		pass.doubts = doubts
+		pass.doubts = doubts.taken()
 
 		mayMark := settleConfigRegistrationOnApply(pass, hadConfigRegistered)
 		if lh != nil && !pass.flush {

@@ -383,8 +383,8 @@ func TestEachCauseHasItsFix(t *testing.T) {
 // report after they released the lock.
 func TestOlderBindingReportsNothing(t *testing.T) {
 	installInterfaces(t)
-	older := newDeviceDoubts(map[string]deviceDoubt{"uplink": doubtDevice("uplink", "", errBindTimeSpent)})
-	newDeviceDoubts(nil).report()
+	older := newDeviceDoubts(map[string]deviceDoubt{"uplink": doubtDevice("uplink", "", errBindTimeSpent)}).taken()
+	newDeviceDoubts(nil).taken().report()
 	older.report()
 	assert.Empty(t, deviceWarnings())
 }

@@ -45,6 +45,7 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 			"When the dataplane refused the rules while VPP links wait, those links stay admin down and Ze notifies routing protocols; correct what the error names and commit (do not restart the firewall plugin, because restarting flushes rules on links that are already up). " +
 			"When no links are held down on a restarted dataplane, traffic is not filtered until the tables apply again. " +
 			"When the error names an interface that is not present, clear `doctor-iface-vpp-restore` first. " +
+			"When the finding names an interface whose device changed, Ze loaded the rules again to follow it and the dataplane did not take them. After a refusal the rules of before stay, so they act on the device that the interface had, and packets on its new device pass by the other rules. When no answer came, the dataplane can have the old rules or the new ones, and the finding says when it lost both. Ze tries again by itself, and at once when a device changes again. " +
 			"The finding clears at the next firewall reconcile and link release that succeeds.",
 		Examples: []string{exampleShowDoctor, exampleShowWarnings, contributionInspect, "ze show diagnostic doctor-firewall-reapply"},
 	},
@@ -63,13 +64,13 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 	{
 		Code:  codeDoctorFirewallInterfaceDevice,
 		Title: "The device of an interface that a firewall rule names cannot be told",
-		Description: "A firewall rule follows the card of its interface, and Ze could not tell which device that is when it loaded the rules. " +
+		Description: "A firewall rule follows the card of its interface, and Ze could not tell which device that is. " +
 			"Either several cards have the MAC address of its `mac match`, or the interfaces could not be read, or reading the ones before it took the 10 seconds that Ze has for it. " +
 			"The finding names the interface, the cause and the fix. " +
 			"The rules stay on the device that they had. After a start they have none, so they match no packet. " +
 			"`ze show interface scan` lists the cards and their MAC addresses. " +
-			"Each load of the rules asks again, and a commit loads them. " +
-			"The finding clears when a load finds the device, or when no rule names the interface.",
+			"Ze asks again at each load of the rules and every 5 seconds between them, and loads the rules when the device is another one. " +
+			"The finding clears when Ze finds the device, or when no rule names the interface.",
 		Examples: []string{exampleShowWarnings, "ze show interface scan", contributionInspect, "ze show diagnostic " + codeDoctorFirewallInterfaceDevice},
 	},
 	{

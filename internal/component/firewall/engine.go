@@ -1,6 +1,7 @@
 // Design: docs/architecture/firewall/README.md -- Firewall plugin engine (SDK 5-stage)
 // Related: register.go -- plugin registration that invokes runEngine
 // Related: backend.go -- Backend interface + Load/Get/Close
+// Related: device_worker.go -- deviceWorker, which runEngine starts and stops
 // Related: accessor.go -- LastApplied/ActiveBackendName consumed by show handlers
 // Related: config.go -- ParseFirewallConfig produces []Table from JSON
 
@@ -853,6 +854,8 @@ func runEngine(conn net.Conn) int {
 
 	eb := getEventBusRef()
 	reader := newSourcedReader(log)
+	devices := startDeviceWorker(eb)
+	defer devices.wait()
 
 	// pendingCfg carries the verified config from OnConfigVerify into
 	// OnConfigApply. Cleared once OnConfigApply consumes it.
@@ -908,7 +911,7 @@ func runEngine(conn net.Conn) int {
 	})
 
 	p.OnDoctorCheck(reader.answerDoctorCheck)
-	reader.registerRestore(p, &activeCfg)
+	reader.registerRestore(p, &activeCfg, devices.lookAfterCommit)
 
 	p.OnConfigVerifyWithContext(func(sections []sdk.ConfigSection, origin *rpc.VerifyOrigin) ([]rpc.VerifyWarning, error) {
 		cfg, err := parseAndVerifyFirewallSections(sections, activeCfg.Load())
@@ -1081,13 +1084,16 @@ func runEngine(conn net.Conn) int {
 		ApplyBudget:      10,
 	}); err != nil {
 		reader.stop()
+		devices.stop()
 		log.Error("firewall plugin failed", "error", err)
 		return 1
 	}
 
 	// Stop the sourced-group worker before flushing or closing the backend so
-	// no concurrent ApplyAll races with orderly teardown.
+	// no concurrent ApplyAll races with orderly teardown. The device worker only
+	// loads what the registry holds, so the flush does not wait for it.
 	reader.stop()
+	devices.stop()
 
 	// Orderly-stop table teardown. This runs when p.Run returned cleanly: the
 	// daemon closed the connection, or a reload removed this plugin. A crash

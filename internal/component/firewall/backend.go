@@ -144,6 +144,15 @@ type RecordOnlyBackend interface {
 	ReadbackUnavailable() string
 }
 
+// SettlingBackend is an optional interface. A Backend MUST implement it when its dataplane can
+// restart or lose its connection while Ze runs, and its interfaces are then made again.
+type SettlingBackend interface {
+	// InterfacesSettled reports whether the dataplane is connected and its tables were
+	// applied since its interfaces were made for this connection. Until then an interface
+	// that cannot be found says nothing. Safe for concurrent use.
+	InterfacesSettled() bool
+}
+
 // LinkHoldPassOutcome summarizes the final outcome of one non-flush reconcile
 // pass for a LinkHoldBackend so it can arm or disarm its retry timer or
 // publish terminal refusal for waiting links.

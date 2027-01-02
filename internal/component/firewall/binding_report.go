@@ -1,5 +1,6 @@
 // Design: docs/architecture/firewall/README.md -- the finding about a device that Ze cannot tell
 // Related: binding.go -- bindTables, which answers the doubts
+// Related: device_worker.go -- deviceWorker.look, which reports those of the running tables
 // Related: reconcile_pass.go -- passReport, which reports them after an ordinary pass
 // Related: restore.go -- TableRestore.Settle, which reports those of a restore
 
@@ -28,22 +29,30 @@ type deviceDoubt struct {
 
 // deviceDoubts is what one binding could not tell.
 type deviceDoubts struct {
-	binding uint64 // The place of the binding among all of them.
-	byName  map[string]deviceDoubt
+	load   uint64 // The tables that the doubts are about, by their number in loadCount.
+	byName map[string]deviceDoubt
+	lost   []string // The interfaces that no device has any more, or that are new and have none.
 }
 
-// bindingCount numbers the bindings in their order, which is that of reconcileMu.
-var bindingCount atomic.Uint64
+// loadCount numbers the tables that a dataplane took, in the order in which it took them.
+var loadCount atomic.Uint64
 
 // deviceFindings holds the findings that stand on the report bus.
 var deviceFindings = struct {
 	sync.Mutex
-	binding uint64            // The newest binding that was reported.
-	raised  map[string]string // The problem of each interface.
+	load   uint64            // The newest tables whose doubts were reported.
+	raised map[string]string // The problem of each interface.
 }{}
 
 func newDeviceDoubts(byName map[string]deviceDoubt) *deviceDoubts {
-	return &deviceDoubts{binding: bindingCount.Add(1), byName: byName}
+	return &deviceDoubts{byName: byName}
+}
+
+// taken says that the dataplane took the tables that d is about, and answers d. The caller
+// MUST hold reconcileMu and MUST have stored the tables as LastApplied.
+func (d *deviceDoubts) taken() *deviceDoubts {
+	d.load = loadCount.Add(1)
+	return d
 }
 
 // doubtDevice is a rule whose interface has an unknown device. before is the one that it had.
@@ -73,7 +82,7 @@ func doubtLink(name, device string, err error) deviceDoubt {
 func doubtCause(name string, err error) (cause, fix string) {
 	if errors.Is(err, errBindTimeSpent) {
 		return "reading the interfaces before it took the 10 seconds that Ze has for it",
-			"run ze show doctor, clear what it says about the interfaces or VPP, then commit"
+			"run ze show doctor and clear what it says about the interfaces or VPP. Ze looks again every 5 seconds"
 	}
 	if iface.SelectorNamesNoSingleDevice(err) {
 		// The selector of a VLAN, such as uplink.100, is the one of its parent.
@@ -84,24 +93,27 @@ func doubtCause(name string, err error) (cause, fix string) {
 				Str(" mac match <mac-address> with an address that one card alone has, then commit").String()
 	}
 	return "the interfaces could not be read",
-		"run ze show interface scan, correct the failure that it reports, then commit"
+		"run ze show interface scan, correct the failure that it reports. Ze looks again every 5 seconds"
 }
 
 // report makes the findings on the report bus those of d: it logs and raises each new one
 // once, and clears each that no longer holds. Passes report after they released reconcileMu,
-// so a binding that is older than the last reported one changes nothing. A nil d, of a pass
+// so doubts about older tables than the last reported ones change nothing. A nil d, of a pass
 // that gave the dataplane no tables, changes nothing either. Safe for concurrent use. The
 // caller MUST NOT hold reconcileMu.
 func (d *deviceDoubts) report() {
 	if d == nil {
 		return
 	}
+	for _, name := range d.lost {
+		loggerPtr.Load().Info("firewall: no device has an interface that a rule names, so the rule matches no packet until one has", "interface", name)
+	}
 	deviceFindings.Lock()
 	defer deviceFindings.Unlock()
-	if d.binding < deviceFindings.binding {
+	if d.load < deviceFindings.load {
 		return
 	}
-	deviceFindings.binding = d.binding
+	deviceFindings.load = d.load
 	raised := make(map[string]string, len(d.byName))
 	for _, name := range slices.Sorted(maps.Keys(d.byName)) {
 		doubt := d.byName[name]

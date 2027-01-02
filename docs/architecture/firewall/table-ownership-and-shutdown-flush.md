@@ -791,7 +791,9 @@ batch so the next apply reconciles cleanly.
 ([the device of an interface](README.md#the-device-of-an-interface)). So a card with
 another Linux name writes the tables that name it, and no other. The loss of a
 flowtable device is no difference, because the kernel takes it out by itself. Its
-return is one, so the running table is the receiver of `Equal`.
+return is one, so the running table is the receiver of `Equal`. Between two passes the
+firewall engine makes the same comparison, and starts a pass when a device differs
+([when a device changes](README.md#the-rules-are-loaded-again-when-a-device-changes)).
 <!-- source: internal/component/firewall/equal.go -- Table.Equal -->
 <!-- source: internal/component/firewall/binding.go -- bindingEqual -->
 <!-- test: internal/component/firewall/binding_test.go TestTableEqualSeesTheBinding, TestRestoredTablesAreBound -->

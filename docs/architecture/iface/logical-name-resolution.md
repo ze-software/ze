@@ -239,9 +239,12 @@ The firewall binds each interface that its tables name once in each load, throug
 `ResolveDevice`, and on VPP through `ResolveForBackend`, which does not hide the error
 for a name with no selector. Only `ErrInterfaceNotFound` ends a rule there: every other error keeps
 the device of the running table, because a drop that stops matching opens the router
-([the device of an interface](../firewall/README.md#the-device-of-an-interface)).
+([the device of an interface](../firewall/README.md#the-device-of-an-interface)). Between
+two loads a worker of the firewall asks again, after an interface event, at the end of a
+commit and every 5 seconds, and loads the rules when a device is another one.
 
 <!-- source: internal/component/firewall/binding.go -- bindTables, tableBinder.ask, resolveDevice -->
+<!-- source: internal/component/firewall/device_worker.go -- deviceWorker.look -->
 
 The DHCP server binds the same way VRRP does. Each `listen-interface` is a
 logical name, so `listenInterface` resolves it through `ResolveDevice` before

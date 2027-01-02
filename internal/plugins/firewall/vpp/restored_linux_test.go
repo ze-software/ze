@@ -198,6 +198,7 @@ func setupRetryHarness(t *testing.T, name string) *retryHarness {
 		func() error { return firewall.ReapplyBackend(name) },
 		reapplyRetryInterval,
 		h.clock.newTimer,
+		nil,
 	)
 	h.tb = tb
 
@@ -790,6 +791,7 @@ func TestFirewallVPPAdoptedReappliesTables(t *testing.T) {
 		func() error { return firewall.ReapplyBackend(name) },
 		reapplyRetryInterval,
 		h.clock.newTimer,
+		nil,
 	)
 	t.Cleanup(func() {
 		follower.Stop()

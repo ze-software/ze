@@ -138,7 +138,7 @@ func newBackend() (firewall.Backend, error) {
 		hold:       vppcomp.ActiveLinkHold(),
 		aclIndexes: make(map[string]uint32),
 	}
-	b.restored = followRestoredInterfaces(b.hold, b.isConnected)
+	b.restored = followRestoredInterfaces(b.hold, b.isConnected, b.connectionGeneration)
 	b.natEvents = followNATInterfaceEvents(b.natEventState, b.configuredOutside)
 	activeFirewallVPP.Store(b)
 	return b, nil
@@ -160,6 +160,36 @@ func (b *backend) isConnected() bool {
 		return false
 	}
 	return conn.IsConnected()
+}
+
+// connectionGeneration answers which connection to VPP is active, and noConnection when none
+// is. It reads connector as isConnected does.
+func (b *backend) connectionGeneration() uint64 {
+	if b.connector == nil {
+		return noConnection
+	}
+	conn := b.connector()
+	if conn == nil {
+		return noConnection
+	}
+	generation, err := conn.ConnectionGeneration()
+	// refuse-by-default: guards restoredFollower.settled -- the one error says that VPP is not connected
+	if err != nil {
+		return noConnection
+	}
+	return generation
+}
+
+var _ firewall.SettlingBackend = (*backend)(nil)
+
+// InterfacesSettled reports whether the interfaces of VPP are those of its configuration. A
+// VPP that restarted has none until the interface component made them again, and the
+// restoredFollower applies the firewall then.
+func (b *backend) InterfacesSettled() bool {
+	if b.restored == nil {
+		return b.isConnected() // No event bus, so nobody can say more.
+	}
+	return b.restored.settled()
 }
 
 func (b *backend) Apply(desired []firewall.Table) error {

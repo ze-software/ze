@@ -867,7 +867,11 @@ such as `uplink.100`, and for `firewall irr interface`. `show firewall ruleset`,
 `show firewall group` and `show firewall trace` print `uplink`. `ze firewall show` reads
 the kernel, so it prints the name that Linux gives the card.
 
-Ze finds the card each time that it loads the rules, at a start and at a commit.
+Ze finds the card each time that it loads the rules, at a start and at a commit. While it
+runs, Ze also looks again when an interface comes or goes, at the end of each commit, and
+every 5 seconds. When the card is another one, or has another name, Ze loads the rules
+again by itself. So the rules act on a card that you plug in again within 5 seconds, with
+no commit.
 
 | Ze finds | The rules on `uplink` |
 |---|---|
@@ -875,9 +879,31 @@ Ze finds the card each time that it loads the rules, at a start and at a commit.
 | No card with this MAC address | Stay in the ruleset and match no packet, also when Linux calls another card `uplink`. A flowtable and an interface group are without it |
 | Two cards with this MAC address, or interfaces that cannot be read | Stay on the card that they had. After a start they have none, and match no packet. `ze show warnings` and the log have a warning with the code `doctor-firewall-interface-device` |
 
-A `flowtable` is also without a device that does not exist at the load, such as a PPPoE
-client whose session is down. Its connections take the ordinary path through the rules.
+Two cards with the same MAC address are found while Ze runs too. The warning comes within
+5 seconds after the second card, and goes when one of the two is gone.
+
+A `flowtable` is also without a device that does not exist, such as a PPPoE client whose
+session is down. Its connections take the ordinary path through the rules. Ze puts the
+device into the flowtable within 5 seconds after the session is up.
+
+What to expect when a card comes back or changes its name:
+
+- Until Ze has loaded the rules, packets of the new card pass by the other rules of the
+  table and by its policy.
+- The counters of each table that names the interface start again. The other tables keep
+  theirs. For a PPPoE client in a flowtable this happens once for each new session, and not
+  when the session goes.
+- When the kernel or VPP refuses the rules, the ones from before stay active, and they act
+  on the card from before. `ze show warnings` then has `doctor-firewall-reapply` with the
+  name of the interface, the cause and the fix. Ze tries again every 30 seconds, and the
+  warning goes when a load succeeds. When no answer came, or when the rules were lost, the
+  warning says so, and Ze loads them again also when the old card is back.
+
+A commit that gives `uplink` another `mac match` can load the rules before the interface
+changes. They are right within 1 second after the commit ends, also when the commit is
+refused.
 <!-- source: internal/component/firewall/binding.go -- bindTables, Table.OnDevices -->
+<!-- source: internal/component/firewall/device_worker.go -- deviceWorker, refusedLoadProblem -->
 
 ### Interface Wildcard
 

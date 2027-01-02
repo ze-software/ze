@@ -4,6 +4,7 @@
 // Related: restore.go -- TableRestore.Prepare, which binds the tables of a restore
 // Related: equal.go -- Table.Equal, which compares the binding
 // Related: binding_report.go -- deviceDoubts, what a binding could not tell
+// Related: device_worker.go -- deviceWorker, which binds the running tables again to compare
 
 package firewall
 
@@ -289,6 +290,7 @@ type tableBinder struct {
 	devices map[string]string
 	links   map[string]linkAnswer
 	doubts  map[string]deviceDoubt // By the name of the interface.
+	lost    []string               // See deviceDoubts.
 }
 
 // linkAnswer is what askLink found. err says why the link could not be told.
@@ -299,10 +301,11 @@ type linkAnswer struct {
 
 // bindTables gives each table with names of the configuration the devices that its interfaces
 // have now. backend is the one that the tables go to. What cannot be told now stays as it is
-// in running, the tables that the dataplane holds. tables MUST be the merged copy of a pass,
-// and never the tables that the registry holds. running does not change. The caller MUST hold
-// reconcileMu. When the dataplane took the tables, it MUST report the answer after it released
-// that lock.
+// in running, the tables that the dataplane holds. It gives each element of tables a new
+// Binding and changes nothing that an element points to. So tables MUST be a slice of the
+// caller's own, and never the one that the registry or LastApplied holds. running does not
+// change. A caller that gives tables to a dataplane MUST hold reconcileMu, and when the
+// dataplane took them it MUST call taken, release the lock, and report the answer.
 func bindTables(tables, running []Table, backend string) *deviceDoubts {
 	binder := tableBinder{
 		lookup:  interfaceLookup,
@@ -318,7 +321,9 @@ func bindTables(tables, running []Table, backend string) *deviceDoubts {
 			binder.bind(&tables[i])
 		}
 	}
-	return newDeviceDoubts(binder.doubts)
+	doubts := newDeviceDoubts(binder.doubts)
+	doubts.lost = binder.lost
+	return doubts
 }
 
 func (b *tableBinder) bind(t *Table) {
@@ -369,9 +374,7 @@ func (b *tableBinder) ask(name string) string {
 	}
 	if errors.Is(err, iface.ErrInterfaceNotFound) {
 		if !bound || before != "" {
-			if log := loggerPtr.Load(); log != nil {
-				log.Info("firewall: no device has an interface that a rule names, so the rule matches no packet until one has", "interface", name)
-			}
+			b.lost = append(b.lost, name)
 		}
 		return ""
 	}
@@ -448,16 +451,18 @@ func (b *tableBinder) runningLink(device string) BoundDevice {
 // of a flowtable device is no difference: the kernel has taken it out by itself. The return of
 // one is, also with the index that it had, because an older kernel does not put it back.
 func bindingEqual(running, wanted map[string]BoundDevice) bool {
-	return maps.EqualFunc(running, wanted, func(held, now BoundDevice) bool {
-		if held.Name != now.Name {
-			return false
-		}
-		if held.Index != now.Index {
-			return false
-		}
-		if held.Gone {
-			return now.Gone
-		}
-		return true
-	})
+	return maps.EqualFunc(running, wanted, sameDevice)
+}
+
+func sameDevice(held, now BoundDevice) bool {
+	if held.Name != now.Name {
+		return false
+	}
+	if held.Index != now.Index {
+		return false
+	}
+	if held.Gone {
+		return now.Gone
+	}
+	return true
 }

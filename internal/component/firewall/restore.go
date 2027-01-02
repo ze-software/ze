@@ -328,6 +328,9 @@ func (r *TableRestore) Settle() error {
 			tableRegistry.configAccepted = true
 		}
 		StoreLastApplied(r.merged)
+		if r.doubts != nil {
+			r.doubts.taken()
+		}
 		if r.private != nil {
 			backendsMu.Lock()
 			activeBackend = r.private

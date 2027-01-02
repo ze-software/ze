@@ -66,6 +66,8 @@ resolved prefixes → dynamic nftables interval sets, i.e. "address groups").
    Before the verifier, `bindTables` (`binding.go`) gives each table with
    `ConfiguredNames` the device of every interface that it names.
    `TableRestore.Prepare` does the same. The model keeps the configured names.
+   `deviceWorker` (`device_worker.go`) binds the running tables again after an interface
+   event, at the end of a commit and every 5 seconds, and runs a pass when a device differs.
 8. **nftables Apply.** `internal/plugins/firewall/nft/backend_linux.go`: list current `ze_*`
    tables (`ListTables`, line 44), delete only tables this Apply owns
    (`shouldDeleteTable`, line 73), then `applyTable` per table (line 92), which first takes `Table.OnDevices`, **Sets are applied

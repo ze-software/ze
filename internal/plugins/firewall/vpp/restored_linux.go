@@ -29,6 +29,10 @@ const backendName = "vpp"
 // FlowSpec's 30-second retry).
 const reapplyRetryInterval = 30 * time.Second
 
+// noConnection is the connection generation while VPP is not connected. The connector
+// counts up before it publishes a connection, so no connection has it.
+const noConnection uint64 = 0
+
 // codeProcessUnidentified is the diagnostic code the VPP interface backend
 // (internal/plugins/iface/vpp/register_doctor_codes.go) registers and raises
 // for the same fact.
@@ -90,6 +94,9 @@ func (b *backend) forgetRestartedProcess(source incarnation.Source) {
 //  3. a 30-second retry timer fires after any pass or link raise ended with no
 //     answer while non-open-commit links wait and VPP stays connected.
 //
+// It also remembers for which connection the interfaces were restored (settled), so that
+// nobody takes an interface that is about to be made again for one that is gone.
+//
 // Lifecycle: followRestoredInterfaces or newRestoredFollower starts the worker;
 // the owner MUST call Stop on teardown (and MAY call Wait when holding no lock
 // that reapply takes). Safe for concurrent use.
@@ -99,6 +106,9 @@ type restoredFollower struct {
 	reapply       func() error
 	retryInterval time.Duration
 	newTimer      func(time.Duration) natTimer
+	generation    func() uint64 // The connection to VPP now, and noConnection without one.
+
+	restoredFor atomic.Uint64 // The connection whose restored interfaces got the firewall.
 
 	wake     chan struct{}
 	holdWake <-chan struct{}
@@ -119,7 +129,7 @@ type restoredFollower struct {
 // followRestoredInterfaces starts a restoredFollower attached to the process
 // EventBus and hold, returning nil when no EventBus exists (as in bare unit
 // tests).
-func followRestoredInterfaces(hold *vppcomp.LinkHold, isConnected func() bool) *restoredFollower {
+func followRestoredInterfaces(hold *vppcomp.LinkHold, isConnected func() bool, generation func() uint64) *restoredFollower {
 	bus := registry.GetEventBus()
 	if bus == nil {
 		return nil
@@ -133,13 +143,14 @@ func followRestoredInterfaces(hold *vppcomp.LinkHold, isConnected func() bool) *
 		},
 		reapplyRetryInterval,
 		newRealNATTimer,
+		generation,
 	)
 }
 
 // newRestoredFollower creates and starts a restoredFollower with explicit
 // dependencies for production and deterministic unit testing. reapply MUST NOT
-// be nil. bus and hold MAY be nil in focused tests. The caller MUST call Stop
-// when done.
+// be nil. bus, hold and generation MAY be nil in focused tests. The caller MUST
+// call Stop when done.
 func newRestoredFollower(
 	bus ze.EventBus,
 	hold *vppcomp.LinkHold,
@@ -147,6 +158,7 @@ func newRestoredFollower(
 	reapply func() error,
 	retryInterval time.Duration,
 	newTimer func(time.Duration) natTimer,
+	generation func() uint64,
 ) *restoredFollower {
 	if newTimer == nil {
 		newTimer = newRealNATTimer
@@ -154,17 +166,24 @@ func newRestoredFollower(
 	if retryInterval <= 0 {
 		retryInterval = reapplyRetryInterval
 	}
+	if generation == nil {
+		generation = func() uint64 { return noConnection }
+	}
 	f := &restoredFollower{
 		hold:          hold,
 		isConnected:   isConnected,
 		reapply:       reapply,
 		retryInterval: retryInterval,
 		newTimer:      newTimer,
+		generation:    generation,
 		wake:          make(chan struct{}, 1),
 		outcomeWake:   make(chan struct{}, 1),
 		stop:          make(chan struct{}),
 		done:          make(chan struct{}),
 	}
+	// A backend that loads while VPP is connected hears of no restore for this
+	// connection: the interfaces were made before it.
+	f.restoredFor.Store(generation())
 	if hold != nil {
 		f.holdWake, f.unsubWake = hold.SubscribeWake()
 	}
@@ -229,6 +248,16 @@ func (f *restoredFollower) isStopped() bool {
 	default:
 		return false
 	}
+}
+
+// settled reports whether VPP is connected and the firewall was applied after the interfaces
+// of this connection were restored. The apply can have failed: the interfaces are there then.
+func (f *restoredFollower) settled() bool {
+	now := f.generation()
+	if now == noConnection {
+		return false
+	}
+	return now == f.restoredFor.Load()
 }
 
 func (f *restoredFollower) hasWaitingLinks() bool {
@@ -308,7 +337,11 @@ func (f *restoredFollower) run() {
 				return
 			}
 			stopRetry()
+			// Read before the apply: a connection that comes during it has a restore of
+			// its own.
+			restoredFor := f.generation()
 			f.runReapply()
+			f.restoredFor.Store(restoredFor)
 			syncRetryTimer()
 		case <-f.holdWake:
 			if f.isStopped() {

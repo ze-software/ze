@@ -1,6 +1,7 @@
 // Design: docs/architecture/firewall/README.md -- a backend asks for its tables again
 // Design: docs/architecture/firewall/table-ownership-and-shutdown-flush.md -- missing-answer predicate and reapply finding
 // Related: registry.go -- applyPass, the one path every apply takes
+// Related: device_worker.go -- deviceWorker, which loads the tables again for a new device
 
 package firewall
 
@@ -13,7 +14,8 @@ import (
 )
 
 // codeDoctorFirewallReapply names a dataplane that lost its firewall and did not
-// get it back, or a failed pass/link raise while VPP links wait admin down.
+// get it back, a failed pass/link raise while VPP links wait admin down, or rules that
+// were not loaded again for the new device of an interface (deviceWorker.reload).
 const codeDoctorFirewallReapply = "doctor-firewall-reapply"
 
 const (
@@ -203,6 +205,18 @@ func recordReapplyFinding(finding ReapplyFinding) {
 	if hadPrev && prev != finding.Subject {
 		report.ClearWarning(finding.Source, finding.Code, prev)
 	}
+}
+
+// withdrawReapplyFinding takes one finding of ReapplyBackendWithCause back when what it
+// reports ended without a pass. A successful pass takes all of them back.
+func withdrawReapplyFinding(finding ReapplyFinding) {
+	key := reapplyFindingKey{source: finding.Source, code: finding.Code}
+	reapplyFindingsMu.Lock()
+	if reapplyFindings[key] == finding.Subject {
+		delete(reapplyFindings, key)
+	}
+	reapplyFindingsMu.Unlock()
+	report.ClearWarning(finding.Source, finding.Code, finding.Subject)
 }
 
 // clearReapplyFailure withdraws the findings of ReapplyBackend and

@@ -512,6 +512,17 @@ programmed, and only a different process makes it forget the policer and table
 indexes.
 <!-- test: internal/plugins/firewall/vpp/limit_linux_test.go TestLimitAppliedTwice, TestLimitAfterVPPRestartedEmpty -->
 
+The `restoredFollower` also remembers for which connection it applied the firewall to
+the restored interfaces. `InterfacesSettled` (`firewall.SettlingBackend`) compares that
+with the connection of now. It answers false while VPP is away, and after it came back
+until this pass ended, whatever its result. Meanwhile the
+[worker that follows the devices](README.md#the-rules-are-loaded-again-when-a-device-changes)
+does not look: a tunnel that VPP has not made again yet would read as one that is gone.
+A backend that loads while VPP is connected starts settled.
+<!-- source: internal/plugins/firewall/vpp/backend_linux.go -- backend.InterfacesSettled, backend.connectionGeneration -->
+<!-- source: internal/plugins/firewall/vpp/restored_linux.go -- restoredFollower.settled -->
+<!-- test: internal/plugins/firewall/vpp/settled_linux_test.go TestInterfacesAreSettledAfterTheRestore, TestInterfacesAreSettledWithoutABus -->
+
 ## No readback, so no drift check
 
 `ListTables` answers the tables of the last successful apply. It does not ask VPP for
@@ -705,6 +716,11 @@ and never suggesting a plugin restart). The worker retries every 30 seconds
 until any apply or commit succeeds, which clears the finding and stops the
 timer. A full VPP restart continues to use `firewall.ReapplyBackend` and
 `doctor-firewall-reapply`.
+
+The follower stays for a port that comes back under its name. The firewall engine has a
+worker of its own, which loads the rules when an interface has another port
+([when a device changes](README.md#the-rules-are-loaded-again-when-a-device-changes)).
+Both can load after one event. The second load then finds nothing to change.
 <!-- source: internal/plugins/firewall/vpp/nat_events_linux.go -- natEventFollower, followNATInterfaceEvents, natReapplyFix, setNATState -->
 <!-- source: internal/plugins/firewall/vpp/register_doctor_codes.go -- natDoctorDiagnosticCodes, natDoctorEventCodes -->
 <!-- source: internal/component/firewall/reapply.go -- ReapplyBackend, ReapplyBackendWithCause, ReapplyCause, clearReapplyFailure -->

@@ -1,6 +1,7 @@
 // Design: docs/architecture/firewall/table-ownership-and-shutdown-flush.md -- Filter restore coordination for sourced policy address-group tables
 // Related: sourced_reader.go -- runtime sourced-group reader fenced during live restore
 // Related: restore.go -- firewall table restore writer reservation
+// Related: device_worker.go -- deviceWorker, which the end of a commit wakes
 
 package firewall
 
@@ -214,7 +215,10 @@ func readSourcedRestoreDatasets(ctx context.Context, cfg *firewallConfig, read t
 	return datasets, nil
 }
 
-func (r *sourcedReader) registerRestore(p *sdk.Plugin, activeCfg *atomic.Pointer[firewallConfig]) {
+// registerRestore installs the callbacks of a filter restore, and calls commitEnded at the end
+// of every commit that the firewall took part in, accepted or refused. A plugin has one handler
+// for that end, so both are here.
+func (r *sourcedReader) registerRestore(p *sdk.Plugin, activeCfg *atomic.Pointer[firewallConfig], commitEnded func()) {
 	transaction.RegisterFilterRestoreOwner(p, transaction.FilterRestoreOwner{
 		Prepare: func(ctx context.Context, id string, sections []rpc.ConfigSection, read transaction.FilterRestoreReader) error {
 			cfg, err := parseConfigSections(sections, nil)
@@ -244,6 +248,13 @@ func (r *sourcedReader) registerRestore(p *sdk.Plugin, activeCfg *atomic.Pointer
 			return r.rollbackRestore(ctx, id, activeCfg)
 		},
 		Complete: func(ctx context.Context, input rpc.ConfigCompleteInput) error {
+			// The firewall can have applied before the interfaces had the selectors of this
+			// commit, or those of before when it was refused, so a rule can have the device of
+			// another card until now. An OnConfigComplete handler matches the transaction, so
+			// that an old end does not release what a newer one holds. This call does not: it
+			// releases nothing, and a look at the wrong time finds what the interfaces say
+			// then. It comes first, because completeRestore can wait and can fail.
+			commitEnded()
 			return r.completeRestore(ctx, input.TransactionID, input.Accepted, activeCfg)
 		},
 	})

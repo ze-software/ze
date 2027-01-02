@@ -2475,12 +2475,19 @@ VPP-restart finding (`doctor-firewall-reapply`):
 <!-- source: internal/component/firewall/reapply.go -- ReapplyBackend, ReapplyBackendWithCause, clearReapplyFailure -->
 
 The firewall component registers the warning `doctor-firewall-interface-device`, with
-one finding for each interface that a rule names and whose device Ze could not tell when
-it loaded the rules
-([the device of an interface](firewall/README.md#the-device-of-an-interface)). The fix
-follows the cause. The finding clears at the load that finds the device, or that has no
-rule on the interface.
+one finding for each interface that a rule names and whose device Ze cannot tell
+([the device of an interface](firewall/README.md#the-device-of-an-interface)). Each load of
+the rules asks, and so does the look that the firewall makes every 5 seconds. The fix
+follows the cause. The finding clears when Ze finds the device, or when no rule names the
+interface.
+
+`doctor-firewall-reapply` also reports rules that the dataplane did not take when Ze loaded
+them again for the new device of an interface. Its subject is then the interface, and not
+`dataplane`. It clears at the next load that succeeds. After a plain refusal it also clears
+when the interface has its device of before again
+([when a device changes](firewall/README.md#the-rules-are-loaded-again-when-a-device-changes)).
 <!-- source: internal/component/firewall/binding_report.go -- deviceDoubts.report, doubtCause -->
+<!-- source: internal/component/firewall/device_worker.go -- deviceWorker.reload, deviceWorker.forgetRefusal -->
 
 The check declares `doctor-recent-events` and every event code. An owner that
 raises a transient code on the bus registers it from its `init()` with
