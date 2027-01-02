@@ -1,8 +1,8 @@
 {
   "code": {
-    "internal/component/bgp/plugins/rib/rib_bestchange.go::checkRouteBestChangeLocked": "6edcb5df187739ef"
+    "internal/component/bgp/plugins/rib/rib_bestchange.go::checkRouteBestChangeLocked": "59819f413e45b8d7"
   },
-  "note": "Independent re-judgment 2026-12-30. RFC 9012 Section 13 requires disregarding sub-TLVs that are meaningless for the tunnel type carried in a Tunnel TLV (distinct from non-malformed receipt under RFC9012-13-18 and unchanged propagation under RFC9012-13-19). Prior verdict went stale-unit because checkRouteBestChange in internal/component/bgp/plugins/rib/rib_bestchange.go was refactored into a thin wrapper delegating via electRoute to checkRouteBestChangeLocked. No attribute-23 tunnel encapsulation consumer or tunnel-type-specific sub-TLV applicability check exists in checkRouteBestChangeLocked, bgp-rib, sysrib, fib, mpls, or iface. The {gap} owned by plan/post-release/features/spec-bgp-tunnel-encapsulation-consumption.md stands. Guard key updated from checkRouteBestChange to checkRouteBestChangeLocked.",
+  "note": "Independent re-judgement 2027-01-02 after 742a1f4155, 5708888273 and 8493513473 (attribute tables), by reading; no test was run. RFC 9012 Section 13, on a sub-TLV that is meaningless for the tunnel type: \"Sub-TLVs of this sort MUST be disregarded. That is, they MUST NOT affect the creation of the encapsulation header.\" Only checkRouteBestChangeLocked moved, in how it reads the AS path. A search of the non-test code finds nothing that creates an encapsulation header from attribute 23, and no consumer that applies its sub-TLVs by tunnel type. Receipt without an error (RFC9012-13-18) and unchanged propagation (RFC9012-13-19) are other rows. The {gap} stands, owned by plan/post-release/features/spec-bgp-tunnel-encapsulation-consumption.md.",
   "requirement_sha": "6eb9e53c070a2d18",
   "verdict": "unimplemented"
 }

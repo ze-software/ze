@@ -1,7 +1,7 @@
 {
   "code": {
     "internal/component/bgp/plugins/rib/rib_bestchange.go::RIBManager.electRoute": "2fa9fb79f4a232e3",
-    "internal/component/bgp/plugins/rib/rib_flowspec_validation.go::RIBManager.reconcileFlowSpecs": "ddd8ca568aec77ca",
+    "internal/component/bgp/plugins/rib/rib_flowspec_validation.go::RIBManager.reconcileFlowSpecs": "c85b4a26ef10040e",
     "internal/component/bgp/plugins/rib/selection_deferral.go::configuredPeers": "e3d17eb03ae537d8",
     "internal/component/bgp/plugins/rib/selection_deferral.go::selectionDeferral.evaluateReleasesLocked": "b9996e40a6712434",
     "internal/component/bgp/plugins/rib/selection_deferral.go::selectionDeferral.onPeerDown": "54400a078d699b0a",
@@ -11,7 +11,7 @@
     "internal/component/bgp/reactor/deferral_bound.go::awaitedPeers": "7074e7df1d294385",
     "internal/component/bgp/reactor/update_delay.go::updateDelayHold.settledCountLocked": "06cb67baf9598963"
   },
-  "note": "Independent re-judgement 2026-12-31 of the working tree, by reading; no test was run. RFC 4724 Section 4.1: \"it MUST defer route selection for an address family until it either (a) receives the End-of-RIB marker from all its peers\", with two exclusions, \"or (b) the Selection_Deferral_Timer referred to below has expired.\" onPeerNegotiated, onPeerEOR and onPeerDown still decide the release under d.mu, with the same conditions, and hand it to settleOwed, which elects on a goroutine of the clock. So an election can only come later than before, never before the condition holds, and electRoute and reconcileFlowSpecs still refuse a held family. Releases settle in the order they were decided. The tests now wait for the settled release before each check that nothing was elected, so an early election still shows, and the check after the last End-of-RIB still requires the route. Static peers, groups, both exclusions, a member of a dynamic group and FlowSpec stay covered. The records of the selection test and of the FlowSpec test are stale, because their bodies changed.",
+  "note": "Independent re-judgement 2027-01-02 after 742a1f4155, 5708888273 and 8493513473 (attribute tables), by reading; no test was run. RFC 4724 Section 4.1: \"it MUST defer route selection for an address family until it either (a) receives the End-of-RIB marker from all its peers\", with two exclusions, \"or (b) the Selection_Deferral_Timer referred to below has expired.\" Only reconcileFlowSpecs moved: it reads extended communities through storage.Attributes. The isDeferred check still comes before the first rule of a family is collected. TestFlowSpecRuleIsNotPublishedWhileItsFamilyIsDeferred would fail without it: with ipv4/unicast released and ipv4/flow held it requires no event, still none after one of two End-of-RIB markers, and one rule after the second. The Loc-RIB test requires no route after one of two markers and after a duplicate, the route after the last, and the release at 45 and 90 seconds. The member tests cover both exclusions and a session that ends. None of these tests moved.",
   "requirement_sha": "16fc568fee109adc",
   "tests": {
     "internal/component/bgp/plugins/rib/rfc4724_deferral_member_test.go::TestDynamicMemberUpDuringTheWaitIsWaitedFor": "422e05581968bdd6",

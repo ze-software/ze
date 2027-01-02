@@ -5,18 +5,18 @@
     "internal/component/bgp/plugins/gr/gr_consecutive.go::grPlugin.removeNoLLGR": "d0b6bcfd4989d70a",
     "internal/component/bgp/plugins/gr/gr_consecutive.go::grPlugin.restalePreservedLLGR": "483699528b30c604",
     "internal/component/bgp/plugins/gr/gr_state.go::grStateManager.llgrFamilyActive": "004c22aadea40be6",
-    "internal/component/bgp/plugins/rib/rib_source_commands.go::deletePhysicalSourceCommunityCommand": "257995fcf44c5984",
+    "internal/component/bgp/plugins/rib/rib_source_commands.go::deletePhysicalSourceCommunityCommand": "0ce566ebb4fa8f39",
     "internal/component/bgp/plugins/rib/rib_source_mutation.go::removePhysicalSource": "5019275f34ee16fb"
   },
-  "note": "Independent re-judgement 2026-12-30 of the working tree, by reading; no test was run. RFC 9494 Section 4.2: routes marked NO_LLGR, by the peer or by policy, are not retained and are removed as in RFC 4271. removeNoLLGR is still the first command of the entry and is sent for each retained connection on a consecutive restart; the change around it is the readvertisement that follows. The entry tests read the real RIB: the NO_LLGR route is gone and its sibling stays, also when a reconnect comes while the deletion is held. TestRFC9494NoLLGRSweepWithdrawsTheBestPath requires the one Withdraw of the best path, and its pair none. llgr-import-no-llgr.ci adds the community by import policy and loses a real TCP session, with an unmarked control route that stays.",
+  "note": "Independent re-judgement 2027-01-02 after 742a1f4155, 5708888273 and 8493513473 (attribute tables), by reading; no test was run. RFC 9494 Section 4.2: routes marked NO_LLGR \"MUST NOT be retained and MUST be removed as per the normal operation of [RFC4271].\" deletePhysicalSourceCommunityCommand moved only in how it reads COMMUNITIES. A route whose attributes cannot be read counts as one that carries the attribute, so the command answers an error for it and does not say that it is clean. The entry tests start from session events of bgp-gr and read the real RIB: the NO_LLGR route is gone and its sibling stays, also when a reconnect comes while the deletion is held. TestRFC9494NoLLGRSweepWithdrawsTheBestPath requires exactly one Withdraw of the best path, and its pair requires none. llgr-import-no-llgr.ci adds the community by import policy and loses a real TCP session, with an unmarked route that stays and carries LLGR_STALE. The other tagged tests drive the operator form of the command.",
   "requirement_sha": "fac8847e101227fd",
   "tests": {
     "internal/component/bgp/plugins/gr/rfc9494_llgr_entry_test.go::TestRFC9494ZeroRestartTimeRetainsThroughTheLLGRPeriod": "58294aabb20b976d",
     "internal/component/bgp/plugins/gr/rfc9494_llgr_reconnect_entry_test.go::TestRFC9494ReconnectDuringLLGREntryStillRemovesNoLLGRRoutes": "541996cab9ccfd65",
     "internal/component/bgp/plugins/rib/rfc9494_no_llgr_withdraw_test.go::TestRFC9494NoLLGRSweepWithdrawsTheBestPath": "055d3b5595142eb5",
     "internal/component/bgp/plugins/rib/rfc9494_no_llgr_withdraw_test.go::TestRFC9494SweepKeepsTheBestPathWithoutNoLLGR": "055d3b5595142eb5",
-    "internal/component/bgp/plugins/rib/rfc9494_rib_gr_test.go::TestDeleteWithCommunity": "8ab0e5ef9f42bb64",
-    "internal/component/bgp/plugins/rib/rfc9494_test.go::TestRFC9494_StaleRouteWithoutNoLLGRRetained": "697c85fcb4c13cb2",
+    "internal/component/bgp/plugins/rib/rfc9494_rib_gr_test.go::TestDeleteWithCommunity": "72d7672e70acb26d",
+    "internal/component/bgp/plugins/rib/rfc9494_test.go::TestRFC9494_StaleRouteWithoutNoLLGRRetained": "2218c4d8af63be8d",
     "test/plugin/llgr-import-no-llgr.ci": "e58f9449af444b77",
     "test/plugin/llgr-import-no-llgr.ci#2": "e58f9449af444b77"
   },

@@ -2049,7 +2049,8 @@ session of the neighbor is reset or the route changes:
 
 - A route was sent, and its attributes were refused. The neighbor has the route and keeps it,
   and a withdrawal still works. Ze cannot send it again, so a route refresh of its family
-  stays open: the other routes are sent, and no End-of-RR follows.
+  stays open and no End-of-RR follows. The other routes that `bgp-rib` selected are sent. The
+  routes of the configuration are sent up to the refused one, and those after it wait.
 - A change of export policy or next hop is not applied to such a sent route.
 - A client of a route server or a route reflector can hold a route that Ze forwarded and did
   not store. When graceful restart of the source ends without that route, Ze
@@ -2059,6 +2060,8 @@ session of the neighbor is reset or the route changes:
   one is withdrawn. Ze makes the route again when the one that it comes from changes.
 <!-- source: internal/component/bgp/plugins/rib/rib_sent_refused.go -- forgetBlocks, blocksRefused, sentRefusedMessage -->
 <!-- source: internal/component/bgp/plugins/rib/rib_replay_input.go -- stampReadInput -->
+<!-- source: internal/component/bgp/plugins/rib/rib_selected_refresh_configured.go -- replayConfiguredSent -->
+<!-- test: internal/component/bgp/plugins/rib/rib_full_table_test.go TestRouteSentWithAFullTableIsNotSentAgain -->
 <!-- source: internal/component/bgp/plugins/rib/rib_source_mutation.go -- withdrawPhysicalRemovedSentLocked -->
 <!-- source: internal/component/bgp/plugins/rib/rib_refused_routes.go -- reportDerivedRefused -->
 

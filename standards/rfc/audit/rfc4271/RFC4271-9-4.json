@@ -1,13 +1,13 @@
 {
-  "note": "RFC 4271 Section 9 requires placing a new route in Adj-RIB-In when no identical NLRI is held. TestRFC4271AdjRIBInPlacesNewRoute drives AdjRIBInManager.handleReceivedStructured with 10.0.0.0/8 then 10.1.0.0/16, asserting two distinct entries and preserved NEXT_HOP for the first, then re-announces 10.0.0.0/8 with a new NEXT_HOP as the negative check, asserting count stays 2 and the existing slot updates in place.",
+  "note": "Independent re-judgement 2027-01-02 after 5708888273, by reading; no test was run. RFC 4271 Section 9: \"if the Adj-RIB-In has no route with NLRI identical to the new route, the new route SHALL be placed in the Adj-RIB-In.\" TestRFC4271AdjRIBInPlacesNewRoute still feeds whole UPDATEs through handleReceivedStructured; only its reads moved from the old map to the new store, through receivedTable.length and lookup, the calls production makes. 10.0.0.0/8 then 10.1.0.0/16 must give two entries, with the first under its own key and its own next hop: a store that drops a new prefix or puts it over another goes red. Negative: 10.0.0.0/8 announced again with another NEXT_HOP must leave two entries and the newer next hop, so an unconditional placement goes red. Limit: the test is IPv4 unicast without ADD-PATH and with origin validation off.",
   "requirement_sha": "120e0e1395960bdf",
   "tests": {
-    "internal/component/bgp/plugins/adj_rib_in/rfc4271_rib_test.go::TestRFC4271AdjRIBInPlacesNewRoute": "4fd96995aa4a89f4",
-    "internal/component/bgp/plugins/adj_rib_in/rfc4271_rib_test.go::TestRFC4271AdjRIBInPlacesNewRoute#2": "4fd96995aa4a89f4"
+    "internal/component/bgp/plugins/adj_rib_in/rfc4271_rib_test.go::TestRFC4271AdjRIBInPlacesNewRoute": "b21f3f355db769af",
+    "internal/component/bgp/plugins/adj_rib_in/rfc4271_rib_test.go::TestRFC4271AdjRIBInPlacesNewRoute#2": "b21f3f355db769af"
   },
   "units": {
-    "internal/component/bgp/plugins/adj_rib_in/rfc4271_rib_test.go::TestRFC4271AdjRIBInPlacesNewRoute": "b3ebac67b40e1a96",
-    "internal/component/bgp/plugins/adj_rib_in/rfc4271_rib_test.go::TestRFC4271AdjRIBInPlacesNewRoute#2": "b3ebac67b40e1a96"
+    "internal/component/bgp/plugins/adj_rib_in/rfc4271_rib_test.go::TestRFC4271AdjRIBInPlacesNewRoute": "702c63ae8d296509",
+    "internal/component/bgp/plugins/adj_rib_in/rfc4271_rib_test.go::TestRFC4271AdjRIBInPlacesNewRoute#2": "702c63ae8d296509"
   },
   "verdict": "enforced"
 }

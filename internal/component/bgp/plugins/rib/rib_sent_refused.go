@@ -23,7 +23,7 @@ var errSentBlockRefused = errors.New("the attribute tables had no room for what 
 
 // storeSentBlock stores the attributes of an UPDATE sent to peer. stored is false
 // when the table refuses them, which is then reported. Each route of that UPDATE
-// MUST then be recorded as forgetBlocks leaves it. An empty block needs no room.
+// MUST then be recorded as refused, with no input. An empty block needs no room.
 func (r *RIBManager) storeSentBlock(peer string, block []byte) (ref pool.SentRef, stored bool) {
 	if len(block) == 0 {
 		return pool.SentRef{}, true
@@ -48,7 +48,7 @@ func (e *ribOutEntry) forgetBlocks() {
 	e.refused = true
 }
 
-// blocksRefused reports whether e is a record that forgetBlocks made. Every reader
+// blocksRefused reports whether the tables refused the attributes of e. Every reader
 // that announces a route from its sent attributes alone MUST ask first: without
 // them the announcement could take the attributes of the route sent before it.
 func (e *ribOutEntry) blocksRefused() bool {

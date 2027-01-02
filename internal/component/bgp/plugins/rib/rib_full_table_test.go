@@ -22,6 +22,7 @@ import (
 	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/pool"
 	"github.com/ze-software/ze/internal/component/bgp/plugins/rib/storage"
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
+	"github.com/ze-software/ze/internal/component/bgp/wireu"
 	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	bgpctx "github.com/ze-software/ze/internal/core/bgp/context"
 	"github.com/ze-software/ze/internal/core/bgp/ribevents"
@@ -169,6 +170,84 @@ func TestFullTableOfSentRoutesIsReported(t *testing.T) {
 	require.Equal(t, codeDoctorBGPRIBTableFull, findings[0].Code)
 	require.Contains(t, findings[0].Message, "192.0.2.10")
 	require.Contains(t, findings[0].Fix, "192.0.2.10 teardown 4")
+}
+
+// TestRouteSentWithAFullTableIsNotSentAgain records a sent UPDATE that the table has
+// no room for, in each form in which the engine reports one, and then replays.
+//
+// VALIDATES: AC-5: the peer's route is in the Adj-RIB-Out, marked as one without
+// attributes, and the replay leaves it out and counts it.
+// PREVENTS: a route that a later replay announces with no attributes, or with those of
+// the route before it, because the record looks like one that was sent with none.
+//
+// MUTATION: remove `refused: !sentStored` from one record in handleSentStructured or
+// handleSent.
+func TestRouteSentWithAFullTableIsNotSentAgain(t *testing.T) {
+	peer := netip.MustParseAddr("192.0.2.10")
+	attrs := []byte{0x40, 1, 1, 0, 0x40, 2, 6, 2, 1, 0, 0, 0xfd, 0xe8, 0x40, 3, 4, 198, 51, 99, 77}
+	prefix := []byte{24, 198, 51, 100}
+	parsed := func(t *testing.T) *Event {
+		event := nativeSentEvent(t, peer, 1, 101, family.IPv4Unicast, prefix, attrs, false, false)
+		event.RawNLRI = nil
+		event.FamilyOps[family.IPv4Unicast][0].NLRIs = []any{"198.51.100.0/24"}
+		return event
+	}
+	for _, form := range []struct {
+		name string
+		sent func(t *testing.T, r *RIBManager)
+	}{
+		{"prefixes of the UPDATE body", func(t *testing.T, r *RIBManager) {
+			encoding, err := bgpctx.Registry.Register(bgpctx.EncodingContextForASN4(true))
+			require.NoError(t, err)
+			update := wireu.NewWireUpdate(buildTestIPv4UpdateBody(nil, attrs, prefix), encoding)
+			packed, err := update.Attrs()
+			require.NoError(t, err)
+			r.handleSentStructured(&rpc.StructuredEvent{PeerAddress: peer.String(), PeerOwner: 1,
+				RawMessage: &bgptypes.RawMessage{WireUpdate: update, AttrsWire: packed}})
+		}},
+		{"prefixes of MP_REACH_NLRI", func(t *testing.T, r *RIBManager) {
+			feedNativeSent(t, r, peer, 1, family.IPv6Unicast, []byte{32, 32, 1, 13, 184}, attrs, false, false)
+		}},
+		{"raw prefixes of a text event", func(t *testing.T, r *RIBManager) {
+			r.handleSent(nativeSentEvent(t, peer, 1, 101, family.IPv4Unicast, prefix, attrs, false, false))
+		}},
+		{"parsed prefixes of a text event", func(t *testing.T, r *RIBManager) { r.handleSent(parsed(t)) }},
+	} {
+		t.Run(form.name, func(t *testing.T) {
+			r := newTestRIBManager(t)
+			r.peerUp[1] = true
+			r.peerMeta[1] = &peerMetadata{Address: peer}
+			empty := pool.RibOut.FillForTest()
+			form.sent(t, r)
+			empty()
+			t.Cleanup(func() {
+				r.peerMu.Lock()
+				r.ribOut.ReleaseAndDeletePeer(1)
+				r.peerMu.Unlock()
+			})
+			held := 0
+			r.ribOut.RangePeer(1, func(_ family.Family, _ ribOutKey, entry ribOutEntry) bool {
+				held++
+				require.True(t, entry.blocksRefused(), "the record looks like a route sent with no attributes")
+				return true
+			})
+			require.Equal(t, 1, held)
+
+			var announced []string
+			r.updateHook = func(command string, _ map[string]any) {
+				if command != "update cursor done" {
+					announced = append(announced, command)
+				}
+			}
+			_, answer, err := r.handleCommand(cmdDrainReplay, "", []string{"generation", "0", "epoch", "1", "cut", "0"})
+			require.NoError(t, err)
+			require.Empty(t, announced)
+			result, ok := answer.(map[string]any)
+			require.True(t, ok)
+			require.Equal(t, 0, result["resent"])
+			require.Equal(t, 1, result["refused"])
+		})
+	}
 }
 
 // TestRefusedRouteOfMonitoredPeer refuses a route that BMP reports.

@@ -3,7 +3,7 @@
     "internal/component/bgp/plugins/rib/bestpath.go::SelectBest": "1a85108312068087",
     "internal/component/bgp/plugins/rib/bestpath_selection.go::selectBestCandidates": "a14c6115d5271b89",
     "internal/component/bgp/plugins/rib/rib_bestchange.go::checkRouteBestChange": "22670f0f4617011d",
-    "internal/component/bgp/plugins/rib/rib_bestchange.go::checkRouteBestChangeLocked": "6edcb5df187739ef",
+    "internal/component/bgp/plugins/rib/rib_bestchange.go::checkRouteBestChangeLocked": "59819f413e45b8d7",
     "internal/component/bgp/plugins/rib/rib_bestchange.go::electRoute": "2fa9fb79f4a232e3",
     "internal/component/bgp/plugins/rib/rib_bestchange.go::routeIdentity": "3fe1794e12b4a68a",
     "internal/component/bgp/plugins/rib/rib_commands.go::gatherCandidatesLocked": "95223f66340c4eeb",
@@ -12,7 +12,7 @@
     "internal/component/bgp/plugins/rib/storage/familyrib_opaque.go::RouteKey": "ade35a4de934ef1d",
     "internal/core/bgp/nlri/nlrisplit/prefix_key.go::keyVPN": "88f5b8497f1f9e06"
   },
-  "note": "Independent re-judgment against RFC 8277 Section 3.1. Read standards/rfc/full/rfc8277.txt Section 3.1 before checking summary, tests, and HEAD producers. All 5 tagged entries across 4 test files are unchanged and enforce comparability regardless of label across different sessions and across different ADD-PATH path identifiers on one session for both SAFI-4 and SAFI-128, plus label-swap invariance with one best-path record. Producer changes since prior audit: rib_bestchange.go::checkRouteBestChange now delegates to electRoute and checkRouteBestChangeLocked (both added to code map so the live election body stays guarded), which still compute one label-free key via parsePrevKey or routeIdentity and elect via selectMultipathInto / selectBestCandidates; gatherPrefixCandidatesForLocked and gatherKeyCandidatesForLocked only added VRF leak / VPN import gathering and next-hop loop logging without altering BGP peer path collection by prefix or label-stripped route key.",
+  "note": "Independent re-judgement 2027-01-02 after 742a1f4155, 5708888273 and 8493513473 (attribute tables), by reading; no test was run. RFC 8277 Section 3.1: \"These two routes MUST be considered to be comparable, even if they specify different labels.\" Only checkRouteBestChangeLocked moved, in how it reads the AS path of the winner. It still gathers by prefix or by the key without labels and runs one election. The tests did not move: two sessions with SAFI 4, where a swap of the labels changes neither the winner nor the one best record; two path identifiers on one SAFI 4 session, where MED decides against the path identifier; and SAFI 128 on one ADD-PATH session and across a plain and an ADD-PATH session. Each requires both routes as candidates, so a label or a path identifier in the key fails it. Limit: the swap of labels is tested for SAFI 4 alone.",
   "requirement_sha": "688242e75d18672d",
   "tests": {
     "internal/component/bgp/plugins/rib/rfc8277_addpath_comparable_test.go::TestRFC8277AddPathRoutesOnOneSessionAreComparable": "8c7edb2da7e59be5",

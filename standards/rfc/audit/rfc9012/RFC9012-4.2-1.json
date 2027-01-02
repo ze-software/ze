@@ -1,9 +1,9 @@
 {
   "code": {
-    "internal/component/bgp/plugins/rib/rib_bestchange.go::checkRouteBestChangeLocked": "6edcb5df187739ef",
+    "internal/component/bgp/plugins/rib/rib_bestchange.go::checkRouteBestChangeLocked": "59819f413e45b8d7",
     "internal/core/bgp/attribute/tunnel_encap.go::SubTLVs": "c2a120d98ccff785"
   },
-  "note": "Independent re-judgment 2026-12-30. RFC 9012 Section 4.2 requires preferring the Router's MAC Extended Community when it conflicts with a router's MAC carried in a VXLAN or NVGRE Encapsulation sub-TLV. Prior verdict went stale-unit because checkRouteBestChange in internal/component/bgp/plugins/rib/rib_bestchange.go was refactored into a thin wrapper delegating via electRoute to checkRouteBestChangeLocked. Neither checkRouteBestChangeLocked nor tunnel_encap.go::SubTLVs nor any consumer in bgp-rib, sysrib, fib, mpls, or iface decodes VXLAN/NVGRE Encapsulation sub-TLVs or Router's MAC Extended Communities or implements MAC conflict precedence. The {gap} owned by plan/post-release/features/spec-bgp-tunnel-encapsulation-consumption.md stands. Guard key updated from checkRouteBestChange to checkRouteBestChangeLocked.",
+  "note": "Independent re-judgement 2027-01-02 after 742a1f4155, 5708888273 and 8493513473 (attribute tables), by reading; no test was run. RFC 9012 Section 4.2: \"the information in the Router's MAC Extended Community MUST be used.\" Only checkRouteBestChangeLocked moved, in how it reads the AS path. A search of the non-test code finds no reader of the Router's MAC Extended Community, and no reader of the MAC address in a VXLAN or NVGRE Encapsulation sub-TLV, so nothing applies the precedence. The {gap} stands, owned by plan/post-release/features/spec-bgp-tunnel-encapsulation-consumption.md.",
   "requirement_sha": "f487da5fee2161d6",
   "verdict": "unimplemented"
 }

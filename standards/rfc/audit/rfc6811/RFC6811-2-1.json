@@ -1,8 +1,8 @@
 {
-  "note": "Independent re-judgment at HEAD against RFC 6811 Section 2 ('The validation state of the Route MUST be set to reflect the result of the lookup.'). Verified rpki/rpki.go::validateNLRIs queries rp.cache.Validate(prefix, originAS) and forwards the lookup state in validationRequest to adj_rib_in, which records ValidationState on stored routes. Positives cover Route Origin ASN derivation from AS_PATH (TestRPKIOriginASFromASPathRFC6811), ROACache.Validate lookup (TestValidateValid), validateNLRIs setting returned and queued states for all three outcomes Valid/Invalid/NotFound (TestRouteStateIsSetFromTheLookup), and adj_rib_in preserving Valid and policy-accepted Invalid states on string and typed batch paths (TestBatchValidateTypedMatchesString). Negatives prove Invalid on unauthorized origin AS (TestValidateInvalid), AS_SET -> OriginNone and empty -> localAS (TestRPKIOriginASFromASPathRFC6811#2), and a VRP change flipping Valid to Invalid is not masked by prior state (TestRouteStateIsSetFromTheLookup#2). Q1-Q4 pass.",
+  "note": "Independent re-judgement 2027-01-02 after 5708888273, by reading; no test was run. RFC 6811 Section 2: \"The validation state of the Route MUST be set to reflect the result of the lookup.\" Only TestBatchValidateTypedMatchesString changed: its pending routes now enter through the received store, and it reads the state back from the stored record. It still requires, for string and typed decisions, Valid on one accepted route and Invalid on another that policy accepts, and that the two rejected routes are gone, so a store that loses or defaults the state goes red. The lookup itself is proved by the unchanged tests of bgp-rpki: TestRouteStateIsSetFromTheLookup requires the returned and the carried state to equal the lookup for Valid, Invalid and NotFound, and Invalid after the VRP set changes; TestValidateValid and TestValidateInvalid prove the lookup, and TestRPKIOriginASFromASPathRFC6811 the origin AS it uses.",
   "requirement_sha": "d2e83be9aa782043",
   "tests": {
-    "internal/component/bgp/plugins/adj_rib_in/rfc6811_rib_batch_test.go::TestBatchValidateTypedMatchesString": "4323f734f3a19b8f",
+    "internal/component/bgp/plugins/adj_rib_in/rfc6811_rib_batch_test.go::TestBatchValidateTypedMatchesString": "9eb543fa49a17f41",
     "internal/component/bgp/plugins/rpki/rfc6811_validate_state_test.go::TestRouteStateIsSetFromTheLookup": "037579dfafce19ed",
     "internal/component/bgp/plugins/rpki/rfc6811_validate_state_test.go::TestRouteStateIsSetFromTheLookup#2": "037579dfafce19ed",
     "internal/component/bgp/plugins/rpki/rfc6811_validate_test.go::TestRPKIOriginASFromASPathRFC6811": "d7bdf61045b7c5bd",
@@ -11,7 +11,7 @@
     "internal/component/bgp/plugins/rpki/rfc6811_validate_test.go::TestValidateValid": "d7bdf61045b7c5bd"
   },
   "units": {
-    "internal/component/bgp/plugins/adj_rib_in/rfc6811_rib_batch_test.go::TestBatchValidateTypedMatchesString": "6974923cbac54722",
+    "internal/component/bgp/plugins/adj_rib_in/rfc6811_rib_batch_test.go::TestBatchValidateTypedMatchesString": "4eefb9925cc55e17",
     "internal/component/bgp/plugins/rpki/rfc6811_validate_state_test.go::TestRouteStateIsSetFromTheLookup": "5ff6073fa3a46b90",
     "internal/component/bgp/plugins/rpki/rfc6811_validate_state_test.go::TestRouteStateIsSetFromTheLookup#2": "5ff6073fa3a46b90",
     "internal/component/bgp/plugins/rpki/rfc6811_validate_test.go::TestRPKIOriginASFromASPathRFC6811": "f559b52fac218dae",

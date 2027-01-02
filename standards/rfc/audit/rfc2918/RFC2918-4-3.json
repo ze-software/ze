@@ -1,13 +1,14 @@
 {
   "code": {
     "internal/component/bgp/plugins/rib/rib.go::RIBManager.handleRefresh": "5be1b744b9d19c6c",
-    "internal/component/bgp/plugins/rib/rib.go::RIBManager.settlePeerTransition": "c3cc337a4823b3c3",
+    "internal/component/bgp/plugins/rib/rib.go::RIBManager.settlePeerTransition": "c7f6392287dfca02",
     "internal/component/bgp/plugins/rib/rib_commands.go::RIBManager.sendRoutes": "4123c41f8638a6d7",
     "internal/component/bgp/plugins/rib/rib_refresh_postponed.go::RIBManager.answerEarlyRefreshes": "497cf9933ffff7cb",
     "internal/component/bgp/plugins/rib/rib_refresh_postponed.go::RIBManager.keepEarlyRefresh": "2ee0454b9d23f915",
     "internal/component/bgp/plugins/rib/rib_refresh_sent_order.go::RIBManager.refreshReadable": "fd841486ce0aab01",
     "internal/component/bgp/plugins/rib/rib_refresh_sent_order.go::RIBManager.startOwedRefreshesLocked": "02b4f84386d83924",
-    "internal/component/bgp/plugins/rib/rib_replay_input.go::ribOutEntry.stampReplayInput": "5df22e79d5b7a6b6",
+    "internal/component/bgp/plugins/rib/rib_replay_input.go::ribOutEntry.stampReadInput": "962723363cc3e438",
+    "internal/component/bgp/plugins/rib/rib_replay_input.go::ribOutEntry.stampReplayInput": "1910dc14c4f19275",
     "internal/component/bgp/plugins/rib/rib_selected_refresh.go::RIBManager.answerOpened": "d705d80135d011d8",
     "internal/component/bgp/plugins/rib/rib_selected_refresh.go::RIBManager.answerRefresh": "949999ac2d364d20",
     "internal/component/bgp/plugins/rib/rib_selected_refresh.go::RIBManager.queueSelectedRefresh": "23716a3a45cdaeb1",
@@ -15,7 +16,7 @@
     "internal/component/bgp/plugins/rib/rib_selected_refresh.go::selectedDispatch.refreshStep": "399689ad6b47a619",
     "internal/component/bgp/plugins/rib/rib_selected_refresh_configured.go::RIBManager.replayConfiguredSent": "3e4cbf351b38957a",
     "internal/component/bgp/plugins/rib/rib_structured.go::RIBManager.handleRefreshStructured": "3acda554f2071cd1",
-    "internal/component/bgp/plugins/rib/rib_structured.go::RIBManager.handleSentStructured": "585927f65a428148",
+    "internal/component/bgp/plugins/rib/rib_structured.go::RIBManager.handleSentStructured": "45b619bcd503c259",
     "internal/component/bgp/plugins/rib/ribout_entry.go::RIBManager.collectRefreshRoutesLocked": "c9b2cbce21dfee4e",
     "internal/component/bgp/reactor/reactor_api_selected.go::reactorAPIAdapter.selectRoute": "b596226a13db23cf",
     "internal/component/bgp/reactor/reactor_rib_refresh.go::Reactor.ResendDirectAndConfiguredForPeer": "507d91fed9a26c93",
@@ -25,7 +26,7 @@
     "internal/component/bgp/reactor/session_ownership.go::adjOutWrite.ordinarySelectedRepeat": "26b857ccab6e55cf",
     "internal/component/bgp/reactor/session_write.go::Session.writeUpdateGated": "77d2c15d40a8f5f1"
   },
-  "note": "Independent re-judgement 2026-12-31 of the uncommitted working tree, by reading; no test was run. Tested \"re- advertise to that peer the Adj-RIB-Out of the <AFI, SAFI> carried in the message, based on its outbound route filtering policy.\"; Gap \"Otherwise\"; the split is by case. Producer internal/component/bgp/plugins/rib/rib_replay_input.go::ribOutEntry.stampReplayInput still leaves out a route with no usable export input. The other two cases of the gap also stand in the code: a bgp-rib that joined a running session does not know the configured and direct routes sent before, and a sent event later than 10 seconds leaves its route out until the owed refresh. What changed in the cited code is repair text alone: handleRouteRefresh and answerPostponedRefreshes pass their error through refreshAnswerError, which wraps it. Which routes are read, judged and sent did not change. The tagged tests are unchanged and prove Tested for a learned, a configured and a direct route, for a policy that changes or denies a route, for an early request, and for the requested family alone. Limits: no tagged test changes a learned route by policy, and the late event has only untagged tests (rib_refresh_sent_order_test.go).",
+  "note": "Independent re-judgement 2027-01-02 after 5708888273, by reading; no test was run. Tested \"re- advertise to that peer the Adj-RIB-Out of the <AFI, SAFI> carried in the message, based on its outbound route filtering policy.\"; Gap \"Otherwise\"; the split is by case. Producer internal/component/bgp/plugins/rib/rib_replay_input.go::ribOutEntry.stampReplayInput still leaves out a route with no usable export input; its checks are now in stampReadInput. One cause of that is now explicit: a route whose sent attributes the attribute tables had no room for (storeSentBlock). handleSentStructured then records no export input and marks the route refused (refused: !sentStored, added on 2027-01-02 in the working tree, which is what this judgement read), so a refresh leaves that route out. The mark changes no route of a refresh, because the absent input already left it out; it takes away the log line at replay, and lets the drain replay, the direct rebuild and the policy abort leave the route out too. Untagged TestRouteSentWithAFullTableIsNotSentAgain covers the mark. The other two cases of the gap are in code that did not change: a bgp-rib that joined a running session, and a sent event later than 10 seconds. settlePeerTransition gained only the reset of two refusal counts. For a route that was stored, which routes are read, judged and sent did not change. The tagged tests are unchanged since a37966f438 by git diff. Read again: TestHandleRefresh_InternalState, TestHandleRefresh_PeerNotUp, TestRFC2918ConfigStaticRetainedForRefresh (the sent attributes come back octet for octet from the new table), TestRFC2918RefreshDoesNotSendToDownPeer, TestRFC2918RefreshAnswerHasTheChangedAttributes and TestRFC2918RefreshAnswerWithdrawsADeniedRoute. The others, the six .ci files included, were not read again. Limits, as before: no tagged test changes a learned route by policy, and the late event has only untagged tests.",
   "requirement_sha": "ee80367a1995032c",
   "tests": {
     "internal/component/bgp/plugins/rib/rfc2918_config_static_test.go::TestRFC2918ConfigStaticRetainedForRefresh": "601cdad230b16410",

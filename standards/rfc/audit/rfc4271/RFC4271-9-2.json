@@ -1,17 +1,17 @@
 {
-  "note": "Independent re-judgement 2027-01-01 of the working tree, by reading; no test was run. RFC 4271 Section 9: a new route with identical NLRI \"SHALL replace the older route in the Adj-RIB-In, thus implicitly withdrawing the older route from service.\" Only TestRFC4271PolicyDeniedReplacementWithdrawsTheOlderPath changed: it encodes the returned NLRI bytes to hex for the same expected keys, so the exact set is still compared, four paths before and two after the rejected replacements of a legacy prefix and of ADD-PATH path 7; path 8 and the unrelated prefix stay. TestRFC4271ReceivedRouteWithIdenticalNLRIReplacesTheOlder and TestRFC4271SamePrefixReplacesRatherThanAccumulates require one entry holding the newer route. Negative: TestRFC4271ReplacementWithdrawsTheOlderRouteEvenWhenItWasBetter fails a store that keeps both or keeps the better, and TestRFC4271WithdrawRemovesFromAdjRIBIn shows that removal is by exact NLRI.",
+  "note": "Independent re-judgement 2027-01-02 after 5708888273, by reading; no test was run. RFC 4271 Section 9: a new route with identical NLRI \"SHALL replace the older route in the Adj-RIB-In, thus implicitly withdrawing the older route from service.\" Only TestRFC4271SamePrefixReplacesRatherThanAccumulates changed: it reads the stored entry through Attributes().MED() and LocalPref() instead of the old bundle, and still requires one entry, the newer MED present and the older LOCAL_PREF absent, so a store that keeps the older route or merges the two goes red. That unit has no discrimination record; its ability to fail is this reading, while the two receive-path units and the denied-replacement unit have one. They require the newer next hop in service even when the older route was better, and removal of exactly the replaced prefix and ADD-PATH path. TestRFC4271WithdrawRemovesFromAdjRIBIn shows that removal is by exact NLRI. New in the code and not proved by a tag of this row: when the attribute tables have no room for the new route, FamilyRIB.removeReplacedByRefused removes the older one, so it still leaves service; untagged TestRIBRefusedReplacementRemovesTheOldRoute covers it.",
   "requirement_sha": "0ddd41b24ace783a",
   "tests": {
     "internal/component/bgp/plugins/rib/rfc4271_receive_decision_test.go::TestRFC4271ReceivedRouteWithIdenticalNLRIReplacesTheOlder": "e9b70d21df551f8a",
     "internal/component/bgp/plugins/rib/rfc4271_receive_decision_test.go::TestRFC4271ReplacementWithdrawsTheOlderRouteEvenWhenItWasBetter": "e9b70d21df551f8a",
-    "internal/component/bgp/plugins/rib/storage/rfc4271_test.go::TestRFC4271SamePrefixReplacesRatherThanAccumulates": "d8b54efb525e6be8",
-    "internal/component/bgp/plugins/rib/storage/rfc4271_test.go::TestRFC4271WithdrawRemovesFromAdjRIBIn": "d8b54efb525e6be8",
+    "internal/component/bgp/plugins/rib/storage/rfc4271_test.go::TestRFC4271SamePrefixReplacesRatherThanAccumulates": "bbe01f538ff4a857",
+    "internal/component/bgp/plugins/rib/storage/rfc4271_test.go::TestRFC4271WithdrawRemovesFromAdjRIBIn": "bbe01f538ff4a857",
     "internal/component/bgp/reactor/rfc4271_denied_replacement_test.go::TestRFC4271PolicyDeniedReplacementWithdrawsTheOlderPath": "c3691fd6ce6d324a"
   },
   "units": {
     "internal/component/bgp/plugins/rib/rfc4271_receive_decision_test.go::TestRFC4271ReceivedRouteWithIdenticalNLRIReplacesTheOlder": "89983f22a0a1ada1",
     "internal/component/bgp/plugins/rib/rfc4271_receive_decision_test.go::TestRFC4271ReplacementWithdrawsTheOlderRouteEvenWhenItWasBetter": "9a13055d428a7b50",
-    "internal/component/bgp/plugins/rib/storage/rfc4271_test.go::TestRFC4271SamePrefixReplacesRatherThanAccumulates": "fd852d268e8d082c",
+    "internal/component/bgp/plugins/rib/storage/rfc4271_test.go::TestRFC4271SamePrefixReplacesRatherThanAccumulates": "416f16809df70738",
     "internal/component/bgp/plugins/rib/storage/rfc4271_test.go::TestRFC4271WithdrawRemovesFromAdjRIBIn": "b31ce68fe4addcd8",
     "internal/component/bgp/reactor/rfc4271_denied_replacement_test.go::TestRFC4271PolicyDeniedReplacementWithdrawsTheOlderPath": "1fb7247e99debbeb"
   },

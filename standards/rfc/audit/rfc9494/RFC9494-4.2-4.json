@@ -5,10 +5,11 @@
     "internal/component/bgp/plugins/gr/gr_consecutive.go::grPlugin.restalePreservedLLGR": "483699528b30c604",
     "internal/component/bgp/plugins/gr/gr_filter.go::llgrSession.lacksLLGRStale": "b6414e9c6121311c",
     "internal/component/bgp/plugins/gr/gr_state.go::grStateManager.llgrFamilyActive": "004c22aadea40be6",
-    "internal/component/bgp/plugins/rib/rib_commands_community.go::attachCommunity": "d63fb6da371a2d00",
-    "internal/component/bgp/plugins/rib/rib_source_commands.go::attachPhysicalSourceCommunityCommand": "d5b994813821a847"
+    "internal/component/bgp/plugins/rib/rib_commands_community.go::attachCommunity": "5cdfd044688c0bd5",
+    "internal/component/bgp/plugins/rib/rib_source_commands.go::attachPhysicalSourceCommunityCommand": "d5b994813821a847",
+    "internal/component/bgp/plugins/rib/storage/attributes.go::RouteEntry.ReplaceCommunities": "36217ba919c3320c"
   },
-  "note": "Independent re-judgement 2026-12-30 of the working tree, by reading; no test was run. RFC 9494 Section 4.2: the helper attaches LLGR_STALE to the stale routes it retains. The verdict rests on the real-RIB entry tests that start from bgp-gr's own session events: 0xffff0006 and level 2 with a Restart Time of zero, for the routes of the later connection after a consecutive restart, and when a reconnect overtakes the entry; the negative is the route that the new connection sent again, which has neither. attachCommunity now gives the changed attribute set a new fingerprint in place of zero (NoteAttachedCommunity), so a fresh UPDATE with the received bytes still replaces it, and restalePreservedLLGR sends the readvertisement per connection. TestLLGREgressAttachesLLGRStaleFromLevel is given the level and TestAttachCommunity drives the operator form. Limit: no tag of this row reads the readvertisement at a neighbor; llgr-stale-kept-under-send-none.ci does, under RFC9494-4.2-6.",
+  "note": "Independent re-judgement 2027-01-02 after 742a1f4155, 5708888273 and 8493513473 (attribute tables), by reading; no test was run. RFC 9494 Section 4.2: \"The helper router MUST attach the LLGR_STALE community to the stale routes being retained.\" attachCommunity moved: it writes the old octets and the new community through RouteEntry.ReplaceCommunities, which changes this route alone and leaves it as it was on an error, and still gives the set a new fingerprint. The tests start from session events of bgp-gr and read the real RIB: 0xffff0006 with a Restart Time of zero, for the routes of the later connection after a consecutive restart, and when a reconnect overtakes the entry. The negative is the route that the new connection sent again, which has no level and no community. TestAttachCommunity and TestRFC9494_FreshRoutesDoNotGetLLGRStale changed only how they read the stored attributes. Limits: a route whose new community set a full table refuses keeps its old set; the command answers an error, mark-stale still raises the route to level 2, and llgr-egress adds the community on egress from that level. No tag of this row reads the readvertisement at a neighbor; llgr-stale-kept-under-send-none.ci does, under RFC9494-4.2-6.",
   "requirement_sha": "22bb80e0584de1a8",
   "tests": {
     "internal/component/bgp/plugins/gr/rfc9494_level_attach_test.go::TestLLGREgressAttachesLLGRStaleFromLevel": "8aa9f300783c3daa",
@@ -17,8 +18,8 @@
     "internal/component/bgp/plugins/gr/rfc9494_llgr_entry_test.go::TestRFC9494ZeroRestartTimeRetainsThroughTheLLGRPeriod": "58294aabb20b976d",
     "internal/component/bgp/plugins/gr/rfc9494_llgr_reconnect_entry_test.go::TestRFC9494ReconnectDuringLLGREntryLeavesTheNewConnectionsRouteFresh": "541996cab9ccfd65",
     "internal/component/bgp/plugins/gr/rfc9494_llgr_reconnect_entry_test.go::TestRFC9494ReconnectDuringLLGREntryStillAttachesLLGRStale": "541996cab9ccfd65",
-    "internal/component/bgp/plugins/rib/rfc9494_rib_gr_test.go::TestAttachCommunity": "8ab0e5ef9f42bb64",
-    "internal/component/bgp/plugins/rib/rfc9494_test.go::TestRFC9494_FreshRoutesDoNotGetLLGRStale": "697c85fcb4c13cb2"
+    "internal/component/bgp/plugins/rib/rfc9494_rib_gr_test.go::TestAttachCommunity": "72d7672e70acb26d",
+    "internal/component/bgp/plugins/rib/rfc9494_test.go::TestRFC9494_FreshRoutesDoNotGetLLGRStale": "2218c4d8af63be8d"
   },
   "units": {
     "internal/component/bgp/plugins/gr/rfc9494_level_attach_test.go::TestLLGREgressAttachesLLGRStaleFromLevel": "55ce188a3a18790c",
@@ -27,8 +28,8 @@
     "internal/component/bgp/plugins/gr/rfc9494_llgr_entry_test.go::TestRFC9494ZeroRestartTimeRetainsThroughTheLLGRPeriod": "e54a5a7f3e8ee0b4",
     "internal/component/bgp/plugins/gr/rfc9494_llgr_reconnect_entry_test.go::TestRFC9494ReconnectDuringLLGREntryLeavesTheNewConnectionsRouteFresh": "2c681020b69d53e4",
     "internal/component/bgp/plugins/gr/rfc9494_llgr_reconnect_entry_test.go::TestRFC9494ReconnectDuringLLGREntryStillAttachesLLGRStale": "77ab28b805382265",
-    "internal/component/bgp/plugins/rib/rfc9494_rib_gr_test.go::TestAttachCommunity": "807088d936d21408",
-    "internal/component/bgp/plugins/rib/rfc9494_test.go::TestRFC9494_FreshRoutesDoNotGetLLGRStale": "36b00afc3fb611d3"
+    "internal/component/bgp/plugins/rib/rfc9494_rib_gr_test.go::TestAttachCommunity": "80d1dd312b21e455",
+    "internal/component/bgp/plugins/rib/rfc9494_test.go::TestRFC9494_FreshRoutesDoNotGetLLGRStale": "9c21f143cec4e86e"
   },
   "verdict": "enforced"
 }

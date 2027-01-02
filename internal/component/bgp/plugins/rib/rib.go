@@ -1386,7 +1386,7 @@ func (r *RIBManager) handleSent(event *Event) {
 			warnSentRawUndecodable(address, fam, err)
 			continue
 		}
-		template := ribOutEntry{MsgID: msgID, DestinationSession: event.DestinationSession, AttrHandle: sentRef, ConfigStatic: configStatic, NextHopSelf: nextHopSelf, Selected: selected, DirectOrigin: directOrigin, SourceMessageID: sourceMessageID,
+		template := ribOutEntry{MsgID: msgID, DestinationSession: event.DestinationSession, AttrHandle: sentRef, refused: !sentStored, ConfigStatic: configStatic, NextHopSelf: nextHopSelf, Selected: selected, DirectOrigin: directOrigin, SourceMessageID: sourceMessageID,
 			SourcePolicyEpoch: event.SourcePolicyEpoch,
 			NextHop:           sentFamilyNextHop(event, fam), SourceID: sourceID, SourceOwner: sourceOwner, SourceConnectionID: sentSourceConnection(event.RouteMeta),
 			LocalOrigin: localOrigin, StaleLevel: staleLevel}
@@ -1423,6 +1423,7 @@ func (r *RIBManager) handleSent(event *Event) {
 						MsgID:              msgID,
 						DestinationSession: event.DestinationSession,
 						AttrHandle:         sentRef,
+						refused:            !sentStored,
 						ConfigStatic:       configStatic,
 						NextHopSelf:        nextHopSelf,
 						Selected:           selected,
