@@ -1,5 +1,6 @@
 // Design: docs/features/interfaces.md -- bond metrics gauges and show interface JSON output
-// Related: rate.go -- rateTracker.collect and bond gauge registration
+// Related: rate.go -- rateTracker.collect, which makes the listings
+// Related: metric_bond.go -- the members of a bond in the metrics
 // Related: show_interface.go -- ShowInterfaceQuery and showInterfaceEnvelope
 
 package iface
@@ -29,23 +30,24 @@ func scrapeMetrics(t *testing.T, reg metrics.Registry) string {
 }
 
 // TestBondMetricsGauges verifies that rateTracker.collect publishes
-// ze_interface_bond_members_active and ze_interface_bond_members_configured
-// even when Stats is nil, respects configured counts when recorded, updates on
-// non-collecting/dropped members, and deletes stale (name, mode) tuples on
-// bond mode change or deletion.
+// ze_interface_members of a bond even when Stats is nil, has the configured
+// count of the configuration, and updates on non-collecting/dropped members. The
+// mode is no label, so a change of it keeps the series and changes their value. A
+// bond whose device is gone is missing and keeps its series, and they go when the
+// configuration drops it.
 //
-// VALIDATES: spec-iface-bond-lacp Phase 4 Prometheus gauges.
+// VALIDATES: spec-iface-bond-lacp Phase 4 Prometheus gauges, in the form of
+// spec-metrics-one-form-1-interfaces.
 // PREVENTS: stale or missing bond member gauges when Stats is nil or mode changes.
+//
+// MUTATION: count each member as active in writeBond, and the second part has 2. Return
+// before the bond in interfaceListing.publish when info.Stats is nil, and the first part has 0.
 func TestBondMetricsGauges(t *testing.T) {
-	prevMetrics := ifaceMetricsPtr.Load()
-	t.Cleanup(func() { ifaceMetricsPtr.Store(prevMetrics) })
-	prevCounts := bondConfiguredCounts.Load()
-	t.Cleanup(func() { bondConfiguredCounts.Store(prevCounts) })
-
+	isolateMetricObjects(t)
 	reg := metrics.NewPrometheusRegistry()
-	bindMetricsRegistry(reg)
+	reg.RegisterSubjects()
 
-	recordBondConfiguredCounts(&ifaceConfig{
+	settleMetricObjects(&ifaceConfig{
 		Bond: []bondEntry{
 			{Name: "bond0", Members: []string{"eth0", "eth1", "eth2"}},
 		},
@@ -72,8 +74,9 @@ func TestBondMetricsGauges(t *testing.T) {
 	tracker.collect()
 	body := scrapeMetrics(t, reg)
 	for _, want := range []string{
-		`ze_interface_bond_members_active{mode="802.3ad",name="bond0"} 2` + "\n",
-		`ze_interface_bond_members_configured{mode="802.3ad",name="bond0"} 3` + "\n",
+		`ze_interface_members{about="bond",interface="bond0",member="active"} 2` + "\n",
+		`ze_interface_members{about="bond",interface="bond0",member="configured"} 3` + "\n",
+		`ze_interface_state{about="bond",interface="bond0",state="present"} 1` + "\n",
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("missing %q in metrics:\n%s", want, body)
@@ -100,12 +103,16 @@ func TestBondMetricsGauges(t *testing.T) {
 
 	tracker.collect()
 	body = scrapeMetrics(t, reg)
-	if !strings.Contains(body, `ze_interface_bond_members_active{mode="802.3ad",name="bond0"} 1`+"\n") {
+	if !strings.Contains(body, `ze_interface_members{about="bond",interface="bond0",member="active"} 1`+"\n") {
 		t.Fatalf("expected active gauge to drop to 1:\n%s", body)
 	}
 
-	// Mode change deletes stale 802.3ad tuple and publishes active-backup.
-	recordBondConfiguredCounts(nil)
+	// A commit changes the mode to active-backup and takes one member out.
+	settleMetricObjects(&ifaceConfig{
+		Bond: []bondEntry{
+			{Name: "bond0", Members: []string{"eth0", "eth1"}},
+		},
+	})
 	backendsMu.Lock()
 	stub.interfaces = []InterfaceInfo{
 		{
@@ -125,26 +132,42 @@ func TestBondMetricsGauges(t *testing.T) {
 
 	tracker.collect()
 	body = scrapeMetrics(t, reg)
-	if strings.Contains(body, `mode="802.3ad",name="bond0"`) {
-		t.Fatalf("stale 802.3ad series not deleted:\n%s", body)
+	if strings.Contains(body, `mode=`) {
+		t.Fatalf("the mode is a label, and it changes while the bond exists:\n%s", body)
+	}
+	if got := strings.Count(body, `ze_interface_members{`); got != 2 {
+		t.Fatalf("%d series of members after the mode change, want the 2 from before:\n%s", got, body)
 	}
 	for _, want := range []string{
-		`ze_interface_bond_members_active{mode="active-backup",name="bond0"} 2` + "\n",
-		`ze_interface_bond_members_configured{mode="active-backup",name="bond0"} 2` + "\n",
+		`ze_interface_members{about="bond",interface="bond0",member="active"} 2` + "\n",
+		`ze_interface_members{about="bond",interface="bond0",member="configured"} 2` + "\n",
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("missing %q after mode change:\n%s", want, body)
 		}
 	}
 
-	// Deletion removes the series completely.
+	// The device goes, and the configuration still has the bond.
 	backendsMu.Lock()
 	stub.interfaces = nil
 	backendsMu.Unlock()
 
 	tracker.collect()
 	body = scrapeMetrics(t, reg)
-	if strings.Contains(body, `name="bond0"`) {
+	for _, want := range []string{
+		`ze_interface_state{about="bond",interface="bond0",state="missing"} 1` + "\n",
+		`ze_interface_members{about="bond",interface="bond0",member="configured"} 2` + "\n",
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("missing %q without the device:\n%s", want, body)
+		}
+	}
+
+	// Deletion removes the series completely.
+	settleMetricObjects(&ifaceConfig{})
+	tracker.collect()
+	body = scrapeMetrics(t, reg)
+	if strings.Contains(body, `interface="bond0"`) {
 		t.Fatalf("stale bond0 series not deleted after removal:\n%s", body)
 	}
 }

@@ -441,8 +441,10 @@ func (b *vppBackendImpl) fillBondInfos(infos []iface.InterfaceInfo) {
 		}
 	}
 	var lacpByIdx map[uint32]lacp.SwInterfaceLacpDetails
+	lacpUnread := false
 	if needLACP {
 		if lacpRows, lErr := b.dumpLACPDetails(); lErr != nil {
+			lacpUnread = true
 			logger().Warn("ifacevpp: could not dump LACP state", "err", lErr, "code", iface.CodeDoctorIfaceStateUnread)
 		} else {
 			lacpByIdx = make(map[uint32]lacp.SwInterfaceLacpDetails, len(lacpRows))
@@ -460,6 +462,8 @@ func (b *vppBackendImpl) fillBondInfos(infos []iface.InterfaceInfo) {
 		bi := &iface.BondInfo{
 			Mode:       vppBondModeString(bd.Mode),
 			HashPolicy: vppBondLBString(bd.Lb),
+			// Without its LACP state, a member of an 802.3ad bond would read as active.
+			MembersUnread: lacpUnread && bd.Mode == bond.BOND_API_MODE_LACP,
 		}
 		bondName := infos[rowIdx].Name
 		if zeName, found := b.names.lookupName(uint32(bd.SwIfIndex)); found && zeName != "" {
@@ -467,6 +471,7 @@ func (b *vppBackendImpl) fillBondInfos(infos []iface.InterfaceInfo) {
 		}
 		members, mErr := b.dumpBondMembers(bd.SwIfIndex)
 		if mErr != nil {
+			bi.MembersUnread = true
 			logger().Warn("ifacevpp: could not dump bond members", "bond", bondName, "err", mErr, "code", iface.CodeDoctorIfaceStateUnread)
 		} else {
 			for j := range members {

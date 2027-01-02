@@ -803,8 +803,11 @@ func TestLinkEventHandlerMakesNoBackendCall(t *testing.T) {
 //
 // WHICH event is discarded is the separate guarantee, held by
 // TestResolverKeepsTheFinalStateWhenTheChannelFills below.
+//
+// MUTATION: count before the test of sendLatest in onLinkEvent, and it is 11.
 func TestResolverDropIsCounted(t *testing.T) {
-	reg := bindCapturingMetrics(t)
+	isolateMetricObjects(t)
+	settleMetricObjects(&ifaceConfig{Ethernet: []ifaceEntry{{Name: "eth0"}}})
 
 	r := freshResolver()
 	ch, cancel := r.subscribe("eth0")
@@ -818,11 +821,7 @@ func TestResolverDropIsCounted(t *testing.T) {
 		r.onLinkEvent("eth0", LinkUp, 1)
 	}
 
-	counter := reg.counterVecs["ze_iface_resolver_events_dropped_total"]
-	if counter == nil {
-		t.Fatal("bindMetricsRegistry must create the resolver drop counter")
-	}
-	if got := counter.value("eth0"); got != float64(overflow) {
+	if got := scrapeSubjects(t).number(t, linkEventsLine("eth0", linkResolverDropped)); got != float64(overflow) {
 		t.Errorf("dropped counter for eth0 is %v, want %d", got, overflow)
 	}
 	if len(ch) != capacity {

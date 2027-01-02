@@ -32,6 +32,8 @@ type bondFakeChannel struct {
 	bondDetails []bond.SwBondInterfaceDetails
 	memberRows  []bond.SwMemberInterfaceDetails
 	lacpRows    []lacp.SwInterfaceLacpDetails
+	// silent is the dump that gets no answer, or nil.
+	silent api.Message
 }
 
 var _ api.Channel = (*bondFakeChannel)(nil)
@@ -43,6 +45,9 @@ func (c *bondFakeChannel) SendRequest(msg api.Message) api.RequestCtx {
 
 func (c *bondFakeChannel) SendMultiRequest(msg api.Message) api.MultiRequestCtx {
 	c.requests = append(c.requests, msg)
+	if c.silent != nil && c.silent.GetMessageName() == msg.GetMessageName() {
+		return &bondFakeMultiCtx{err: errors.New("no answer")}
+	}
 	switch dump := msg.(type) {
 	case *interfaces.SwInterfaceDump:
 		items := make([]api.Message, 0, len(c.swDetails))
@@ -138,9 +143,13 @@ func (r *bondFakeReqCtx) ReceiveReply(reply api.Message) error {
 type bondFakeMultiCtx struct {
 	items []api.Message
 	idx   int
+	err   error
 }
 
 func (m *bondFakeMultiCtx) ReceiveReply(reply api.Message) (bool, error) {
+	if m.err != nil {
+		return false, m.err
+	}
 	if m.idx >= len(m.items) {
 		return true, nil
 	}
@@ -355,6 +364,44 @@ func TestVPPBondCreateAddDelListAndRoleGuards(t *testing.T) {
 	}
 	if err := b.DeleteInterface("bond0"); err != nil {
 		t.Fatalf("DeleteInterface: %v", err)
+	}
+}
+
+// TestVPPBondMembersUnread covers a VPP that answers the list of interfaces and not one of
+// the questions about a bond.
+//
+// VALIDATES: a bond says that its members were not read when VPP gives no answer about them,
+// or about the LACP state of an 802.3ad bond. A bond of another mode needs no LACP state.
+// PREVENTS: a failed read that looks like a bond with no working member, or with all of them.
+// MUTATION: drop the line that sets MembersUnread after dumpBondMembers, or lacpUnread.
+func TestVPPBondMembersUnread(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		mode   bond.BondMode
+		silent api.Message
+		want   bool
+	}{
+		{"everything read", bond.BOND_API_MODE_LACP, nil, false},
+		{"no members", bond.BOND_API_MODE_LACP, &bond.SwMemberInterfaceDump{}, true},
+		{"no LACP state", bond.BOND_API_MODE_LACP, &lacp.SwInterfaceLacpDump{}, true},
+		{"no LACP state to need", bond.BOND_API_MODE_ACTIVE_BACKUP, &lacp.SwInterfaceLacpDump{}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ch := &bondFakeChannel{
+				bondDetails: []bond.SwBondInterfaceDetails{{SwIfIndex: 5, Mode: tc.mode}},
+				memberRows:  []bond.SwMemberInterfaceDetails{{SwIfIndex: 1, InterfaceName: "eth0"}},
+				silent:      tc.silent,
+			}
+			b := &vppBackendImpl{ch: ch, backendState: &backendState{chReady: true, names: newNameMap()}}
+			infos := []iface.InterfaceInfo{{Name: "uplink", Index: 5, Type: iface.TypeBond}, {Name: "eth0", Index: 1}}
+			b.fillBondInfos(infos)
+			if infos[0].Bond == nil {
+				t.Fatal("the bond has no data")
+			}
+			if infos[0].Bond.MembersUnread != tc.want {
+				t.Fatalf("MembersUnread = %v, want %v", infos[0].Bond.MembersUnread, tc.want)
+			}
+		})
 	}
 }
 

@@ -1,7 +1,7 @@
 // Design: docs/architecture/doctor-and-health-checks.md -- runtime health check for configured bond interfaces
 // Related: doctor_codes.go -- codeDoctorIfaceBondDegraded registration metadata
 // Related: register.go -- installs bondDoctorCheck cross-platform
-// Related: rate.go -- shares bondMemberIsActive for Prometheus gauges
+// Related: metric_bond.go -- counts the active members of a bond with bondMemberIsActive
 // Related: bond.go -- BondMemberInfo and BondMode types
 
 package iface
@@ -36,8 +36,8 @@ var bondDoctorCheck = diagnostic.DoctorCheck{
 }
 
 // bondMemberIsActive reports whether a bond member is actively forwarding
-// traffic for mode. Shared by doctor_bond.go and rate.go so doctor warnings
-// and Prometheus gauges agree on what counts as an active member.
+// traffic for mode. Shared by doctor_bond.go and metric_bond.go so doctor
+// warnings and the metrics agree on what counts as an active member.
 //
 // For 802.3ad, formatLACPPortState (internal/plugins/iface/netlink/bond_rtnetlink_linux.go)
 // emits comma-separated IEEE 802.1AX flag names; a member is active only when
@@ -168,6 +168,9 @@ func evaluateBondHealth(name string, entry *config.Tree, liveByName map[string]I
 		}
 	}
 
+	if live.Bond != nil && live.Bond.MembersUnread {
+		return nil // No count is known. The backend reported the failed read itself.
+	}
 	active, nonCollecting := countBondMembers(mode, live.Bond)
 	reasons := collectBondDegradedReasons(mode, configured, minLinks, active, live, nonCollecting)
 	if len(reasons) == 0 {

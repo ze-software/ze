@@ -122,7 +122,9 @@ type vppStubStatsConfig struct {
 	socketPath      string
 	perNodeCounters bool
 	errorBumpFile   string
-	faults          vppStubStatsFaults
+	// trafficFile holds how many octets eth0 received on top of those it starts with.
+	trafficFile string
+	faults      vppStubStatsFaults
 }
 
 func isKnownVPPStubStatsGroup(group string) bool {
@@ -172,6 +174,9 @@ func (cfg *vppStubStatsConfig) validate() error {
 		}
 		if cfg.errorBumpFile != "" {
 			return errors.New("--stats-error-bump-file requires --stats-socket")
+		}
+		if cfg.trafficFile != "" {
+			return errors.New("--stats-traffic-file requires --stats-socket")
 		}
 		return nil
 	}
@@ -285,6 +290,7 @@ func RunCLI(args []string) int {
 	statsSocket := flags.String("stats-socket", "", "optional Unix SOCK_SEQPACKET path serving VPP v2 memfd statseg")
 	statsPerNode := flags.Bool("stats-per-node-counters", false, "populate /sys/node/ counters in the statseg")
 	statsErrorBump := flags.String("stats-error-bump-file", "", "optional file path whose presence/integer contents advance /err/ counters")
+	statsTraffic := flags.String("stats-traffic-file", "", "optional file path whose integer contents are octets that eth0 received on top of those it starts with")
 	silent := make(vppStubSilence)
 	statsFaults := make(vppStubStatsFaults)
 	flags.Func("inject", "a fault, <message>:no-reply|refuse|refuse-once|retval=<i32>:after=<uint>:while=<path> or stats:<group>:fail:while=<path> (repeatable)", func(value string) error {
@@ -323,6 +329,7 @@ func RunCLI(args []string) int {
 		socketPath:      *statsSocket,
 		perNodeCounters: *statsPerNode,
 		errorBumpFile:   *statsErrorBump,
+		trafficFile:     *statsTraffic,
 		faults:          statsFaults,
 	}
 	if err := statsCfg.validate(); err != nil {

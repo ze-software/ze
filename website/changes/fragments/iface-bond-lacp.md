@@ -32,7 +32,8 @@ silently doing nothing.
 raw rtnetlink (omitting optional LACPDU counters where the kernel exposes none),
 `ze doctor` checks kernel bonding support (`CONFIG_BONDING=y` is enabled in the
 runtime kernel) and flags degraded bonds, and Prometheus exports
-`ze_interface_bond_members_active` and `ze_interface_bond_members_configured`.
+the state of each bond with its configured and its active members
+(`ze_interface_state` and `ze_interface_members`, with `about="bond"`).
 On `backend vpp` (post-release), `vpp { plugins { lacp true; } }` enables
 native VPP `BondEthernet` and `lacp_plugin.so` support with exact-or-reject
 validation for kernel-only leaves, LCP mirroring on bonds (refused on enslaved

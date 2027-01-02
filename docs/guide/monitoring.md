@@ -625,6 +625,150 @@ An alert on a card that is gone, or that Ze cannot read:
 <!-- source: internal/component/iface/metric_traffic.go -- trafficDeclaration, interfaceListing.publish -->
 <!-- source: internal/component/iface/metric_objects.go -- configuredInterfaces -->
 
+### Interface Link Metrics
+
+The same interfaces and devices have the state of their link. Exactly one state is 1:
+
+| State of `ze_interface_state{interface,about="link",state}` | Meaning |
+|-------|---------|
+| `up` | The link is up |
+| `down` | The device is there and its link is not up: the cable is out, the other side is off, or somebody turned the device off by hand |
+| `missing` | The system has no such device: the network card is gone |
+| `disabled` | The configuration disables the interface |
+| `unreadable` | Ze could not read the devices of the system, or the interface plugin died. Nobody knows what the link does |
+
+So a pulled cable, a card that is gone, an interface that you disabled and a system that does
+not answer are four different states. While the cable is out, `about="traffic"` stays
+`present`, because Ze still reads the counters.
+
+With `interface backend vpp`, `up` says only that the interface is turned on in VPP. It stays
+`up` while the cable is out.
+<!-- source: internal/component/iface/metric_link.go -- linkSubject, linkStateOf -->
+<!-- source: internal/plugins/iface/netlink/show_linux.go -- linkToInfo -->
+<!-- source: internal/plugins/iface/vpp/query.go -- detailsToInfo -->
+<!-- test: internal/component/iface/metric_link_test.go TestLinkStates -->
+
+An alert on a link that is down:
+
+```
+- alert: InterfaceLinkDown
+  expr: ze_interface_state{interface=~"wan0|lan0",about="link",state="down"} == 1
+  for: 1m
+```
+
+Name the interfaces that must be up, because the devices that no configured interface stands
+for have this metric too. A card that is gone is not `down`: the alert `InterfaceMissing`
+above finds it.
+
+`ze_interface_events_total{interface,about="link",result}` is a counter of what happened to
+the link events on their way. They change the metric of the default route of an interface. One
+event can count under two results, so do not add them up:
+
+| `result` | Meaning |
+|----------|---------|
+| `coalesced` | A later event replaced this one before Ze acted on it. A link that flaps during a commit gives many of these, and Ze still acts on the last state |
+| `queued-while-blocked` | The event came while a commit held it up |
+| `worker-waited` | Ze had to wait for a commit before it could act on this event |
+| `resolver-dropped` | A part of Ze that follows the interface, such as OSPF, was too slow and lost an older event. It still gets the last state |
+| `route-metric-repaired` | The metric of the default route did not agree with the link, and Ze repaired it. An event was lost, or a write of the route failed |
+
+An interface has one link, so there is no label `unit`: an event of the device of a unit with
+a `vlan-id` counts for the interface.
+
+Ze lists the devices of the system each second. A device that no configured interface stands
+for gets its lines with that listing, or before it with the first link event that names it.
+While the configuration selects any interface by its MAC address (`mac match`), such a device
+gets its lines with the next listing only, and its events before that are not counted. The
+event does not say the MAC address, so the device can be the card of that interface.
+<!-- source: internal/component/iface/metric_link.go -- noteLinkDevice, countLinkEvent, countLinkEventByName -->
+<!-- source: internal/component/iface/link_queue.go -- linkEventQueue.push, resyncCarrierState -->
+<!-- test: internal/component/iface/metric_link_test.go TestLinkEventCountsForTheInterfaceOfItsDevice -->
+
+### Bond Metrics
+
+| Metric | Type | Meaning |
+|--------|------|---------|
+| `ze_interface_state{interface,about="bond",state}` | gauge | 1 for the state that holds and 0 for the others. Every interface and device has it |
+| `ze_interface_members{interface,about="bond",member}` | gauge | `configured`: the members that the configuration gives the bond. `active`: those that carry traffic now. Only a bond of the configuration has these two |
+
+| State | Meaning |
+|-------|---------|
+| `not-configured` | The interface is no bond in the configuration |
+| `disabled` | The configuration disables the bond |
+| `present` | Ze reads the members of the bond |
+| `missing` | The system has no such device |
+| `unreadable` | Ze could not read the devices of the system or the members of this bond, or the interface plugin died |
+
+With `802.3ad`, a member is active only while LACP both collects and distributes on it, so a
+cable that is in but has no LACP partner does not count. `active` is right in the state
+`present` only. In the others it can be an old value, or 0 when the bond was never read. So
+ask for that state in an alert on a bond that lost a member:
+
+```
+- alert: BondMemberLost
+  expr: |
+    ze_interface_members{about="bond",member="active"}
+      < ignoring(member) ze_interface_members{about="bond",member="configured"}
+    and ignoring(state) ze_interface_state{about="bond",state="present"} == 1
+  for: 1m
+```
+
+A bond whose own device is gone does not fire it: `InterfaceMissing` above does.
+`ze show doctor` says which member is not active, as `doctor-iface-bond-degraded`. The mode of
+the bond is not in the metrics, because you can change it while the bond exists.
+<!-- source: internal/component/iface/metric_bond.go -- bondSubject, writeConfiguredMembers, writeBond -->
+<!-- source: internal/component/iface/doctor_bond.go -- bondMemberIsActive, checkBondInterfaces -->
+<!-- test: internal/component/iface/rate_bond_test.go TestBondMetricsGauges -->
+<!-- test: internal/component/iface/metric_link_test.go TestInterfaceObjectsHaveALinkAndABond -->
+
+### Network Instance Metrics
+
+Each [network instance](network-instances.md) of the configuration has these two, and so has
+`default`, which every router has:
+
+| Metric | Type | Meaning |
+|--------|------|---------|
+| `ze_network_instance_state{network_instance,about="interfaces",state}` | gauge | 1 for the state that holds and 0 for the others. `present`: the VRF device of the instance is there. `missing`: the VRF device that Ze made is gone. `unreadable`: Ze could not read the devices of the system, or the interface plugin died |
+| `ze_network_instance_interfaces{network_instance,about="interfaces"}` | gauge | The interfaces that the system has in the instance |
+
+An instance with no interface is `present` with the number 0. An instance that lost its VRF
+device is `missing` with the number 0. `default` needs no device, so it is `present` once Ze
+has read the system.
+
+`default` counts every interface that is in no VRF device, also those that the configuration
+does not name, such as `lo`. A port of a bridge or a bond that is in an instance does not
+count, because the bridge or the bond counts for it.
+
+VPP has no VRF device. With `interface backend vpp` an instance is its IPv4 and its IPv6 table:
+`missing` says that one of them is gone, and the number counts the interfaces that are in both.
+An interface that is in only one of them is on its way and counts nowhere, and a port of a
+bridge counts for `default`. Ze asks VPP for the tables every five seconds, and at once after a
+commit. When VPP does not answer, every instance is `unreadable` and keeps its number.
+<!-- source: internal/component/iface/instance_metric.go -- instanceSubject, instanceListing.writeInstances, instanceListing.instanceOf -->
+<!-- source: internal/component/iface/instance_metric_tables.go -- readInstanceTables, countByTables -->
+<!-- test: internal/component/iface/instance_metric_test.go TestInstanceStateTellsGoneFromEmpty, TestDefaultInstanceCountsWhatNoInstanceHas, TestInstanceMetricFollowsTheTables -->
+
+### Interface Work of Ze Itself
+
+Two kinds of work are about all interfaces together, so they count for Ze itself and no label
+names an interface. `link-resync` is the check that compares the routes of each interface with
+its link every second. `interfaces` is the apply of a configuration to the interfaces.
+
+| Metric | Type | Meaning |
+|--------|------|---------|
+| `ze_daemon_state{about="link-resync",state}`, `ze_daemon_state{about="interfaces",state}` | gauge | `present`: the interface plugin runs. `unreadable`: it died, so the numbers below stand still |
+| `ze_daemon_events_total{about="link-resync",result}` | counter | Checks that met a commit: `queued-while-blocked` came while a commit held up the link events, and `worker-waited` had to wait for one |
+| `ze_daemon_applies_total{about="interfaces",result="started"}` | counter | Applies that began to work on the DHCP clients and the router advertisements |
+
+When you reload a changed interface configuration and the number of applies stands still, Ze
+refused the change or did not come that far. A reload that changes nothing does not count. One
+reload can count more than once, because the undo of a refused one also starts an apply. So
+does the card of a network instance that comes back after the commit, with no reload at all.
+Nothing counts the end, so an apply that hangs looks like one that ended.
+<!-- source: internal/component/iface/metric_daemon.go -- linkResyncSubject, applySubject, countBlocked, countConfigApply -->
+<!-- source: internal/component/iface/register.go -- runEngine -->
+<!-- test: internal/component/iface/config_applies_test.go TestConfigAppliesCounterIsRegisteredAndCounts -->
+
 ### DHCP Client Address Metric
 
 Each interface unit that asks for its address by DHCP publishes one series for each

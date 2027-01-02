@@ -1,5 +1,8 @@
 // Design: docs/plugin-development/metrics.md -- the traffic of an interface in the metrics
 // Overview: metric_objects.go -- the interfaces of a configuration, and when an object comes and goes
+// Related: metric_link.go -- the link, from the same listing and from the link events
+// Related: metric_bond.go -- the members of a bond, from the same listing
+// Related: instance_metric.go -- the network instances, from the same listing
 // Related: rate.go -- rateTracker.collect, which makes the listings
 // Related: resolve.go -- selectedDeviceFor, which finds the device of one name by the same rules
 
@@ -79,10 +82,10 @@ func trafficDeclaration() metrics.SubjectDeclaration {
 		About:  "traffic",
 		Labels: []string{metricTargetInterface, "unit"},
 		States: []string{
-			trafficPresent:    "present",
-			trafficMissing:    "missing",
-			trafficDisabled:   "disabled",
-			trafficUnreadable: "unreadable",
+			trafficPresent:    metricStatePresent,
+			trafficMissing:    metricStateMissing,
+			trafficDisabled:   metricStateDisabled,
+			trafficUnreadable: metricStateUnreadable,
 		},
 		Numbers:  numbers,
 		Owner:    componentNameInterface,
@@ -97,10 +100,12 @@ const noDevice = -1
 // interface, or a unit with a vlan-id.
 type listedInterface struct {
 	object metrics.ObjectUse
-	// device is the name that the kernel or VPP gives it, when matchMAC is empty. For a unit
-	// it follows the device of the interface.
+	// device is the name that the kernel or VPP gives it. With a matchMAC it is that of the
+	// card that the last listing found, and "" before one did. For a unit it follows the
+	// device of the interface.
 	device   string
 	matchMAC string
+	isBond   bool
 	// vlanID is that of a unit, and 0 for an interface. parent is then the place of the
 	// interface in the list, which is before the unit.
 	vlanID       int
@@ -120,7 +125,7 @@ func newListedInterfaces(interfaces []configuredInterface) []listedInterface {
 		parent := len(listed)
 		listed = append(listed, listedInterface{
 			object: metrics.ObjectUse{Name: metrics.ObjectName{configured.name}, Use: useOf(configured.disabled)},
-			device: configured.device, matchMAC: configured.matchMAC, at: noDevice,
+			device: configured.device, matchMAC: configured.matchMAC, isBond: configured.isBond, at: noDevice,
 		})
 		for j := range configured.units {
 			unit := &configured.units[j]
@@ -155,12 +160,22 @@ func trafficObjects(interfaces []configuredInterface) []metrics.ObjectUse {
 //
 // It follows the configuration that the objects were given last, and not runningConfig: an
 // apply publishes its configuration before anybody knows that it works.
+//
+// Nobody holds mu while the system is read, so the read loop of the monitor can wait for it.
+// A caller can hold the lock of the resolver, and nothing under mu takes another lock than
+// that of a subject.
 type interfaceListing struct {
 	mu sync.Mutex
-	// configured holds the objects of the configuration, and names its interfaces.
+	// configured holds the objects of the configuration, and names its interfaces. unitNames
+	// has the interface of each unit with a vlan-id, by a name as "wan0.100".
 	configured []listedInterface
 	names      map[string]struct{}
+	unitNames  map[string]string
 	selectsMAC bool
+	// standsFor has the interface of each device of the system that one stands for, also of
+	// a device that is missing. While a reload is open it keeps those that the reload drops.
+	standsFor map[string]string
+	instanceListing
 	// reloadIsOpen says that the interfaces applied a reload that another plugin can still
 	// refuse. An interface that the reload drops is then no longer in configured and has its
 	// object still, so a listing adds and removes no device: the device of that interface
@@ -168,8 +183,11 @@ type interfaceListing struct {
 	reloadIsOpen bool
 
 	// devices lists the devices that no configured interface stands for, as the last
-	// listing that counted gave them. next is the list of the listing that runs now.
+	// listing that counted gave them, with those that a link event named since. next is the
+	// list of the listing that runs now. bondDevices has the same devices, and no use of a
+	// bond: only the configuration says that an interface is one.
 	devices, next []metrics.ObjectUse
+	bondDevices   []metrics.ObjectUse
 	// deviceNumbers has the numbers of each of devices, by name.
 	deviceNumbers map[string]*deviceTraffic
 	round         uint64
@@ -195,20 +213,30 @@ var listedInterfaces = newInterfaceListing()
 
 func newInterfaceListing() *interfaceListing {
 	return &interfaceListing{
-		names:         make(map[string]struct{}),
-		deviceNumbers: make(map[string]*deviceTraffic),
-		byName:        make(map[string]int),
-		byMAC:         make(map[string]int),
+		names:           make(map[string]struct{}),
+		unitNames:       make(map[string]string),
+		standsFor:       make(map[string]string),
+		deviceNumbers:   make(map[string]*deviceTraffic),
+		byName:          make(map[string]int),
+		byMAC:           make(map[string]int),
+		instanceListing: newInstanceListing(),
 	}
 }
 
-// follow MUST be called with l.mu held, and the caller MUST give the same interfaces to the
-// subjects before it lets go of it. Every handle is taken again after it, because the step
-// can remove an object.
+// follow MUST be called with l.mu held and with l.reloadIsOpen set for this step, and the
+// caller MUST give the same interfaces to the subjects before it lets go of it. Every handle
+// is taken again after it, because the step can remove an object.
 func (l *interfaceListing) follow(interfaces []configuredInterface) {
+	cards := make(map[string]string)
+	for i := range l.configured {
+		if l.configured[i].matchMAC != "" {
+			cards[l.configured[i].matchMAC] = l.configured[i].device
+		}
+	}
 	l.configured = newListedInterfaces(interfaces)
 	l.selectsMAC = false
 	clear(l.names)
+	clear(l.unitNames)
 	clear(l.deviceNumbers)
 	for i := range interfaces {
 		l.names[interfaces[i].name] = struct{}{}
@@ -216,12 +244,109 @@ func (l *interfaceListing) follow(interfaces []configuredInterface) {
 			l.selectsMAC = true
 		}
 	}
+	for i := range l.configured {
+		configured := &l.configured[i]
+		if configured.matchMAC != "" {
+			configured.device = cards[configured.matchMAC]
+		}
+		if configured.vlanID > 0 {
+			name := configured.object.Name[0]
+			l.unitNames[unitOSName(name, &unitEntry{VLANID: configured.vlanID})] = name
+			configured.followParent(l.configured[configured.parent].device)
+		}
+	}
+	l.nameDevices()
 }
 
-// publish writes what one listing says of each interface. listing MUST be started before the
-// backend was asked. It writes nothing when the configuration changed in between: infos can
-// then have the device of the old one for a name.
-func (l *interfaceListing) publish(listing metrics.Listing, infos []InterfaceInfo) {
+// followParent gives a unit the name of its device, from that of its interface.
+func (c *listedInterface) followParent(device string) {
+	if device == "" {
+		return // No listing found the card of the interface yet.
+	}
+	if c.parentDevice == device {
+		return
+	}
+	c.parentDevice = device
+	c.device = unitOSName(device, &unitEntry{VLANID: c.vlanID})
+}
+
+// nameDevices MUST be called with l.mu held, after a device of l.configured changed.
+func (l *interfaceListing) nameDevices() {
+	if !l.reloadIsOpen {
+		clear(l.standsFor)
+	}
+	for i := range l.configured {
+		if l.configured[i].device != "" {
+			l.standsFor[l.configured[i].device] = l.configured[i].object.Name[0]
+		}
+	}
+}
+
+// objectOfDevice MUST be called with l.mu held. It answers the interface under whose name
+// the metrics show a device of the system: the one of the configuration that stands for it,
+// or the device itself. It answers false for a device that is not shown, because it only has
+// the name of a configured interface.
+func (l *interfaceListing) objectOfDevice(device string) (string, bool) {
+	if device == "" {
+		return "", false
+	}
+	if name, stands := l.standsFor[device]; stands {
+		return name, true
+	}
+	if _, configured := l.names[device]; configured {
+		return "", false
+	}
+	return device, true
+}
+
+// objectOfName MUST be called with l.mu held. It is objectOfDevice for a name that can be
+// one of the configuration, which goes before a device with the same name.
+func (l *interfaceListing) objectOfName(name string) (string, bool) {
+	if _, configured := l.names[name]; configured {
+		return name, true
+	}
+	if owner, isUnit := l.unitNames[name]; isUnit {
+		return owner, true
+	}
+	return l.objectOfDevice(name)
+}
+
+// subjectListings is one listing for each subject that it writes.
+type subjectListings struct {
+	traffic, link, bond, instances metrics.Listing
+}
+
+// startListings MUST be called before the backend is asked for its devices.
+func startListings() subjectListings {
+	return subjectListings{
+		traffic:   trafficSubject.StartListing(),
+		link:      linkSubject.StartListing(),
+		bond:      bondSubject.StartListing(),
+		instances: instanceSubject.StartListing(),
+	}
+}
+
+// reconcile answers false when nothing may be written from the listing. The subjects change
+// together, so the first one answers for all. Only the process manager changes one alone,
+// when it takes the objects of a plugin away or puts them back. Then the next listing writes.
+func (s *subjectListings) reconcile(devices, bondDevices []metrics.ObjectUse) bool {
+	if !s.traffic.Reconcile(devices) {
+		return false
+	}
+	if !s.link.Reconcile(devices) {
+		return false
+	}
+	if !s.bond.Reconcile(bondDevices) {
+		return false
+	}
+	return s.instances.Reconcile(nil) // Every instance is in the configuration.
+}
+
+// publish writes what one listing says of each interface and of each network instance.
+// listings MUST be started before the backend was asked. It writes nothing when the
+// configuration changed in between or a link event added a device: infos can then have the
+// device of the old configuration for a name, or lack the new device.
+func (l *interfaceListing) publish(listings subjectListings, infos []InterfaceInfo) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.index(infos)
@@ -230,7 +355,11 @@ func (l *interfaceListing) publish(listing metrics.Listing, infos []InterfaceInf
 	if !l.reloadIsOpen {
 		devices = l.unclaimed(infos)
 	}
-	if !listing.Reconcile(devices) {
+	l.bondDevices = l.bondDevices[:0]
+	for i := range devices {
+		l.bondDevices = append(l.bondDevices, metrics.ObjectUse{Name: devices[i].Name, Use: metrics.UseOff})
+	}
+	if !listings.reconcile(devices, l.bondDevices) {
 		return
 	}
 	if !l.reloadIsOpen {
@@ -242,9 +371,18 @@ func (l *interfaceListing) publish(listing metrics.Listing, infos []InterfaceInf
 	}
 	for i := range l.configured {
 		configured := &l.configured[i]
-		configured.numbers.write(configured.object.Name, infoAt(infos, configured.at))
+		info := infoAt(infos, configured.at)
+		configured.numbers.write(configured.object.Name, info)
+		if configured.vlanID > 0 {
+			continue // A unit has no link and no bond of its own.
+		}
+		linkSubject.SetState(configured.object.Name, linkStateOf(info))
+		if configured.isBond {
+			writeBond(configured.object.Name, info)
+		}
 	}
 	l.writeDevices(infos)
+	l.writeInstances(infos)
 }
 
 // dropHandles MUST be called with l.mu held. Each object gets its handles again with its
@@ -296,12 +434,21 @@ func (l *interfaceListing) bind(infos []InterfaceInfo) {
 	l.claimed = l.claimed[:len(infos)]
 	clear(l.claimed)
 	for i := range l.configured {
-		at := l.deviceOf(&l.configured[i], infos)
-		l.configured[i].at = at
-		if at != noDevice {
-			l.claimed[at] = true
+		configured := &l.configured[i]
+		configured.at = l.deviceOf(configured, infos)
+		if configured.at != noDevice {
+			l.claimed[configured.at] = true
+			configured.device = infos[configured.at].Name
+			continue
+		}
+		if configured.matchMAC == "" {
+			continue
+		}
+		if _, another := l.byName[configured.device]; another {
+			configured.device = "" // Another card has the name that its own had.
 		}
 	}
+	l.nameDevices()
 }
 
 // deviceOf MUST be called with l.mu held. The interface of a unit MUST have its device
@@ -319,10 +466,7 @@ func (l *interfaceListing) deviceOf(configured *listedInterface, infos []Interfa
 		if parent == nil {
 			return noDevice
 		}
-		if configured.parentDevice != parent.Name {
-			configured.parentDevice = parent.Name
-			configured.device = unitOSName(parent.Name, &unitEntry{VLANID: configured.vlanID})
-		}
+		configured.followParent(parent.Name)
 	}
 	at, found := l.byName[configured.device]
 	if !found {
@@ -370,7 +514,9 @@ func (l *interfaceListing) writeDevices(infos []InterfaceInfo) {
 		if !found {
 			at = noDevice // It left while the reload is open.
 		}
-		numbers.write(object, infoAt(infos, at))
+		info := infoAt(infos, at)
+		numbers.write(object, info)
+		linkSubject.SetState(object, linkStateOf(info))
 	}
 	// A device that comes back is a new object, so its handles go with it.
 	for name, numbers := range l.deviceNumbers {
@@ -436,4 +582,7 @@ func (n *trafficNumbers) take(object metrics.ObjectName) bool {
 // what was counted in between.
 func markListingUnreadable() {
 	trafficSubject.MarkUnreadable()
+	linkSubject.MarkUnreadable()
+	bondSubject.MarkUnreadable()
+	instanceSubject.MarkUnreadable()
 }

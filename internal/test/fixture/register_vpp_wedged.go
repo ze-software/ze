@@ -7,4 +7,6 @@ func init() {
 	Register("plugin/vpp-wedged-fib-reports", wedgedFIBReports)
 	Register("plugin/vpp-wedged-static-reports", wedgedStaticReports)
 	Register("plugin/vpp-wedged-iface-commit-reports", wedgedIfaceCommitReports)
+	Register("plugin/iface-metrics-listing-fails", metricsListingFails)
+	Register("plugin/iface-metrics-listing-hangs", metricsListingHangs)
 }

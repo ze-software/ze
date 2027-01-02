@@ -494,7 +494,8 @@ The resolver fan-out sends non-blocking under its own mutex, the same lock
 `cancel` holds when it closes a channel, so there is no send-on-closed race. A
 full subscriber channel loses its OLDEST buffered event, never the one that
 just arrived, so no subscriber can be left believing the wrong final state.
-Each discard is logged and counted in `ze_iface_resolver_events_dropped_total`.
+Each discard is logged, and counted for the interface in `ze_interface_events_total`
+with `about="link"` and `result="resolver-dropped"`.
 `docs/architecture/iface/management.md` carries why that direction matters. An
 empty `default:` branch is refused by the pretool hook.
 

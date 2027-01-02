@@ -4115,7 +4115,16 @@ no `Retval` field.
 <!-- source: internal/test/vppstub/vppstub_inject.go -- vppStubSilence, parseVPPStubRetvalAfterFault, refusalReplyBody, refusalReplyBodyWithRetval -->
 <!-- test: internal/test/vppstub/vppstub_inject_test.go TestVPPStubInjectWithholdsOneReplyWhileItsFileExists, TestVPPStubInjectRefusesOneReplyWhileItsFileExists, TestVPPStubInjectRefusesWhatItCannotMake, TestVPPStubStrictAndRetvalAfterInjection -->
 
-Three tests of the plugin suite use it: `vpp-wedged-fib-reports`,
+A listing of VPP is a dump, and `--inject` refuses the name of one. To leave every
+listing without an answer, use `--inject control_ping:no-reply:while=<path>`: that
+message ends each dump. The health ping is the same message, so such a test sets a long
+`alive-time`, or Ze drops the connection. `iface-metrics-listing-fails` does this.
+It also uses `--stats-traffic-file <path>`, which adds the octets in that file to
+those that `eth0` received.
+<!-- source: internal/test/fixture/vpp_fixture_metrics_listing.go -- metricsListingFails, metricsListingHangs -->
+<!-- source: internal/test/vppstub/vppstub_stats_linux.go -- syncTrafficLocked -->
+
+Three tests of the plugin suite use a silent reply: `vpp-wedged-fib-reports`,
 `vpp-wedged-static-reports` and `vpp-wedged-iface-commit-reports`. Each sets the
 reply limit to one second and checks the report, the counter against the number
 of withheld requests, that Ze still answers commands, and the recovery.

@@ -832,8 +832,12 @@ The event bus dispatches a subscriber synchronously on the emitter's goroutine,
 and for a link event that goroutine is the netlink monitor's own read loop. A
 subscriber that does netlink API work there stops the loop, and the kernel-side
 subscription queue overflows behind it. So the `up`, `down`, `router-discovered`
-and `router-lost` subscribers do no work at all: each pushes onto a queue, and
-one worker goroutine does every route call.
+and `router-lost` subscribers do no route work at all: each pushes onto a queue, and
+one worker goroutine does every route call. The push also counts the event in the
+metrics, and gives a device that nobody configured its lines there. For that it waits
+only for the locks of the metrics, which are held for work in memory and never while
+the kernel or VPP is asked.
+<!-- source: internal/component/iface/metric_link.go -- noteLinkDevice, countLinkEvent -->
 
 The queue holds ONE pending entry per subject: an interface for a carrier
 transition, an (interface, router) pair for a router transition. A second push
@@ -962,8 +966,10 @@ loses an event rather than stalling the read loop. WHICH event it loses is the
 guarantee. `sendLatest` discards the OLDEST event buffered for that subscriber
 and delivers the new one, so the state an interface ENDED in always arrives.
 The subscriber is then late by the middle of a burst, and never left believing
-the wrong final state. Each discard is counted in
-`ze_iface_resolver_events_dropped_total`, labelled with the logical name.
+the wrong final state. Each discard is counted in `ze_interface_events_total`
+with `about="link"` and `result="resolver-dropped"`. A subscriber of a unit, such
+as `wan0.100`, counts for the interface `wan0`, because a link has no label `unit`.
+<!-- source: internal/component/iface/metric_link.go -- countLinkEventByName -->
 
 The direction is load-bearing, and a per-consumer audit is what it replaces.
 Three consumers re-attempt on a timer (30 seconds for the IS-IS, OSPF and

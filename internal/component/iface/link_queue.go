@@ -1,7 +1,9 @@
 // Design: docs/architecture/iface/management.md -- carrier events are queued per interface
 // Related: register.go -- the subscribers that push here, the handlers the worker calls
 // Related: router_lifetime.go -- followDueRouters, which a resync calls
-// Related: rate.go -- the collect tick that feeds the carrier resync, and the counters
+// Related: rate.go -- the collect tick that feeds the carrier resync
+// Related: metric_link.go -- the counters of the events
+// Related: metric_daemon.go -- countBlocked, which counts a resync for Ze itself
 
 package iface
 
@@ -147,15 +149,18 @@ func (q *linkEventQueue) push(key linkEventKey, value linkEventValue) {
 	// whose whole contract is that one pass absorbs every tick behind it, the
 	// same contract nonBlockingNotify has. A superseded carrier or router
 	// event is reportable, because it says the worker fell behind the kernel.
-	if coalesced && key.class != linkEventResync {
-		countLinkEventCoalesced(key.ifaceName)
-		q.log.Debug("interface: link event superseded before the worker took it",
-			"iface", key.ifaceName, "router", key.routerIP)
+	if key.class != linkEventResync {
+		noteLinkDevice(key.ifaceName)
+		if coalesced {
+			countLinkEvent(key.ifaceName, linkCoalesced)
+			q.log.Debug("interface: link event superseded before the worker took it",
+				"iface", key.ifaceName, "router", key.routerIP)
+		}
 	}
 	// Counted whether or not it coalesced, and for a resync too: the question
 	// is what ARRIVED during the hold, not what survived it.
 	if q.workerBlocked.Load() {
-		countLinkEventQueuedWhileBlocked(blockedLabel(key))
+		countBlocked(key, linkQueuedWhileBlocked)
 	}
 	nonBlockingNotify(q.wake)
 }
@@ -180,30 +185,6 @@ func (q *linkEventQueue) pushRouter(payload RouterEventPayload, data string, dis
 		linkEventKey{class: linkEventRouter, ifaceName: payload.Name, routerIP: payload.RouterIP},
 		linkEventValue{present: discovered, payload: data},
 	)
-}
-
-// resyncBlockedLabel is the metric label a block is counted under when the
-// worker was about to handle a resync. A resync is about every interface at
-// once, so it carries no name, and labeling its block with the zero value put
-// it on a `name=""` series that reads as a bug and hid a real one: a test
-// summing only `name="<device>"` saw zero through a genuine block, because the
-// resync ticks every second and is what usually meets a held lock.
-//
-// A label an operator can read is the point. `blockedLabel` is the only place
-// that turns a key into one, and TestBlockedLabelIsNeverEmpty pins it.
-const resyncBlockedLabel = "(resync)"
-
-// blockedLabel names the metric series a worker block is counted under. It
-// never answers the empty string: an empty Prometheus label value tells an
-// operator nothing and tempts a reader into filtering it out.
-func blockedLabel(key linkEventKey) string {
-	if key.ifaceName != "" {
-		return key.ifaceName
-	}
-	if key.class == linkEventResync {
-		return resyncBlockedLabel
-	}
-	return "(unnamed)"
 }
 
 // pushResync queues a comparison of route metrics and configured addressing
@@ -411,7 +392,7 @@ func resyncCarrierState(carrier map[string]bool, active map[dhcpUnitKey]dhcpEntr
 			handleLinkDown(ifaceName, active, log)
 			handleLinkDownIPv6(ifaceName, routers, log)
 		}
-		countCarrierResync(ifaceName)
+		countLinkEventByName(ifaceName, linkRouteMetricRepaired)
 		repaired++
 	}
 	for key := range active {

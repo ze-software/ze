@@ -172,13 +172,22 @@ owner writes nothing from that listing. When the system does not answer, it call
 `MarkUnreadable`. `FreshFor` in the declaration says how long a listing can be trusted, for
 one that never returns.
 
-`extendMetricObjects`, `settleMetricObjects` and `interfaceListing.publish` of the interfaces
-are the model.
+One listing can serve several subjects. The owner then starts one `Listing` for each of them
+before it asks the system, and writes only when each `Listing.Reconcile` answered true.
+
+An event can name a device before a listing has it. `AddDevice` adds that one device and
+answers whether it was new. A listing that runs at that moment then writes nothing, because it
+can lack the device. Where the name in the event can be that of a configured object, leave the
+device to the next listing, or it stands there twice.
+
+`extendMetricObjects`, `settleMetricObjects`, `interfaceListing.publish` and `noteLinkDevice`
+of the interfaces are the model.
 <!-- source: internal/core/metrics/subject_declare.go -- SubjectDeclaration, MustDeclareSubject -->
-<!-- source: internal/core/metrics/subject_objects.go -- Subject.Extend, Subject.Reconcile, Subject.StartListing, Listing.Reconcile -->
+<!-- source: internal/core/metrics/subject_objects.go -- Subject.Extend, Subject.Reconcile, Subject.AddDevice, Subject.StartListing, Listing.Reconcile -->
 <!-- source: internal/component/plugin/registry/registry.go -- SetMetricsRegistry -->
 <!-- source: internal/component/iface/metric_objects.go -- extendMetricObjects, settleMetricObjects -->
-<!-- source: internal/component/iface/metric_traffic.go -- trafficDeclaration, interfaceListing.publish -->
+<!-- source: internal/component/iface/metric_traffic.go -- trafficDeclaration, startListings, interfaceListing.publish -->
+<!-- source: internal/component/iface/metric_link.go -- noteLinkDevice, interfaceListing.addDevice -->
 
 ### Names From Before the Form
 
@@ -472,21 +481,21 @@ Use labels for runtime dimensions. Never encode variable data in metric names.
 | `ze_static_vpp_reply_timeouts_total` | Counter | | static: requests for a named-table route that VPP did not answer in time; a route static then did not send is not counted <!-- source: internal/plugins/static/metrics.go -- SetMetricsRegistry --> |
 | `ze_iface_backend_timeouts_total` | Counter | | iface: requests of the interface backend that VPP did not answer in time, of a commit or of anything else; a request that Ze did not send is not counted <!-- source: internal/component/iface/rate.go -- publishBackendTimeouts --> |
 | `ze_interface_state` | subject | interface, unit, about, state | iface, about `traffic`: `present`, `missing`, `disabled`, `unreadable` <!-- source: internal/component/iface/metric_traffic.go -- trafficDeclaration --> |
+| `ze_interface_state` | subject | interface, about, state | iface, about `link`: `up`, `down`, `missing`, `disabled`, `unreadable` <!-- source: internal/component/iface/metric_link.go -- linkSubject --> |
+| `ze_interface_state` | subject | interface, about, state | iface, about `bond`: `not-configured`, `disabled`, `present`, `missing`, `unreadable` <!-- source: internal/component/iface/metric_bond.go -- bondSubject --> |
 | `ze_interface_bytes_total`, `ze_interface_packets_total`, `ze_interface_errors_total`, `ze_interface_drops_total` | subject, raw total | interface, unit, about, direction | iface, about `traffic`: what Ze has counted for the interface, or for a unit with a `vlan-id`, `in` and `out` <!-- source: internal/component/iface/metric_traffic.go -- trafficCounts --> |
+| `ze_interface_events_total` | subject, counter | interface, about, result | iface, about `link`: `coalesced`, `queued-while-blocked`, `worker-waited`, `resolver-dropped`, `route-metric-repaired` <!-- source: internal/component/iface/metric_link.go -- linkSubject, countLinkEvent, countLinkEventByName --> |
+| `ze_interface_members` | subject, gauge | interface, about, member | iface, about `bond`: `configured` and `active`, for a bond of the configuration <!-- source: internal/component/iface/metric_bond.go -- writeConfiguredMembers, writeBond --> |
+| `ze_network_instance_state` | subject | network_instance, about, state | iface, about `interfaces`: `present`, `missing`, `unreadable`. `default` is always there <!-- source: internal/component/iface/instance_metric.go -- instanceSubject --> |
+| `ze_network_instance_interfaces` | subject, gauge | network_instance, about | iface, about `interfaces`: the interfaces that the kernel has in the instance <!-- source: internal/component/iface/instance_metric.go -- instanceListing.writeInstances --> |
+| `ze_daemon_state` | subject | about, state | iface, about `link-resync` and `interfaces`: `present` while the interface plugin runs, `unreadable` when it died <!-- source: internal/component/iface/metric_daemon.go -- linkResyncSubject, applySubject, startDaemonMetrics --> |
+| `ze_daemon_events_total` | subject, counter | about, result | iface, about `link-resync`: `queued-while-blocked`, `worker-waited` <!-- source: internal/component/iface/metric_daemon.go -- countBlocked --> |
+| `ze_daemon_applies_total` | subject, counter | about, result | iface, about `interfaces`: `started` <!-- source: internal/component/iface/metric_daemon.go -- countConfigApply --> |
 | `ze_iface_owned_devices` | GaugeVec | owner | iface (owned-device registry) |
-| `ze_iface_link_events_coalesced_total` | CounterVec | name | iface (link event queue) |
-| `ze_iface_carrier_resyncs_total` | CounterVec | name | iface (carrier resync) |
-| `ze_iface_resolver_events_dropped_total` | CounterVec | name | iface (resolver fan-out) |
-| `ze_iface_link_worker_blocked_total` | CounterVec | name | iface (link event worker) |
-| `ze_iface_link_events_queued_while_blocked_total` | CounterVec | name | iface (link event queue) |
-| `ze_iface_config_apply_started_total` | Counter | | iface (config apply) |
 | `ze_iface_ra_sent_total` | CounterVec | interface | iface-ra |
 | `ze_iface_ra_solicited_total` | CounterVec | interface | iface-ra |
 | `ze_iface_delegated_prefixes_held` | GaugeVec | name | iface (delegated-prefix table) |
 | `ze_iface_dhcp_address_held` | GaugeVec | interface, unit, family | iface-dhcp |
-| `ze_interface_bond_members_active` | GaugeVec | name, mode | iface (rate tracker): active members in a bond interface <!-- source: internal/component/iface/rate.go -- bindMetricsRegistry, updateBondMetrics --> |
-| `ze_interface_bond_members_configured` | GaugeVec | name, mode | iface (rate tracker): configured members in a bond interface <!-- source: internal/component/iface/rate.go -- bindMetricsRegistry, updateBondMetrics --> |
-| `ze_network_instance_interfaces` | GaugeVec | instance | iface (rate tracker): interfaces the kernel has in the VRF device of a named network instance; 0 while Ze's device is gone, no series on a router with no named instance <!-- source: internal/component/iface/instance_metric.go -- instanceInterfaceCounts, updateInstanceMetrics --> <!-- test: internal/component/iface/instance_metric_test.go TestInstanceMetricFollowsTheKernel --> |
 | `ze_pppoe_client_renegotiations_total` | CounterVec | name | l2tp-pppoe-client |
 | `ze_pppoe_client_ipv6cp_opened` | GaugeVec | name | l2tp-pppoe-client |
 | `ze_radius_unsigned_eap_discards_total` | Counter | | radius (client) |
@@ -508,29 +517,44 @@ Use labels for runtime dimensions. Never encode variable data in metric names.
 | `ze_dns_source_selection_changes_total` | CounterVec | consumer | system-dns registry: one per change of a consumer's published dns-source selection after its first, the router's under consumer `system` |
 | `ze_<service>_source_refused_total` | CounterVec | reason | service source access lists (`ssh`, `web`, `rest`, `grpc`, `gnmi`, `mcp`, `lg`, `prometheus`, `plugin_hub`, `bmp`, `image_server`, `tftp_server`, `l2tp`, `radius_coa`, `as112`, `geodns`, `dns_resolver`): one per connection, query, or datagram refused (`reason=denied` or `not-allowed`) <!-- source: internal/core/sourceaccess/policy.go -- Counters.Admit --> |
 
-The three iface link-event counters answer the same question from different
-points on the path, and none of them reports a lost final state. A rising
-`ze_iface_link_events_coalesced_total` says the queue's worker fell behind the
-kernel, which a config commit causes because it holds the lock that worker
-takes. Nothing is lost when it rises: the queue keeps the state each interface
-ENDED in. A rising `ze_iface_carrier_resyncs_total` says the recorded route
-metric contradicted live carrier and ze moved the route to agree, which happens
-when a route install failed or a device was already down at start. A rising
-`ze_iface_resolver_events_dropped_total` names a LOGICAL interface whose
-subscriber was too slow, so the fan-out discarded the OLDEST event buffered for
-it to make room for the newest. That subscriber has lost the middle of a burst
-and still sees the state the interface ended in.
+The results of `ze_interface_events_total{about="link"}` answer one question from
+different points on the path of an event, and none of them reports a lost final
+state. One event can be counted under two of them, so their sum says nothing.
 
-Only the first two are read together. `ze_iface_link_events_coalesced_total`
-rising while `ze_iface_carrier_resyncs_total` stays flat is the healthy shape
-under load: the worker was behind and the event path still carried every
-interface to its final state. The resync counter moving is the one that says a
-transition never arrived at all.
+| `result` | What it says when it rises |
+|----------|----------------------------|
+| `coalesced` | A later event replaced this one in the queue before the worker took it. The worker fell behind the kernel, which a commit causes because it holds the lock that the worker takes. Nothing is lost: the queue keeps the state that each interface ended in |
+| `queued-while-blocked` | The event came while the worker waited for that lock |
+| `worker-waited` | The worker had to wait for the lock before it could take this entry. One commit gives one such wait, and mostly for the resync, so this number alone does not say that an event met a commit |
+| `resolver-dropped` | A subscriber of the interface was too slow, so the resolver took the oldest event out of its channel to make room for the newest. The subscriber lost the middle of a burst and still sees the state that the interface ended in |
+| `route-metric-repaired` | The metric of a default route contradicted the carrier, and Ze moved the route. An event was lost, a write of the route failed, or the device was already down at the start |
+
+Read `coalesced` and `route-metric-repaired` together. The first one rising while the
+second stays flat is the healthy shape under load: the worker was behind, and each
+interface still came to its final state.
+
+An event counts for the interface of the configuration that stands for its device,
+also when the device is that of a unit with a `vlan-id`. An event of a device that no
+interface stands for counts for the device. The router events of an interface go through
+the same queue and count in the same way. An event about an object that left counts
+nowhere and does not bring it back.
+
+The resync is a check of all interfaces each second, and is about none of them alone. So
+its `queued-while-blocked` and `worker-waited` are counted for Ze itself, in
+`ze_daemon_events_total{about="link-resync"}`.
+
+`ze_daemon_applies_total{about="interfaces",result="started"}` rises when an apply starts to
+work on the DHCP clients and the router advertisements, before it takes the lock. An
+apply that was refused before that is not in it, and neither is a reload without a change.
+Nothing counts the end, so an apply that hangs looks like one that ended.
 
 <!-- source: internal/component/bgp/plugins/rpki/rpki.go -- SetMetricsRegistry, handleEvent -->
 <!-- source: internal/component/iface/rate.go -- ownedDevices gauge registration -->
-<!-- source: internal/component/iface/link_queue.go -- coalesced and resync counters -->
-<!-- source: internal/component/iface/resolve.go -- onLinkEvent and sendLatest, the discard counter -->
+<!-- source: internal/component/iface/metric_link.go -- countLinkEvent, countLinkEventByName -->
+<!-- source: internal/component/iface/metric_daemon.go -- countBlocked, countConfigApply -->
+<!-- source: internal/component/iface/link_queue.go -- linkEventQueue.push, resyncCarrierState -->
+<!-- source: internal/component/iface/resolve.go -- onLinkEvent and sendLatest, the count of what was dropped -->
+<!-- test: internal/component/iface/metric_link_test.go TestLinkEventCountsForTheInterfaceOfItsDevice -->
 <!-- source: internal/component/iface/device_owner.go -- updateOwnedDeviceGauge -->
 <!-- source: internal/plugins/iface/ra/ifacera.go -- SetMetricsRegistry, incSent, incSolicited -->
 <!-- source: internal/component/managed/hub/managed_serve.go -- NewManagedServer metric registration -->
@@ -564,18 +588,32 @@ renegotiations the client started.
 <!-- source: internal/component/l2tp/pppoeclient/ipv6cp_client.go -- applyIPv6CP -->
 <!-- source: internal/component/l2tp/pppoeclient/network_phase.go -- keepaliveLoop -->
 
-`ze_interface_bond_members_active{name,mode}` and
-`ze_interface_bond_members_configured{name,mode}` report active and configured
-member counts for each bond interface that returns `BondInfo`. They publish
-even when interface byte and packet `Stats` are nil. Active-member counting
-uses `bondMemberIsActive`, shared with `doctor-iface-bond-degraded`. For
+`ze_interface_members{about="bond"}` has two numbers for each bond of the
+configuration. `configured` is what the configuration says, and it is there
+before the first listing. `active` comes from the listing of each second, also
+when the listing has no traffic counters for the bond. It is counted with
+`bondMemberIsActive`, which `doctor-iface-bond-degraded` uses too. For
 `802.3ad`, a member counts as active only when `mii-status` is `up` (when
-reported) and `actor-state` contains both `collecting` and `distributing`. Configured counts
-come from the last applied interface configuration (or from live `members` when
-no config entry is recorded). When a bond changes `mode` or is removed,
-`cleanStaleBondMetrics` deletes the stale `(name, mode)` series.
-<!-- source: internal/component/iface/rate.go -- recordBondConfiguredCounts, rateTracker.collect, updateBondMetrics, cleanStaleBondMetrics -->
+reported) and `actor-state` contains both `collecting` and `distributing`. No
+label has the mode of the bond, because the mode can change while the bond
+exists. A bond without its device is `missing`, and one whose members the
+listing does not have is `unreadable`. `active` keeps its last value in both
+cases, so trust it in the state `present` only. Every other interface has the
+state `not-configured` and no number, also a bond that somebody made by hand.
+<!-- source: internal/component/iface/metric_bond.go -- bondObjects, writeConfiguredMembers, writeBond -->
 <!-- source: internal/component/iface/doctor_bond.go -- bondMemberIsActive -->
+<!-- test: internal/component/iface/rate_bond_test.go TestBondMetricsGauges -->
+
+`ze_network_instance_interfaces` counts the interfaces whose master is the VRF
+device that Ze made for the instance. `default` counts the interfaces that are in
+no VRF device. The VRF devices count nowhere. An interface under a bridge or a bond
+that is in a VRF device counts nowhere either, because the bridge or the bond
+stands for it. When the VRF device is gone, the state is `missing` and the number is 0.
+The listing of VPP has no VRF device. So with `interface backend vpp` each named
+instance is `missing` with 0, and its interfaces count for `default`.
+<!-- source: internal/component/iface/instance_metric.go -- instanceListing.writeInstances, instanceListing.instanceOfVRF, instanceListing.instanceOf -->
+<!-- source: internal/plugins/iface/vpp/query.go -- vppInterfaceType -->
+<!-- test: internal/component/iface/instance_metric_test.go TestInstanceMetricFollowsTheKernel, TestInstanceStateTellsGoneFromEmpty, TestDefaultInstanceCountsWhatNoInstanceHas -->
 
 The LAN resolver's `ze_dns_resolver_queries_total` counts answered queries
 only: a query dropped by the rate or the outstanding bound gets no reply and

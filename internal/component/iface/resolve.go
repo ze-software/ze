@@ -185,8 +185,8 @@ func ReadAddressState(name string) (AddressState, error) {
 // A subscriber that falls behind loses the OLDEST events buffered for it, never
 // the newest, so the state the interface ENDED in always arrives (sendLatest).
 // A consumer MAY therefore hold state across events; it MUST NOT assume it saw
-// every transition. Each loss is counted in
-// ze_iface_resolver_events_dropped_total.
+// every transition. Each loss is counted in ze_interface_events_total, with
+// about="link" and result="resolver-dropped".
 //
 // The caller MUST call cancel. It removes the subscription and closes the
 // channel; it leaks no goroutine because event fan-out is synchronous in the
@@ -630,7 +630,7 @@ func (r *resolver) onLinkEvent(kernelName string, kind LinkEventKind, index int)
 		ev := LinkEvent{Name: logical, Kind: kind, Index: index, backend: backendName}
 		for _, c := range r.subs[logical] {
 			if sendLatest(c, ev) {
-				countResolverEventDropped(logical)
+				countLinkEventByName(logical, linkResolverDropped)
 				loggerPtr.Load().Warn("iface resolver: subscriber channel full, discarded the oldest event",
 					"interface", logical, "kind", string(kind))
 			}

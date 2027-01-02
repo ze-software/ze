@@ -56,6 +56,8 @@ const (
 	vppStubErrTTLThread1 = uint64(7)
 	vppStubErrMACThread0 = uint64(3)
 	vppStubErrMACThread1 = uint64(2)
+
+	vppStubEth0RxOctetsThread0 = uint64(64000)
 )
 
 // vppStatsegHeaderV2 mirrors VPP's stat_segment_shared_header_t (v2) and
@@ -109,7 +111,9 @@ type vppStubStatsServer struct {
 	activeFaults map[string]bool
 	errCells     [][]int // [thread][errorSlot] byte offsets in mem
 	lastBump     uint64
-	closed       bool
+	// eth0RxOctetsCell is the byte offset in mem of the octets that eth0 received on thread 0.
+	eth0RxOctetsCell int
+	closed           bool
 
 	cancel    context.CancelFunc
 	wg        sync.WaitGroup
@@ -142,6 +146,7 @@ func newVPPStubStatsServer(parent context.Context, cfg *vppStubStatsConfig, verb
 			socketPath:      cfg.socketPath,
 			perNodeCounters: cfg.perNodeCounters,
 			errorBumpFile:   cfg.errorBumpFile,
+			trafficFile:     cfg.trafficFile,
 			faults:          faultsCopy,
 		},
 		verbose:      verbose,
@@ -184,7 +189,7 @@ func newVPPStubStatsServer(parent context.Context, cfg *vppStubStatsConfig, verb
 	srv.wg.Add(1)
 	go srv.acceptLoop(srvCtx)
 
-	if len(srv.cfg.faults) > 0 || srv.cfg.errorBumpFile != "" {
+	if len(srv.cfg.faults) > 0 || srv.cfg.errorBumpFile != "" || srv.cfg.trafficFile != "" {
 		srv.wg.Add(1)
 		go srv.watchLoop(srvCtx)
 	}
@@ -398,12 +403,16 @@ func (s *vppStubStatsServer) populateStatseg() error {
 		return err
 	}
 	ifRxOff, err := b.addCombinedCounterVector([][][2]uint64{
-		{{10, 640}, {100, 64000}},
+		{{10, 640}, {100, vppStubEth0RxOctetsThread0}},
 		{{5, 320}, {50, 32000}},
 	})
 	if err != nil {
 		return err
 	}
+	// The row of thread 0 has a pair of packets and octets for each interface, and eth0
+	// is the second.
+	thread0 := int(*(*uint64)(unsafe.Pointer(&s.mem[ifRxOff]))) //nolint:gosec // offset within 64 KiB buffer
+	s.eth0RxOctetsCell = thread0 + 16 + 8
 	ifTxOff, err := b.addCombinedCounterVector([][][2]uint64{
 		{{4, 256}, {80, 51200}},
 		{{2, 128}, {40, 25600}},
@@ -640,7 +649,32 @@ func (s *vppStubStatsServer) syncState() error {
 	if err := s.syncErrorBumpLocked(); err != nil {
 		return err
 	}
+	if err := s.syncTrafficLocked(); err != nil {
+		return err
+	}
 	return s.syncFaultsLocked()
+}
+
+// syncTrafficLocked gives eth0 the octets of the traffic file on top of those it
+// starts with. A file without a number is an error: the caller that wrote it in
+// two steps would otherwise see a count that nobody asked for.
+func (s *vppStubStatsServer) syncTrafficLocked() error {
+	if s.cfg.trafficFile == "" {
+		return nil
+	}
+	raw, err := os.ReadFile(s.cfg.trafficFile) //nolint:gosec // test-controlled scratch file
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("read stats traffic file %s: %w", s.cfg.trafficFile, err)
+	}
+	octets, err := strconv.ParseUint(strings.TrimSpace(string(raw)), 10, 64)
+	if err != nil {
+		return fmt.Errorf("parse stats traffic file %s: %w", s.cfg.trafficFile, err)
+	}
+	s.storeUint64(s.eth0RxOctetsCell, vppStubEth0RxOctetsThread0+octets)
+	return nil
 }
 
 func (s *vppStubStatsServer) syncErrorBumpLocked() error {

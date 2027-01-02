@@ -43,14 +43,36 @@ type wedgedVPP struct {
 	// metricsPort is where ze serves its Prometheus page.
 	metricsPort string
 	ze          *fixtureProcess
+	// vppSettings is the part of the vpp block that only this rig has.
+	vppSettings string
 	// reloadFrom is where the output of the last reload starts.
 	reloadFrom int
 }
 
-// startWedgedVPP starts the stub and ze on body, and returns once ze is ready
+// wedgedSetup is what a test wants of a wedgedVPP.
+type wedgedSetup struct {
+	// message is the request that the stub can leave unanswered, and body the config
+	// around it.
+	message, body string
+	// replyLimit is the wait of ze for one answer.
+	replyLimit string
+	// recovery is the recovery block of vpp, or "" for the defaults.
+	recovery string
+	// ports are the ports of VPP that ze did not make.
+	ports []string
+	// withStats gives VPP a stats segment with the counters of a port named eth0.
+	withStats bool
+}
+
+// startWedgedVPP is startWedgedVPPWith for a VPP without ports and counters.
+func startWedgedVPP(ctx context.Context, args []string, message, body string) (rig *wedgedVPP, stop func(), err error) {
+	return startWedgedVPPWith(ctx, args, &wedgedSetup{message: message, body: body, replyLimit: wedgedReplyLimit})
+}
+
+// startWedgedVPPWith starts the stub and ze on setup, and returns once ze is ready
 // to take a reload and connected to the stub. The stub answers everything until silence. The caller MUST
 // call stop, which is non-nil when err is nil.
-func startWedgedVPP(ctx context.Context, args []string, message, body string) (rig *wedgedVPP, stop func(), err error) {
+func startWedgedVPPWith(ctx context.Context, args []string, setup *wedgedSetup) (rig *wedgedVPP, stop func(), err error) {
 	if len(args) != 1 {
 		return nil, nil, errors.New("this fixture requires the port of the metrics page")
 	}
@@ -75,21 +97,36 @@ func startWedgedVPP(ctx context.Context, args []string, message, body string) (r
 		return nil, nil, err
 	}
 	rig = &wedgedVPP{
-		dir: dir, stubLog: log, silenceFile: filepath.Join(dir, "silent"), message: message,
-		socket: socket, login: login, metricsPort: args[0],
+		dir: dir, stubLog: log, silenceFile: filepath.Join(dir, "silent"), message: setup.message,
+		socket: socket, login: login, metricsPort: args[0], vppSettings: setup.recovery,
 	}
-	bundle, err := installVPPStubBundle(dir, socket, "", log, wedgedStubSeconds, false, "--inject", message+":no-reply:while="+rig.silenceFile)
+	stubArgs := []string{"--inject", setup.message + ":no-reply:while=" + rig.silenceFile}
+	statsSocket := ""
+	if setup.withStats {
+		statsSocket = filepath.Join(dir, "stats.sock")
+		stubArgs = append(stubArgs, "--stats-traffic-file", rig.trafficFile())
+		rig.vppSettings += " stats { socket-path " + statsSocket + "; poll-interval 1; }"
+	}
+	// VPP has its ports before ze asks for them.
+	portsFile := filepath.Join(dir, "ports")
+	if err := os.WriteFile(portsFile, nil, 0o600); err != nil {
+		return nil, nil, err
+	}
+	for _, port := range setup.ports {
+		stubArgs = append(stubArgs, "--late-iface", port+":when="+portsFile)
+	}
+	bundle, err := installVPPStubBundle(dir, socket, statsSocket, log, wedgedStubSeconds, false, stubArgs...)
 	if err != nil {
 		return nil, nil, err
 	}
 	cleanups = append(cleanups, func() { bundle.stopRunningStub(false) })
-	if err := rig.store(ctx, body); err != nil {
+	if err := rig.store(ctx, setup.body); err != nil {
 		return nil, nil, err
 	}
 	ready := filepath.Join(dir, "ready")
-	ze, err := startVPPZe(ctx, rig.config(body), vppBundleZeEnv(bundle, map[string]string{
+	ze, err := startVPPZe(ctx, rig.config(setup.body), vppBundleZeEnv(bundle, map[string]string{
 		envConfigDir: dir, envSSHEphemeral: rig.addressFile(), envReadyFile: ready,
-		"ze.vpp.reply-timeout": wedgedReplyLimit, "ze.fib.vpp.reply-timeout": wedgedReplyLimit,
+		"ze.vpp.reply-timeout": setup.replyLimit, "ze.fib.vpp.reply-timeout": setup.replyLimit,
 		envLogVPP: logLevelInfo, envLogFIBVPP: logLevelInfo, envLogInterface: logLevelInfo, envLogBGP: logLevelWarn,
 	}))
 	if err != nil {
@@ -112,12 +149,15 @@ func startWedgedVPP(ctx context.Context, args []string, message, body string) (r
 
 func (rig *wedgedVPP) addressFile() string { return filepath.Join(rig.dir, "ssh.addr") }
 
+// trafficFile holds what the stub counts for eth0 on top of its first octets.
+func (rig *wedgedVPP) trafficFile() string { return filepath.Join(rig.dir, "traffic") }
+
 // config answers the whole config around body.
 func (rig *wedgedVPP) config(body string) string {
 	return "environment {\n}\n" +
 		"bgp { router-id 10.0.0.1; session { asn { local 65533; } } }\n" +
 		"telemetry { prometheus { enabled true; server main { ip 127.0.0.1; port " + rig.metricsPort + "; } } }\n" +
-		"vpp { enabled true; api-socket " + rig.socket + "; lcp { enabled false; } }\n" +
+		"vpp { enabled true; api-socket " + rig.socket + "; lcp { enabled false; } " + rig.vppSettings + " }\n" +
 		body + rig.login
 }
 
@@ -386,6 +426,11 @@ func (rig *wedgedVPP) recovered(ctx context.Context, name string, counted int) e
 	if now != counted {
 		return fmt.Errorf("%s went from %d to %d after VPP answered again", name, counted, now)
 	}
+	return rig.oneConnection()
+}
+
+// oneConnection checks that ze connected to VPP once since the start.
+func (rig *wedgedVPP) oneConnection() error {
 	entries, err := plugin16ReadVPPLog(rig.stubLog)
 	if err != nil {
 		return err

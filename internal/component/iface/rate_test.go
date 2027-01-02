@@ -210,19 +210,25 @@ func TestIfaceMetrics_BindRegistry(t *testing.T) {
 	bindMetricsRegistry(reg)
 	defer ifaceMetricsPtr.Store(nil)
 
-	if len(registered) != 5 {
-		t.Errorf("registered %d gauges %v, want 5", len(registered), registered)
+	if len(registered) != 2 {
+		t.Errorf("registered %d gauges %v, want 2", len(registered), registered)
 	}
-	// The delegated-prefix, bond and network instance gauges are named, not only counted: a count
-	// stays right when one gauge replaces another.
-	for _, want := range []string{
-		"ze_iface_delegated_prefixes_held",
+	// The gauges are named, not only counted: a count stays right when one gauge replaces
+	// another.
+	for _, want := range []string{"ze_iface_owned_devices", "ze_iface_delegated_prefixes_held"} {
+		if !slices.Contains(registered, want) {
+			t.Errorf("%s not registered: %v", want, registered)
+		}
+	}
+	// A subject has the members of a bond and the interfaces of a network instance. A raw
+	// gauge under the name of a subject stops the start of Ze.
+	for _, gone := range []string{
 		"ze_interface_bond_members_active",
 		"ze_interface_bond_members_configured",
 		"ze_network_instance_interfaces",
 	} {
-		if !slices.Contains(registered, want) {
-			t.Errorf("%s not registered: %v", want, registered)
+		if slices.Contains(registered, gone) {
+			t.Errorf("%s is registered beside its subject: %v", gone, registered)
 		}
 	}
 

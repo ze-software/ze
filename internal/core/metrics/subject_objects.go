@@ -38,15 +38,21 @@ func (s *Subject) Reconcile(objects []ObjectUse) {
 }
 
 // AddDevice adds one device of the system, for a link event that names it
-// before any listing had it.
-func (s *Subject) AddDevice(name ObjectName, use Use) {
+// before any listing had it. It answers whether the device was new, or had a
+// lower use. Otherwise nothing changed, and it allocated nothing.
+//
+// An owner that gives the devices of an earlier listing to Listing.Reconcile
+// again MUST add a new device to them, or that listing takes it away.
+func (s *Subject) AddDevice(name ObjectName, use Use) bool {
 	device := ObjectUse{Name: name, Use: use}
 	s.checkObject(&device)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.raise(&device, partDevice) {
-		s.changes++
+	if !s.raise(&device, partDevice) {
+		return false
 	}
+	s.changes++
+	return true
 }
 
 // Listing is one listing of the devices of the system that runs now. Only

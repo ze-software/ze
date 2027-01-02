@@ -2,7 +2,7 @@
 // Related: counters.go — baseline store for clear counters
 // Related: backend.go — Backend.ListInterfaces (raw kernel stats source)
 // Related: register.go — ConfigureMetrics callback and lifecycle
-// Related: metric_traffic.go — the traffic in the metrics, from the same listing
+// Related: metric_traffic.go — what the metrics show, from the same listing
 
 package iface
 
@@ -23,89 +23,11 @@ type ifaceMetrics struct {
 	// by the owned-device registry (device_owner.go) on register/unregister
 	// and by the reconcile device pass.
 	ownedDevices metrics.GaugeVec
-	// linkEventsCoalesced counts carrier and router events the link queue
-	// superseded before its worker took them (link_queue.go). A non-zero
-	// count says the worker fell behind the kernel, which a config commit
-	// causes because it holds the lock the worker takes. No final state is
-	// lost when it rises, which is the whole difference from the 16-deep
-	// channel this replaced: that one dropped the event instead.
-	linkEventsCoalesced metrics.CounterVec
-	// carrierResyncs counts interfaces whose route metric the carrier resync
-	// had to repair because acted-on state contradicted live carrier
-	// (link_queue.go, resyncCarrierState). A non-zero count says an event was
-	// never delivered or a route install failed, and names the interface.
-	carrierResyncs metrics.CounterVec
-	// linkWorkerBlocked counts link events whose worker had to WAIT for the
-	// lock a config commit holds. The commit keeps dhcpMu across DHCP client
-	// stop and start (register.go), so a link transition arriving mid-commit is
-	// not applied until the commit lets go. Non-zero says link event handling
-	// is being delayed by commits, which is the pressure that used to drop
-	// events outright before the queue replaced the 16-deep channel.
-	linkWorkerBlocked metrics.CounterVec
-	// resolverEventsDropped counts link events the resolver discarded because a
-	// subscriber's channel was full (sendLatest, resolve.go). The label is the
-	// LOGICAL interface name the subscriber registered under, not the kernel
-	// device.
-	//
-	// The event discarded is the OLDEST one buffered, never the one that just
-	// arrived, so the state an interface ENDED in still reaches the subscriber.
-	// A rising count therefore says a consumer is slow and has lost some of the
-	// middle of a burst. It never says the consumer was left believing the
-	// wrong final state.
-	resolverEventsDropped metrics.CounterVec
-	// configApplies counts config applies that STARTED the DHCP and RA
-	// reconcile (register.go), incremented before dhcpMu is taken rather than
-	// after it is released, so the count is already visible while the lock is
-	// held. It is the ONLY signal
-	// that says a reload got that far: an apply that refuses earlier, or a
-	// SIGHUP the transaction layer finds no changes in, never reaches the
-	// increment, so a flat count during a reload says the apply did not happen.
-	//
-	// It counts a START, which is why it is not named for an apply. The
-	// increment happens before the lock, so a reconcile that panics or a
-	// process that dies mid-hold leaves a count that no completion counter
-	// contradicts. Both in-tree precedents, ze_as112_config_reload_total and
-	// ze_geodns_config_reload_total, are CounterVecs labeled by result and
-	// counted AFTER the fact; they argue for a started/completed pair, and a
-	// pair is the honest next step if anyone needs to see a wedged reconcile.
-	//
-	// It is here because its absence was expensive. On 2026-09-03 a red
-	// functional test was read as "the reload no longer holds the lock", and
-	// answering that took three QEMU boots and two agents, because nothing in
-	// this component published whether an apply had happened at all. The real
-	// cause was elsewhere and one scrape of this counter would have said so.
-	// Operators want it for the same reason: "did my commit reach interfaces"
-	// is otherwise only answerable from a log.
-	configApplies metrics.Counter
-	// linkEventsQueuedWhileBlocked counts link events that arrived while the
-	// worker was WAITING for the lock a config commit holds. It is the only
-	// counter that answers "did events meet a held lock", and it exists because
-	// linkWorkerBlocked cannot: the worker takes the lock once per drained
-	// entry, so at most one block is countable per contiguous hold, and the
-	// periodic carrier resync usually takes it while a burst of carrier events
-	// coalesces behind it and finds the lock free.
-	//
-	// Reading the block counter for this cost a session a night. A window wide
-	// enough to see the resync's block was true in every round that took the
-	// lock at all, which made the test's own guard unfalsifiable; a window
-	// narrow enough to exclude it read zero through a genuine hold. This
-	// counter has no such window: an event counted here arrived during the
-	// wait, whatever else did.
-	linkEventsQueuedWhileBlocked metrics.CounterVec
 	// delegatedPrefixes counts the delegated prefixes a pppoe-client's DHCPv6
 	// lease holds, by the client's configured name (delegated_lease.go,
 	// delegations.record). 0 says the client holds no delegation, so no LAN
 	// unit numbered from it has a /64 (RFC 9915 Section 6.3).
 	delegatedPrefixes metrics.GaugeVec
-	// bondMembersActive counts active members in a bond interface labeled by
-	// interface name and bond mode.
-	bondMembersActive metrics.GaugeVec
-	// bondMembersConfigured counts configured members in a bond interface
-	// labeled by interface name and bond mode.
-	bondMembersConfigured metrics.GaugeVec
-	// instanceInterfaces counts the interfaces the kernel has in each named network
-	// instance (instance_metric.go).
-	instanceInterfaces metrics.GaugeVec
 	// backendTimeouts counts the requests that the data plane left unanswered, whoever sent
 	// them (BackendTimeouts). publishBackendTimeouts raises it.
 	backendTimeouts metrics.Counter
@@ -136,26 +58,8 @@ func bindMetricsRegistry(reg metrics.Registry) {
 	}
 	m := &ifaceMetrics{
 		ownedDevices: reg.GaugeVec("ze_iface_owned_devices", "Plugin-owned devices (macvlan) per owner", []string{"owner"}),
-		linkEventsCoalesced: reg.CounterVec("ze_iface_link_events_coalesced_total",
-			"Carrier and router events superseded in the link queue before the worker took them", []string{metricLabelName}),
-		carrierResyncs: reg.CounterVec("ze_iface_carrier_resyncs_total",
-			"Interfaces whose route metric the carrier resync repaired", []string{metricLabelName}),
-		linkWorkerBlocked: reg.CounterVec("ze_iface_link_worker_blocked_total",
-			"Link events whose worker waited for the lock a config commit holds", []string{metricLabelName}),
-		resolverEventsDropped: reg.CounterVec("ze_iface_resolver_events_dropped_total",
-			"Oldest resolver link events discarded to make room on a full subscriber channel", []string{metricLabelName}),
-		linkEventsQueuedWhileBlocked: reg.CounterVec("ze_iface_link_events_queued_while_blocked_total",
-			"Link events that arrived while the worker was waiting for the lock a config commit holds", []string{metricLabelName}),
 		delegatedPrefixes: reg.GaugeVec("ze_iface_delegated_prefixes_held",
 			"Delegated prefixes the DHCPv6 lease of a pppoe-client holds, by client name", []string{metricLabelName}),
-		bondMembersActive: reg.GaugeVec("ze_interface_bond_members_active",
-			"Active members in a bond interface", []string{metricLabelName, "mode"}),
-		bondMembersConfigured: reg.GaugeVec("ze_interface_bond_members_configured",
-			"Configured members in a bond interface", []string{metricLabelName, "mode"}),
-		instanceInterfaces: reg.GaugeVec("ze_network_instance_interfaces",
-			"Interfaces the kernel has in a named network instance", []string{"instance"}),
-		configApplies: reg.Counter("ze_iface_config_apply_started_total",
-			"Config applies that STARTED the DHCP and RA reconcile, counted as they take the lock link event handling needs. No completion counter exists, so a wedged reconcile reads the same as a healthy one"),
 		backendTimeouts: reg.Counter("ze_iface_backend_timeouts_total",
 			"Requests of the interface backend that the data plane did not answer in time"),
 	}
@@ -164,53 +68,6 @@ func bindMetricsRegistry(reg metrics.Registry) {
 }
 
 var globalTracker atomic.Pointer[rateTracker]
-
-var bondConfiguredCounts atomic.Pointer[map[string]int]
-
-type bondMetricKey struct {
-	name string
-	mode string
-}
-
-type bondMetricSample struct {
-	active     int
-	configured int
-}
-
-// recordBondConfiguredCounts records the configured member count for each
-// enabled bond so rateTracker.collect can report configured vs active members.
-func recordBondConfiguredCounts(cfg *ifaceConfig) {
-	if cfg == nil {
-		bondConfiguredCounts.Store(nil)
-		return
-	}
-	if len(cfg.Bond) == 0 {
-		bondConfiguredCounts.Store(nil)
-		return
-	}
-	counts := make(map[string]int, len(cfg.Bond))
-	for i := range cfg.Bond {
-		e := &cfg.Bond[i]
-		if e.Disable {
-			continue
-		}
-		counts[e.Name] = len(e.Members)
-	}
-	if len(counts) == 0 {
-		bondConfiguredCounts.Store(nil)
-		return
-	}
-	bondConfiguredCounts.Store(&counts)
-}
-
-func configuredBondMemberCount(name string) (int, bool) {
-	counts := bondConfiguredCounts.Load()
-	if counts == nil {
-		return 0, false
-	}
-	n, ok := (*counts)[name]
-	return n, ok
-}
 
 // CollectNotifyFunc is called after each collect() cycle with the raw
 // (pre-baseline) interface data from ListInterfaces().
@@ -296,26 +153,22 @@ func RegisterCollectNotify(fn CollectNotifyFunc) {
 
 // rateTracker computes per-interface rates from kernel counter deltas.
 //
-// Goroutine confinement: prev, prevAt, knownBonds, and instanceCounts are
-// accessed only by the ticker goroutine (via collect). The mutex protects
-// rates for concurrent reads from snapshot/get.
+// Goroutine confinement: prev and prevAt are accessed only by the ticker
+// goroutine (via collect). The mutex protects rates for concurrent reads from
+// snapshot/get.
 type rateTracker struct {
 	mu    sync.RWMutex
 	rates map[string]InterfaceRate // guarded by mu
 
-	prev       map[string]InterfaceStats // ticker goroutine only
-	prevAt     time.Time                 // ticker goroutine only
-	knownBonds map[bondMetricKey]bool    // ticker goroutine only
-	// instanceCounts is what collect published last. Ticker goroutine only.
-	instanceCounts map[string]int
-	stopCh         chan struct{}
+	prev   map[string]InterfaceStats // ticker goroutine only
+	prevAt time.Time                 // ticker goroutine only
+	stopCh chan struct{}
 }
 
 func newRateTracker() *rateTracker {
 	return &rateTracker{
-		prev:       make(map[string]InterfaceStats),
-		rates:      make(map[string]InterfaceRate),
-		knownBonds: make(map[bondMetricKey]bool),
+		prev:  make(map[string]InterfaceStats),
+		rates: make(map[string]InterfaceRate),
 	}
 }
 
@@ -353,13 +206,14 @@ func (t *rateTracker) collect() {
 
 	// Before the listing, which can otherwise have the device of an older
 	// configuration for a name.
-	listing := trafficSubject.StartListing()
+	listings := startListings()
 	ifs, err := b.ListInterfaces()
 	if err != nil {
 		markListingUnreadable()
 		return
 	}
-	listedInterfaces.publish(listing, ifs)
+	listedInterfaces.readInstanceTables(b)
+	listedInterfaces.publish(listings, ifs)
 
 	now := time.Now()
 	elapsed := now.Sub(t.prevAt).Seconds()
@@ -367,26 +221,9 @@ func (t *rateTracker) collect() {
 
 	current := make(map[string]InterfaceStats, len(ifs))
 	newRates := make(map[string]InterfaceRate, len(ifs))
-	bondSamples := make(map[bondMetricKey]bondMetricSample)
-	newBonds := make(map[bondMetricKey]bool)
 
 	for i := range ifs {
 		info := &ifs[i]
-		if info.Bond != nil {
-			key := bondMetricKey{name: info.Name, mode: info.Bond.Mode}
-			active := 0
-			for j := range info.Bond.Members {
-				if bondMemberIsActive(info.Bond.Mode, info.Bond.Members[j]) {
-					active++
-				}
-			}
-			configured := len(info.Bond.Members)
-			if n, ok := configuredBondMemberCount(info.Name); ok {
-				configured = n
-			}
-			bondSamples[key] = bondMetricSample{active: active, configured: configured}
-			newBonds[key] = true
-		}
 		if info.Stats == nil {
 			continue
 		}
@@ -410,21 +247,11 @@ func (t *rateTracker) collect() {
 		newRates[info.Name] = rate
 	}
 
-	previousBonds := t.knownBonds
-
 	t.mu.Lock()
 	t.prev = current
 	t.prevAt = now
 	t.rates = newRates
-	t.knownBonds = newBonds
 	t.mu.Unlock()
-
-	updateBondMetrics(bondSamples)
-	cleanStaleBondMetrics(previousBonds, newBonds)
-
-	counts := instanceInterfaceCounts(ifs)
-	updateInstanceMetrics(t.instanceCounts, counts)
-	t.instanceCounts = counts
 
 	if subs := collectSubsPtr.Load(); len(subs.entries) > 0 {
 		for i := range subs.entries {
@@ -463,78 +290,4 @@ func (t *rateTracker) get(name string) (InterfaceRate, bool) {
 		r.Stats = &s
 	}
 	return r, ok
-}
-
-func updateBondMetrics(samples map[bondMetricKey]bondMetricSample) {
-	m := ifaceMetricsPtr.Load()
-	if m == nil {
-		return
-	}
-	for key, s := range samples {
-		m.bondMembersActive.With(key.name, key.mode).Set(float64(s.active))
-		m.bondMembersConfigured.With(key.name, key.mode).Set(float64(s.configured))
-	}
-}
-
-func cleanStaleBondMetrics(previous, current map[bondMetricKey]bool) {
-	m := ifaceMetricsPtr.Load()
-	if m == nil {
-		return
-	}
-	for key := range previous {
-		if current[key] {
-			continue
-		}
-		m.bondMembersActive.Delete(key.name, key.mode)
-		m.bondMembersConfigured.Delete(key.name, key.mode)
-	}
-}
-
-// countLinkEventCoalesced records that the link queue superseded a pending
-// event for ifaceName. A nil registry (no metrics bound) is not an error: the
-// engine runs before ConfigureMetrics and after a registry-less start.
-func countLinkEventCoalesced(ifaceName string) {
-	if m := ifaceMetricsPtr.Load(); m != nil {
-		m.linkEventsCoalesced.With(ifaceName).Inc()
-	}
-}
-
-// countLinkWorkerBlocked records that the link worker waited for the lock a
-// config commit holds before it could apply ifaceName's event.
-func countLinkWorkerBlocked(ifaceName string) {
-	if m := ifaceMetricsPtr.Load(); m != nil {
-		m.linkWorkerBlocked.With(ifaceName).Inc()
-	}
-}
-
-// countLinkEventQueuedWhileBlocked records that an event arrived while the
-// worker was waiting for the config-commit lock.
-func countLinkEventQueuedWhileBlocked(label string) {
-	if m := ifaceMetricsPtr.Load(); m != nil {
-		m.linkEventsQueuedWhileBlocked.With(label).Inc()
-	}
-}
-
-// countConfigApply records that a config apply reached the DHCP and RA
-// reconcile. Called before the lock is taken, so an observer can see it during
-// the hold rather than only after it.
-func countConfigApply() {
-	if m := ifaceMetricsPtr.Load(); m != nil {
-		m.configApplies.Inc()
-	}
-}
-
-// countCarrierResync records that the carrier resync repaired ifaceName.
-func countCarrierResync(ifaceName string) {
-	if m := ifaceMetricsPtr.Load(); m != nil {
-		m.carrierResyncs.With(ifaceName).Inc()
-	}
-}
-
-// countResolverEventDropped records that the fan-out discarded a buffered event
-// for the logical name to make room on a full subscriber channel.
-func countResolverEventDropped(logicalName string) {
-	if m := ifaceMetricsPtr.Load(); m != nil {
-		m.resolverEventsDropped.With(logicalName).Inc()
-	}
 }

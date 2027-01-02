@@ -49,17 +49,6 @@ func (v *capturingCounterVec) Delete(labels ...string) bool {
 	return ok
 }
 
-// value returns the total recorded for key, or -1 when the series was never
-// created. -1 rather than 0 so a test tells "never incremented" from "zero".
-func (v *capturingCounterVec) value(key string) float64 {
-	v.mu.Lock()
-	defer v.mu.Unlock()
-	if c, ok := v.counters[key]; ok {
-		return c.get()
-	}
-	return -1
-}
-
 type capturingCounter struct {
 	mu sync.Mutex
 	v  float64
@@ -77,14 +66,8 @@ func (c *capturingCounter) Add(d float64) {
 	c.mu.Unlock()
 }
 
-func (c *capturingCounter) get() float64 {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.v
-}
-
-// bindCapturingMetrics binds a metrics registry whose counters the test can
-// read back, and unbinds it afterwards.
+// bindCapturingMetrics binds a metrics registry that knows which names were registered, and
+// unbinds it afterwards.
 func bindCapturingMetrics(t *testing.T) *capturingGaugeRegistry {
 	t.Helper()
 	reg := newCapturingGaugeRegistry()
@@ -225,12 +208,15 @@ func TestLinkQueueKeepsFinalStateUnderPressure(t *testing.T) {
 // now countable and named.
 //
 // VALIDATES: AC-3 -- an event superseded before the worker takes it increments
-// ze_iface_link_events_coalesced_total for its interface.
+// ze_interface_events_total with result="coalesced" for its interface. A first
+// event gives its device the line, at 0.
 // PREVENTS: the invisibility. The drop it replaced had no counter, no log line
 // and no doctor check; the only operator-visible symptom was a default route
 // sitting at a deprioritized metric with the link up.
+//
+// MUTATION: count each event in push, superseded or not, and eth1 has 1.
 func TestLinkQueueCoalesceCounted(t *testing.T) {
-	reg := bindCapturingMetrics(t)
+	isolateMetricObjects(t)
 
 	// The worker drained the DOWN before it blocked, so the queue is empty and
 	// the first push below supersedes nothing. The two after it each find the
@@ -243,12 +229,11 @@ func TestLinkQueueCoalesceCounted(t *testing.T) {
 	w.queue.pushCarrier("eth1", true)
 	w.finish()
 
-	counter := reg.counterVecs["ze_iface_link_events_coalesced_total"]
-	require.NotNil(t, counter, "bindMetricsRegistry must create the coalesced-events counter")
-	assert.Equal(t, float64(2), counter.value("eth0"),
+	lines := scrapeSubjects(t)
+	assert.Equal(t, float64(2), lines.number(t, linkEventsLine("eth0", linkCoalesced)),
 		"two eth0 events were superseded before the worker took one")
-	assert.Equal(t, float64(-1), counter.value("eth1"),
-		"a first push for an interface supersedes nothing and must not raise a series")
+	assert.Equal(t, float64(0), lines.number(t, linkEventsLine("eth1", linkCoalesced)),
+		"a first push for an interface supersedes nothing and must not count")
 }
 
 // TestLinkQueueAppliesKeysInArrivalOrder pins the order the worker sees.
@@ -487,7 +472,8 @@ func TestCarrierResyncRepairsAContradictedRouteMetric(t *testing.T) {
 
 	t.Run("a repair is counted and names the interface", func(t *testing.T) {
 		setupFakeBackendForTest(t)
-		reg := bindCapturingMetrics(t)
+		isolateMetricObjects(t)
+		settleMetricObjects(&ifaceConfig{Ethernet: []ifaceEntry{{Name: "eth0"}, {Name: "eth1"}}})
 		key := dhcpUnitKey{ifaceName: "eth0", unit: "0"}
 		active := map[dhcpUnitKey]dhcpEntry{key: {
 			gateway:     "192.0.2.1",
@@ -497,9 +483,9 @@ func TestCarrierResyncRepairsAContradictedRouteMetric(t *testing.T) {
 
 		resyncCarrierState(map[string]bool{"eth0": true}, active, map[routerKey]routerEntry{}, slog.Default())
 
-		counter := reg.counterVecs["ze_iface_carrier_resyncs_total"]
-		require.NotNil(t, counter, "bindMetricsRegistry must create the carrier-resync counter")
-		assert.Equal(t, float64(1), counter.value("eth0"))
+		lines := scrapeSubjects(t)
+		assert.Equal(t, float64(1), lines.number(t, linkEventsLine("eth0", linkRouteMetricRepaired)))
+		assert.Equal(t, float64(0), lines.number(t, linkEventsLine("eth1", linkRouteMetricRepaired)))
 	})
 }
 

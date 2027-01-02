@@ -36,9 +36,11 @@ func isolateMetricObjects(t *testing.T) {
 	forget := func() {
 		listedInterfaces.mu.Lock()
 		defer listedInterfaces.mu.Unlock()
-		listedInterfaces.follow(nil)
 		listedInterfaces.reloadIsOpen = false
+		listedInterfaces.follow(nil)
+		listedInterfaces.followInstances(nil)
 		listedInterfaces.devices = nil
+		listedInterfaces.tables = instanceTables{}
 		metrics.RemoveSubjectObjects(componentNameInterface)
 	}
 	forget()
@@ -135,7 +137,7 @@ func cardWithMAC(name string, index int, mac string) InterfaceInfo {
 
 // list makes one listing that answers infos, as the rate tracker does.
 func list(infos ...InterfaceInfo) {
-	listedInterfaces.publish(trafficSubject.StartListing(), infos)
+	listedInterfaces.publish(startListings(), infos)
 }
 
 // wanConfig has an interface that stands for a card with another name, with a unit that has
@@ -444,7 +446,7 @@ func TestListingOfTheSameInterfacesAllocatesNothing(t *testing.T) {
 	list(infos...)
 	list(infos...) // The lists of devices take turns, so each one needs its size once.
 	require.Zero(t, testing.AllocsPerRun(20, func() {
-		listedInterfaces.publish(trafficSubject.StartListing(), infos)
+		listedInterfaces.publish(startListings(), infos)
 	}))
 }
 

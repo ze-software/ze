@@ -947,7 +947,7 @@ func runEngine(conn net.Conn) int {
 			// handling" readable instead of inferrable from a route metric sampled
 			// at the right instant.
 			if !dhcpMu.TryLock() {
-				countLinkWorkerBlocked(blockedLabel(key))
+				countBlocked(key, linkWorkerWaited)
 				// Open the window an arriving event is counted against, and close
 				// it the moment the lock is ours. What it reports is the WAIT, not
 				// the work: an event queued while this is open met a held lock,
@@ -1024,6 +1024,7 @@ func runEngine(conn net.Conn) int {
 	p.OnConfigure(func(sections []sdk.ConfigSection) error {
 		operationMu.Lock()
 		defer operationMu.Unlock()
+		startDaemonMetrics()
 		cfg, err := parseResolvedIfaceSections(sections)
 		if err != nil {
 			if _, isOp := errors.AsType[*opererr.Error](err); isOp {

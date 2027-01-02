@@ -404,6 +404,9 @@ type BondInfo struct {
 	PartnerKey     uint16           `json:"partner-key,omitempty"`
 	PartnerMAC     string           `json:"partner-mac,omitempty"`
 	Members        []BondMemberInfo `json:"members,omitempty"`
+	// MembersUnread says that the backend could not read the members or their LACP state.
+	// Members is then not the whole answer, and a reader MUST NOT count it.
+	MembersUnread bool `json:"-"`
 }
 
 // BondMemberInfo reports per-member status and LACP state for a bond.

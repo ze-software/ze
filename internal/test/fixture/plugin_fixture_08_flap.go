@@ -44,7 +44,7 @@ const (
 	flapWanted08 = flapRounds08 / 2
 	// flapCommitLead08 is how long the round waits for the config apply to
 	// START before bursting anyway. It is a DEADLINE now, not a lead: the burst
-	// fires as soon as ze_iface_config_apply_started_total moves, which says the
+	// fires as soon as the count of started applies moves, which says the
 	// reload has reached the reconcile and is about to hold dhcpMu for as long
 	// as stopping forty DHCP clients takes.
 	//
@@ -62,11 +62,18 @@ const (
 	//
 	// 100 ms was tried on 2026-09-03 and produced the same "zero of six
 	// overlapped" as one second did. That was not the lead. It was the fixture
-	// reading `ze_iface_link_worker_blocked_total{name="zeflapv0"}`, a series
-	// that stays flat through a real overlap; see flapBlocked08 for why. Do not
-	// reach for this constant first when the overlap count is zero. Read
-	// whether the counter can see the block at all.
+	// reading the waits of the worker for zeflapv0 alone, a series that stays
+	// flat through a real overlap; see blockedEvents08 for why. Do not reach for
+	// this constant first when the overlap count is zero. Read whether the
+	// counter can see the block at all.
 	flapCommitLead08 = time.Second
+
+	// The counter of link events, and the labels that select one count of it.
+	flapEvents08    = "ze_interface_events_total"
+	flapAboutLink08 = `about="link"`
+	flapCoalesced08 = `result="coalesced"`
+	flapQueued08    = `result="queued-while-blocked"`
+	flapRepaired08  = `result="route-metric-repaired"`
 )
 
 func init() {
@@ -193,36 +200,59 @@ func scrape08(ctx context.Context, port string) (string, error) {
 	return string(data), err
 }
 
-func namedCounter08(body, metric, name string) float64 {
-	pattern := regexp.MustCompile(`(?m)^` + regexp.QuoteMeta(metric) + `\{[^}]*name="` + regexp.QuoteMeta(name) + `"[^}]*\} ([0-9.e+\-]+)$`)
-	match := pattern.FindStringSubmatch(body)
-	if len(match) != 2 {
-		return 0
+// counterValues08 answers the value of each series of a counter that has every
+// one of labels, each written as the scrape has it: result="coalesced". One name
+// holds several subjects and several results, so a reader that leaves a label out
+// adds up counts that have nothing to do with each other.
+func counterValues08(body, metric string, labels []string) []float64 {
+	pattern := regexp.MustCompile(`(?m)^` + regexp.QuoteMeta(metric) + `(?:\{([^}]*)\})? ([0-9.e+\-]+)$`)
+	var values []float64
+	for _, match := range pattern.FindAllStringSubmatch(body, -1) {
+		held := strings.Split(match[1], ",")
+		if slices.ContainsFunc(labels, func(label string) bool { return !slices.Contains(held, label) }) {
+			continue
+		}
+		value, err := strconv.ParseFloat(match[2], 64)
+		if err == nil {
+			values = append(values, value)
+		}
 	}
-	value, _ := strconv.ParseFloat(match[1], 64)
-	return value
+	return values
 }
 
-// totalCounter08 sums every series of a counter, whatever its labels. Use it
-// for a fact about the DAEMON rather than about one interface.
-func totalCounter08(body, metric string) float64 {
-	pattern := regexp.MustCompile(`(?m)^` + regexp.QuoteMeta(metric) + `(?:\{[^}]*\})? ([0-9.e+\-]+)$`)
+// totalCounter08 sums every series of a counter that has labels, and every
+// series of it without them. It answers 0 for a counter that is not there.
+func totalCounter08(body, metric string, labels ...string) float64 {
 	total := 0.0
-	for _, match := range pattern.FindAllStringSubmatch(body, -1) {
-		value, err := strconv.ParseFloat(match[1], 64)
-		if err == nil {
-			total += value
-		}
+	for _, value := range counterValues08(body, metric, labels) {
+		total += value
 	}
 	return total
 }
 
-func flapCounter08(ctx context.Context, port, metric string) (float64, error) {
+// namedCounter08 is totalCounter08 for the series of one interface.
+func namedCounter08(body, metric, name string, labels ...string) float64 {
+	return totalCounter08(body, metric, append([]string{`interface="` + name + `"`}, labels...)...)
+}
+
+// oneCounter08 answers the one series of a counter that has labels. Ze shows each
+// of them from the start, so one that is missing is an error and not a 0: the
+// check that the resync repaired nothing would pass on a label nobody has.
+func oneCounter08(body, metric string, labels ...string) (float64, error) {
+	values := counterValues08(body, metric, labels)
+	if len(values) != 1 {
+		return 0, fmt.Errorf("the scrape has %d series of %s with %s, want 1", len(values), metric, strings.Join(labels, " and "))
+	}
+	return values[0], nil
+}
+
+// flapCounter08 reads how many link events of the flapping interface have result.
+func flapCounter08(ctx context.Context, port, result string) (float64, error) {
 	body, err := scrape08(ctx, port)
 	if err != nil {
 		return 0, err
 	}
-	return namedCounter08(body, metric, flapDevice08), nil
+	return oneCounter08(body, flapEvents08, flapAboutLink08, `interface="`+flapDevice08+`"`, result)
 }
 
 // flapApplies08 reads how many config applies reached the DHCP and RA reconcile
@@ -235,44 +265,51 @@ func flapApplies08(ctx context.Context, port string) (float64, error) {
 	if err != nil {
 		return 0, err
 	}
-	return totalCounter08(body, "ze_iface_config_apply_started_total"), nil
+	return oneCounter08(body, "ze_daemon_applies_total", `about="interfaces"`, `result="started"`)
 }
 
 // flapBlocked08 reads whether events ARRIVED while the link worker was waiting
 // for the config commit, which is the question this test actually asks.
 //
-// It reads ze_iface_link_events_queued_while_blocked_total and not
-// ze_iface_link_worker_blocked_total. The block counter cannot answer it at all:
-// the worker takes dhcpMu once per drained entry, so at most one block exists
-// per contiguous hold, and the 1 Hz carrier resync usually takes it while the
-// burst coalesces behind it and finds the lock free. Reading the block counter
-// over a window wide enough to see that resync was true in every round that
-// took the lock, which made the wanted-rounds guard below unfalsifiable and
+// It reads the result queued-while-blocked and not worker-waited. The second
+// cannot answer it at all: the worker takes dhcpMu once per drained entry, so at
+// most one wait exists per contiguous hold, and the 1 Hz carrier resync usually
+// takes it while the burst coalesces behind it and finds the lock free. Reading
+// the waits over a window wide enough to see that resync was true in every round
+// that took the lock, which made the wanted-rounds guard below unfalsifiable and
 // produced four green runs that measured nothing; over a window narrow enough
 // to exclude it, it read zero through a genuine hold. This counter has no
 // window: the queue marks the wait, and an event pushed during it is counted
 // whatever else happens, coalesced or not.
-//
-// The worker labels the block with the name on the queue entry it was about to
-// handle (`countLinkWorkerBlocked(key.ifaceName)`,
-// `internal/component/iface/register.go`), and the entry that meets a held lock
-// is almost never the burst. The rate tracker pushes a carrier resync every
-// second (`pushResync`, `internal/component/iface/link_queue.go`) and that key
-// carries NO interface name, so it counts under `name=""`. A commit holding
-// dhcpMu for the measured 1.1 to 3.3 s is therefore met first by a resync: the
-// worker blocks on THAT, the 101 transitions coalesce into one pending carrier
-// entry behind it, and by the time the worker reaches that entry the commit has
-// released the lock and nothing is counted for zeflapv0 at all.
-//
-// So `{name="zeflapv0"}` reads zero through a genuine overlap. Reading it was
-// the defect: the run reported "0 of 3 wanted rounds overlapped" four times on
-// a daemon that was holding the lock exactly as the test intended.
 func flapBlocked08(ctx context.Context, port string) (float64, error) {
 	body, err := scrape08(ctx, port)
 	if err != nil {
 		return 0, err
 	}
-	return totalCounter08(body, "ze_iface_link_events_queued_while_blocked_total"), nil
+	return blockedEvents08(body)
+}
+
+// blockedEvents08 adds up what was queued while the worker was blocked: for every
+// interface, and for the carrier resync.
+//
+// The entry that meets a held lock is almost never the burst. The rate tracker
+// pushes a resync every second (`pushResync`,
+// `internal/component/iface/link_queue.go`). It is about no interface alone, so
+// Ze counts it for itself, as about="link-resync". A commit holding dhcpMu for
+// the measured 1.1 to 3.3 s is therefore met first by a resync: the worker
+// blocks on THAT, the 101 transitions coalesce into one pending carrier entry
+// behind it, and by the time the worker reaches that entry the commit has
+// released the lock.
+//
+// So the count of zeflapv0 alone can read zero through a genuine overlap.
+// Reading it was the defect: the run reported "0 of 3 wanted rounds overlapped"
+// four times on a daemon that was holding the lock exactly as the test intended.
+func blockedEvents08(body string) (float64, error) {
+	resyncs, err := oneCounter08(body, "ze_daemon_events_total", `about="link-resync"`, flapQueued08)
+	if err != nil {
+		return 0, err
+	}
+	return totalCounter08(body, flapEvents08, flapAboutLink08, flapQueued08) + resyncs, nil
 }
 
 // flapDeviceQueued08 reads how many events for THIS DEVICE arrived while the
@@ -284,11 +321,7 @@ func flapBlocked08(ctx context.Context, port string) (float64, error) {
 // test for the queue doing nothing wrong. Round 5 of a run on 2026-09-04 did
 // exactly that.
 func flapDeviceQueued08(ctx context.Context, port string) (float64, error) {
-	body, err := scrape08(ctx, port)
-	if err != nil {
-		return 0, err
-	}
-	return namedCounter08(body, "ze_iface_link_events_queued_while_blocked_total", flapDevice08), nil
+	return flapCounter08(ctx, port, flapQueued08)
 }
 
 func flapCommit08(pid int) error {
@@ -375,7 +408,7 @@ func ifaceLinkFlap08(ctx context.Context, _ *sdk.Plugin, port string) error {
 	if err != nil {
 		return err
 	}
-	resyncsBefore, err := flapCounter08(ctx, port, "ze_iface_carrier_resyncs_total")
+	resyncsBefore, err := flapCounter08(ctx, port, flapRepaired08)
 	if err != nil {
 		return err
 	}
@@ -390,7 +423,7 @@ func ifaceLinkFlap08(ctx context.Context, _ *sdk.Plugin, port string) error {
 	applyMisses := 0
 	pressures := make([]float64, 0, flapRounds08)
 	for round := range flapAttempts08 {
-		pressureBefore, err := flapCounter08(ctx, port, "ze_iface_link_events_coalesced_total")
+		pressureBefore, err := flapCounter08(ctx, port, flapCoalesced08)
 		if err != nil {
 			return err
 		}
@@ -490,7 +523,7 @@ func ifaceLinkFlap08(ctx context.Context, _ *sdk.Plugin, port string) error {
 			return ctx.Err()
 		case <-time.After(1600 * time.Millisecond):
 		}
-		pressureNow, err := flapCounter08(ctx, port, "ze_iface_link_events_coalesced_total")
+		pressureNow, err := flapCounter08(ctx, port, flapCoalesced08)
 		if err != nil {
 			return err
 		}
@@ -498,7 +531,7 @@ func ifaceLinkFlap08(ctx context.Context, _ *sdk.Plugin, port string) error {
 		pressures = append(pressures, pressure)
 		// The coalescing assertion belongs to a round where at least two events
 		// for this device met the hold, and to no other. `overlapped` reads the daemon's own
-		// ze_iface_link_events_queued_while_blocked_total, so it says whether the worker was
+		// count of the events queued while the worker was blocked, so it says whether it was
 		// ever held; a round where it was not is a round where the burst had
 		// nothing to outrun, and demanding coalescing of it fails the test for
 		// the scenario not happening rather than for the product regressing.
@@ -555,7 +588,7 @@ func ifaceLinkFlap08(ctx context.Context, _ *sdk.Plugin, port string) error {
 	if dropped := dropsAfter - dropsBefore; dropped != 0 {
 		return fmt.Errorf("kernel dropped %d netlink notifications during this run", dropped)
 	}
-	resyncsNow, err := flapCounter08(ctx, port, "ze_iface_carrier_resyncs_total")
+	resyncsNow, err := flapCounter08(ctx, port, flapRepaired08)
 	if err != nil {
 		return err
 	}
@@ -563,10 +596,10 @@ func ifaceLinkFlap08(ctx context.Context, _ *sdk.Plugin, port string) error {
 		return fmt.Errorf("carrier resync counter rose by %g, want 0: event path lost a transition", resyncs)
 	}
 	if applyMisses == flapAttempts08 {
-		return fmt.Errorf("no round of %d saw ze_iface_config_apply_started_total move: the SIGHUP never reached the interface apply, so no commit ever held the lock and the scenario could not be built", flapAttempts08)
+		return fmt.Errorf("no round of %d saw ze_daemon_applies_total of the interfaces move: the SIGHUP never reached the interface apply, so no commit ever held the lock and the scenario could not be built", flapAttempts08)
 	}
 	if stalled < flapWanted08 {
-		return fmt.Errorf("only %d of %d wanted rounds overlapped a commit in %d attempts: the burst kept arriving after the reload finished, so the scenario was never built (ze_iface_link_events_queued_while_blocked_total did not move)", stalled, flapWanted08, flapAttempts08)
+		return fmt.Errorf("only %d of %d wanted rounds overlapped a commit in %d attempts: the burst kept arriving after the reload finished, so the scenario was never built (no event was queued-while-blocked)", stalled, flapWanted08, flapAttempts08)
 	}
 	fmt.Fprintf(os.Stderr, "OK: %d rounds of %d transitions during commits, stalled=%d, pressure=%v, resyncs=0\n", flapRounds08, flapTransitions08, stalled, pressures)
 	return nil

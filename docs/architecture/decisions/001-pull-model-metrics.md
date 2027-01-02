@@ -45,7 +45,7 @@ Direct Prometheus client imports in Ze-owned code are restricted to the Promethe
 <!-- source: internal/component/plugin/registry/registry.go - Registration.ConfigureMetrics -->
 <!-- source: internal/component/plugin/inprocess.go - GetInternalPluginRunner metrics callback -->
 
-The metrics surface is now larger than when this decision was first written. Ze uses the registry model for BGP reactor metrics, BGP plugins, sysrib, FIB backends, BFD, subscriber and L2TP state, IPsec, host inventory, interface rates, OS collectors, and plugin-process health.
+The metrics surface is now larger than when this decision was first written. Ze uses the registry model for BGP reactor metrics, BGP plugins, sysrib, FIB backends, BFD, subscriber and L2TP state, IPsec, host inventory, the traffic, links and bonds of interfaces, OS collectors, and plugin-process health.
 
 <!-- source: internal/component/bgp/reactor/reactor_metrics.go - reactorMetrics -->
 <!-- source: internal/component/bgp/plugins/rib/rib.go - SetMetricsRegistry -->
@@ -56,6 +56,7 @@ The metrics surface is now larger than when this decision was first written. Ze 
 <!-- source: internal/component/ike/engine/metrics.go - RegisterMetrics -->
 <!-- source: internal/component/host/metrics.go - RegisterMetrics -->
 <!-- source: internal/component/iface/rate.go - bindMetricsRegistry -->
+<!-- source: internal/component/iface/metric_objects.go - interfaceSubjects -->
 <!-- source: internal/component/telemetry/collector/collector.go - Collector interface -->
 <!-- source: internal/component/plugin/process/manager.go - pluginMetrics -->
 

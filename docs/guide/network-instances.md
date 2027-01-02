@@ -475,6 +475,10 @@ If somebody deletes the Linux device of an instance, its interfaces fall back to
 instance. Ze makes the device again and puts the interfaces back in the next commit that changes
 something under `network` or `interface`, such as a new interface address. A commit that changes
 nothing does not do it. To repair the instance without a change, use `ze request restart`.
+While the device is gone, the Prometheus metric `ze_network_instance_state` shows `missing` for
+the instance, so you can set an alert on it. See
+[Network Instance Metrics](monitoring.md#network-instance-metrics).
+<!-- source: internal/component/iface/instance_metric.go -- instanceSubject -->
 
 Ze refuses such a commit when it cannot read the VRF devices of Linux, or when a device that Ze
 did not make has the name of the instance. The message has the command to use.

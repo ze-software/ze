@@ -910,7 +910,7 @@ The first commit of this work carries the list itself. The check is not there ye
 | A-5 | A DHCPv6 client gets a delegated prefix exactly when its configuration asks for one | `v6Worker.payload` marks each prefix with `Delegated`, under the interface of the client. The client asks for one only when `PDRequested` is set | `delegated-prefix` is `on` where no prefix can come | Read in the source. `TestDelegatedPrefixOfTwoUnits` | confirmed |
 | A-6 | `allIfaceEntries` with the PPPoE clients and the loopback names every configured interface | It asks each registered kind for its entries, and leaves out a kind that gives none | An interface has no metric | A test with one interface of each kind in the YANG | unvalidated |
 | A-7 | The small list of the check is complete: the collectors, the forwarding of the daemon, and `newStatsGaugeSet` | The main session searched every registration outside the tests. All other names are literals, constants or empty | The check refuses code that is right today | The search. The first run of `report` shows it again | confirmed |
-| A-8 | The fixture with a VPP that stops answering can also leave the listing without an answer, and then answer again | `wedgedIfaceCommitReports` in `internal/test/fixture/vpp_fixture_wedged_drivers.go` does it for an address. `fail-syscall` cannot serve: its filter stays for the life of the process | The functional test needs another way to fail the listing | Read the fixture in phase 4. The unit test does not need it | unvalidated |
+| A-8 | The fixture with a VPP that stops answering can also leave the listing without an answer, and then answer again | `wedgedIfaceCommitReports` in `internal/test/fixture/vpp_fixture_wedged_drivers.go` does it for an address. `fail-syscall` cannot serve: its filter stays for the life of the process | The functional test needs another way to fail the listing | Read in phase 4: silence on the listing itself cannot serve, because a dump without rows reads as an empty list. Silence on `control_ping`, which ends each dump, does it, with a long `alive-time` | wrong as written; `iface-metrics-listing-fails.ci` uses the other way |
 | A-9 | The interface plugin gets one `config-complete` for each reload in which it took part, accepted or refused | `sendTransactionReceipt` sends it to each participant that declared the callback, and `completeRolledBack` sends it with false after a rollback. `openReloads.complete` says when the last one ended | An object that a commit dropped stays until the next reload | Read in the source. `TestEndOfReloadSettlesTheObjects` | confirmed |
 | A-10 | Only `setResolverConfig` changes the published configuration | It is the only writer of `runningConfig` in `internal/component/iface` | The objects follow a configuration that Ze does not publish | A search of the package. `TestFailedUndoShowsThePublishedConfiguration` | confirmed |
 
@@ -996,42 +996,42 @@ The first commit of this work carries the list itself. The check is not there ye
 ### Unit Tests
 | Test | Validates | Status |
 |------|-----------|--------|
-| `TestTwoSubjectsUnderOneName` | AC-10, A-1 | |
-| `TestDeclarationOutsideTheFormIsRefused` | AC-11, one case for each row of the table of fields and for each kind of number. Two subjects with a counter and a raw total under one name are accepted, and a counter and a gauge are not | |
-| `TestRawTotalCountsWhatWasGained` | AC-29 and AC-31, one case for each row of the table of readings, in the daemon and from a forked plugin | |
-| `TestReconcileFollowsTheUse` | Each row of the table of `Extend` and `Reconcile` | |
-| `TestExtendTakesNothingAway` | `Extend` with a shorter list and with a lower use | |
-| `TestFirstReconcileIsComplete` | AC-30 in the daemon: a `Reconcile` with no configured object says `complete`. `Extend` and a listing do not. It stays when the plugin dies | |
-| `TestObjectStaysWhileOnePartHasIt` | The configured part and the device part, and the higher use of the two | |
-| `TestScrapeShowsOneStateAtOne` | AC-9, with the race detector | |
-| `TestStaleReadingIsUnreadable` | AC-4, with a test clock. An object that is `off` or `disabled` keeps its state | |
-| `TestHandleOfARemovedObjectDoesNothing` | A late count does not bring the object back | |
-| `TestSubjectBeforeTheRegistry` | Values from before the registry are in its first scrape | |
-| `TestRawMetricUnderASubjectNameIsRefused` | R-1 | |
-| `TestInterfaceObjects` | AC-1, AC-12 to AC-14, A-6 | |
-| `TestListingFailureMarksUnreadable` | AC-3, and that DHCP does not change | |
-| `TestListingFromBeforeACommitWritesNothing` | A listing that began before a commit, and one that began before a link event added a device | |
-| `TestLinkStates` | AC-28, and a word that is neither `up` nor `down` | |
-| `TestInstanceStateTellsGoneFromEmpty` | AC-15 | |
-| `TestRefusedCommitKeepsTheObjects` | A failed apply changes no object, no state and no number | |
-| `TestEndOfReloadSettlesTheObjects` | AC-7, AC-23, A-9: accepted, refused, two open reloads, and an apply of whole sections | |
-| `TestFailedUndoShowsThePublishedConfiguration` | AC-24, A-10 | |
-| `TestOwedApplyHasItsObjects` | A-4, and that `applyOwedConfig` changes no object | |
+| `TestTwoSubjectsUnderOneName` | AC-10, A-1 | written, `internal/core/metrics/subject_scrape_test.go` |
+| `TestDeclarationOutsideTheFormIsRefused` | AC-11, one case for each row of the table of fields and for each kind of number. Two subjects with a counter and a raw total under one name are accepted, and a counter and a gauge are not | written, `internal/core/metrics/subject_declare_test.go` |
+| `TestRawTotalCountsWhatWasGained` | AC-29 and AC-31, one case for each row of the table of readings, in the daemon and from a forked plugin | written, `internal/core/metrics/subject_number_test.go` and `pkg/plugin/sdk/metrics_subjects_test.go` |
+| `TestReconcileFollowsTheUse` | Each row of the table of `Extend` and `Reconcile` | written, `internal/core/metrics/subject_objects_test.go` |
+| `TestExtendTakesNothingAway` | `Extend` with a shorter list and with a lower use | written, `internal/core/metrics/subject_objects_test.go` |
+| `TestFirstReconcileIsComplete` | AC-30 in the daemon: a `Reconcile` with no configured object says `complete`. `Extend` and a listing do not. It stays when the plugin dies | written, `internal/core/metrics/subject_objects_test.go` |
+| `TestObjectStaysWhileOnePartHasIt` | The configured part and the device part, and the higher use of the two | written, `internal/core/metrics/subject_objects_test.go` |
+| `TestScrapeShowsOneStateAtOne` | AC-9, with the race detector | written, `internal/core/metrics/subject_scrape_test.go` |
+| `TestStaleReadingIsUnreadable` | AC-4, with a test clock. An object that is `off` or `disabled` keeps its state | written, `internal/core/metrics/subject_objects_test.go` |
+| `TestHandleOfARemovedObjectDoesNothing` | A late count does not bring the object back | written, `internal/core/metrics/subject_number_test.go` |
+| `TestSubjectBeforeTheRegistry` | Values from before the registry are in its first scrape | written, `internal/core/metrics/subject_scrape_test.go` |
+| `TestRawMetricUnderASubjectNameIsRefused` | R-1 | written, `internal/core/metrics/subject_scrape_test.go` |
+| `TestInterfaceObjects` | AC-1, AC-12 to AC-14, A-6 | written, `internal/component/iface/metric_traffic_test.go` |
+| `TestListingFailureMarksUnreadable` | AC-3, and that DHCP does not change | written, `internal/component/iface/metric_traffic_test.go` |
+| `TestListingFromBeforeACommitWritesNothing` | A listing that began before a commit, and one that began before a link event added a device | written, `internal/component/iface/metric_traffic_test.go` |
+| `TestLinkStates` | AC-28, and a word that is neither `up` nor `down` | written, `internal/component/iface/metric_link_test.go` |
+| `TestInstanceStateTellsGoneFromEmpty` | AC-15 | written, `internal/component/iface/instance_metric_test.go` |
+| `TestRefusedCommitKeepsTheObjects` | A failed apply changes no object, no state and no number | written, `internal/component/iface/metric_reload_test.go` |
+| `TestEndOfReloadSettlesTheObjects` | AC-7, AC-23, A-9: accepted, refused, two open reloads, and an apply of whole sections | written, `internal/component/iface/metric_reload_test.go` |
+| `TestFailedUndoShowsThePublishedConfiguration` | AC-24, A-10 | written, `internal/component/iface/metric_reload_test.go` |
+| `TestOwedApplyHasItsObjects` | A-4, and that `applyOwedConfig` changes no object | written, `internal/component/iface/metric_reload_test.go` |
 | `TestDHCPStates` | AC-5 and AC-6, for each state of the table | |
 | `TestDHCPClientThatCannotStartIsMissing` | The path of `reconcileDHCP` that only logs today, a build without the factory, and no event bus. The same for router advertisements | |
 | `TestDHCPAutoStates` | AC-26, and that the object stays when a commit lets the client run on | |
 | `TestDelegatedPrefixOfTwoUnits` | Two clients of one interface, one with a `vlan-id`: each has its own state and number under the configured name | |
 | `TestPPPoEClientStates` | AC-27, and `missing` without a client | |
 | `TestInterfacePluginReconcilesEverySubject` | AC-30: after a start with a configuration that has no interface, each subject whose owner is `interface` is complete | |
-| `TestPluginDeathMarksItsSubjects` | AC-16, for a plugin in the daemon and one in its own process, and for a block whose name is not that of its registration | |
-| `TestFailedRestartMarksItsSubjects` | An operator starts a healthy plugin again. The new process sets its states and then fails before it runs | |
-| `TestHeldDownPluginGetsItsObjectsBack` | AC-25, for a plugin that had said `complete` and for one that had not | |
-| `TestCompleteRemovesWhatWasNotSent` | AC-17. AC-30 in a process of its own: a subject with no object is in `complete` | |
-| `TestOldPublishKeepsItsMeaning` | A message without the new fields | |
-| `TestMetricFormCheck` | AC-19 and AC-20, one case for each row of the two tables. Also: an empty name is accepted, a constant of another file and of another package is read, and `counter.Histogram()` with no argument is no registration | |
-| `TestEverySubjectHasTheForm` | Every subject that the daemon links | |
+| `TestPluginDeathMarksItsSubjects` | AC-16, for a plugin in the daemon and one in its own process, and for a block whose name is not that of its registration | written, `internal/component/plugin/process/metric_objects_test.go` |
+| `TestFailedRestartMarksItsSubjects` | An operator starts a healthy plugin again. The new process sets its states and then fails before it runs | written, `internal/component/plugin/process/metric_objects_test.go` |
+| `TestHeldDownPluginGetsItsObjectsBack` | AC-25, for a plugin that had said `complete` and for one that had not | written, `internal/component/plugin/process/metric_objects_test.go` |
+| `TestCompleteRemovesWhatWasNotSent` | AC-17. AC-30 in a process of its own: a subject with no object is in `complete` | written, `internal/core/metrics/subject_sent_test.go` and `internal/component/plugin/server/dispatch_metrics_subjects_test.go` |
+| `TestOldPublishKeepsItsMeaning` | A message without the new fields | written, `internal/component/plugin/server/dispatch_metrics_subjects_test.go` |
+| `TestMetricFormCheck` | AC-19 and AC-20, one case for each row of the two tables. Also: an empty name is accepted, a constant of another file and of another package is read, and `counter.Histogram()` with no argument is no registration | written, `internal/le/arch/metricform/metricform_test.go` |
+| `TestEverySubjectHasTheForm` | Every subject that the daemon links | written: `internal/component/plugin/all/metric_subjects_test.go` |
 | `BenchmarkScrapeThousandInterfaces` | AC-22 | |
-| `TestSetStateDoesNotAllocate` | AC-22 | |
+| `TestSetStateDoesNotAllocate` | AC-22 | written, `internal/core/metrics/subject_objects_test.go` |
 
 ### Boundary Tests (numeric inputs)
 | Field | Range | Last Valid | Invalid Below | Invalid Above |
@@ -1043,13 +1043,13 @@ The first commit of this work carries the list itself. The check is not there ye
 ### Functional Tests
 | Test | Location | End-User Scenario | Status |
 |------|----------|-------------------|--------|
-| `iface-metrics-card-missing` | `test/plugin/iface-metrics-card-missing.ci` | The card of a configured interface goes and comes back. Scrapes before, during and after | |
+| `iface-metrics-card-missing` | `test/plugin/iface-metrics-card-missing.ci` | The card of a configured interface goes and comes back. Scrapes before, during and after | written, `test/plugin/iface-metrics-card-missing.ci` |
 | `iface-metrics-reload` | `test/plugin/iface-metrics-reload.ci` | AC-7 and AC-8 | |
-| `iface-metrics-reload-refused` | `test/plugin/iface-metrics-reload-refused.ci` | AC-23, with the fixture plugin that refuses its part of the reload | |
-| `iface-metrics-listing-fails` | `test/plugin/iface-metrics-listing-fails.ci` | VPP does not answer the listing (A-8), then answers again | |
+| `iface-metrics-reload-refused` | `test/plugin/iface-metrics-reload-refused.ci` | AC-23, with the fixture plugin that refuses its part of the reload | written, `test/plugin/iface-metrics-reload-refused.ci` |
+| `iface-metrics-listing-fails` | `test/plugin/iface-metrics-listing-fails.ci` | VPP does not answer the listing (A-8), then answers again | written: `test/plugin/iface-metrics-listing-fails.ci` |
 | `iface-dhcp-no-address-metric` | `test/plugin/iface-dhcp-no-address-metric.ci` | Exists. Gets the new name and the state `waiting` | |
-| `iface-link-flap-during-commit` | `test/plugin/iface-link-flap-during-commit.ci` | Exists. Gets the new names | |
-| `plugin-metrics-forked-state` | `test/plugin/plugin-metrics-forked-state.ci` | AC-16 and AC-17, with the fixture plugin | |
+| `iface-link-flap-during-commit` | `test/plugin/iface-link-flap-during-commit.ci` | Exists. Gets the new names | written: `test/plugin/iface-link-flap-during-commit.ci` |
+| `plugin-metrics-forked-state` | `test/plugin/plugin-metrics-forked-state.ci` | AC-16 and AC-17, with the fixture plugin | written, `test/plugin/plugin-metrics-forked-state.ci` |
 
 Existing tests change their names and expectations with the metrics: `rate_test.go`, `rate_bond_test.go`, `instance_metric_test.go`, `delegated_metrics_test.go`, `dhcp_address_fault_linux_test.go`, `ifacera_test.go`, and the two metrics tests of `pppoeclient`. `rate_bond_test.go` requires that the label `mode` moves, which the ruling forbids. `ze-test-judge` judges these changes.
 
@@ -1317,6 +1317,9 @@ Each phase edits its own pages and removes its own rows from the list of names.
 | `dhcp-auto` has a state of Ze itself beside that of the interface | Only the interface that was found | When none is found, there is no interface to name |
 
 ## Known Limitations
+- While any interface is selected by its MAC, a link event for an unknown device adds no object, because the event has no MAC and the device can be the card of that interface. The next listing adds it. What is counted for it before that is lost.
+- A bond that the listing has, and whose members could not be read, is `unreadable` and not `present`: nobody knows its active members (`BondInfo.MembersUnread`).
+- On VPP a network instance is `present` when its IPv4 and its IPv6 table are there, because VPP has no VRF device. Ze reads the tables with every fifth listing, and at once after a commit.
 - A card that a commit drops from the configuration, and that the system still has, comes back as a device of the system with the next listing: up to a second later, and with its totals from 0. AC-7 says that it stays.
 - A device of the system that has the name of a configured interface, and is not its device, is not shown. `ze show interface` lists it.
 - After a refused commit, a DHCP client, a PPPoE client or a sender that Ze had stopped for it starts again. Its state then says what it does, and not what the client before it had reached. The object and the numbers that Ze counts stay.

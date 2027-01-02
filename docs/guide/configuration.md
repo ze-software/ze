@@ -4451,11 +4451,14 @@ entry per interface, so the metric always follows the state the link ENDED in. A
 config commit stops and starts DHCP clients under the same lock the queue's
 worker takes, so a link that flaps during a commit produces more transitions
 than the worker can consume while the commit runs. The intermediate transitions
-are superseded and counted in `ze_iface_link_events_coalesced_total`; the final
-one is always applied. `ze_iface_carrier_resyncs_total` counts the interfaces
-whose metric ze had to move because the recorded metric contradicted the live
-carrier, which is what repairs a route left at neither metric by a failed
-install.
+are superseded, and the final one is always applied. The Prometheus counter
+`ze_interface_events_total` with `about="link"` counts both for each interface:
+`result="coalesced"` is a transition that was superseded, and
+`result="route-metric-repaired"` is a metric that ze had to move because the
+recorded one contradicted the live carrier. See
+[Interface Link Metrics](monitoring.md#interface-link-metrics).
+<!-- source: internal/component/iface/link_queue.go -- linkEventQueue.push, resyncCarrierState -->
+<!-- source: internal/component/iface/metric_link.go -- linkSubject -->
 
 The metric decides ownership, not only preference. ze installs a learned default
 route with `RTM_NEWROUTE` in replace mode, and the kernel matches such a route on

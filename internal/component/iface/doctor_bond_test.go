@@ -100,6 +100,20 @@ func TestBondDoctorDegraded(t *testing.T) {
 		}
 	})
 
+	t.Run("members that could not be read are not counted as inactive", func(t *testing.T) {
+		_, cleanup := withStubBackend(t, []InterfaceInfo{{
+			Name: "bond0", Type: TypeBond, State: LinkStateUp,
+			Bond: &BondInfo{Mode: "802.3ad", MembersUnread: true},
+		}})
+		defer cleanup()
+
+		tree := bondTree(map[string]string{"mode": "802.3ad"}, []string{"eth0", "eth1"}, "kernel")
+		diags := checkBondInterfaces(diagnostic.DoctorCheckContext{Tree: tree})
+		if len(diags) != 0 {
+			t.Fatalf("expected 0 diagnostics, got %+v", diags)
+		}
+	})
+
 	t.Run("min-links breach and non-collecting carrier-up member emit warning", func(t *testing.T) {
 		_, cleanup := withStubBackend(t, []InterfaceInfo{
 			{

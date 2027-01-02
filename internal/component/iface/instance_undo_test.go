@@ -960,28 +960,41 @@ func TestVerifyWithoutAnInterfaceSection(t *testing.T) {
 	require.NoError(t, verifyIfaceConfig(onVPP))
 }
 
-// VALIDATES: after a failed apply the bond counts are those of the config that still runs.
+// VALIDATES: after a failed apply the bond counts are those of the config that still runs:
+// during the apply, after it, and when the reload has ended.
 // PREVENTS: a bond that is reported as degraded for members that only the failed config had.
 //
-// MUTATION: drop recordBondConfiguredCounts from applyOrRepublish, and the count is 2.
+// MUTATION: drop setResolverConfig from the failure of applyOrRepublish, and the count is 2
+// at the end of the reload.
 func TestFailedApplyRestoresTheBondCounts(t *testing.T) {
+	isolateMetricObjects(t)
 	b := &fakeBackend{ifaces: map[string]fakeIface{}, createDummyErr: map[string]error{"dum0": errInstanceWrite}}
 	useAsRunning(t, b, nil)
 	t.Cleanup(func() {
 		setResolverConfig(&ifaceConfig{})
-		recordBondConfiguredCounts(nil)
 	})
 	bond := func(members ...string) []bondEntry {
 		return []bondEntry{{Name: "bond0", Members: members}}
 	}
 	running := &ifaceConfig{Bond: bond("eth1")}
 	failing := &ifaceConfig{Bond: bond("eth1", "eth2"), Dummy: []ifaceEntry{{Name: "dum0"}}}
+	configured := func() (float64, bool) {
+		t.Helper()
+		count, known := scrapeSubjects(t)[membersLine("bond0", memberConfigured)]
+		return count, known
+	}
+	settleMetricObjects(running)
 	require.NotEmpty(t, applyOrRepublish(failing, running, running, b))
-	count, known := configuredBondMemberCount("bond0")
+	count, known := configured()
 	assert.True(t, known)
-	assert.Equal(t, 1, count)
+	assert.InDelta(t, 1, count, 0)
+	settleMetricObjects(runningConfig.Load())
+	count, known = configured()
+	assert.True(t, known)
+	assert.InDelta(t, 1, count, 0)
 
 	require.NotEmpty(t, applyOrRepublish(failing, nil, nil, b))
-	_, known = configuredBondMemberCount("bond0")
+	settleMetricObjects(runningConfig.Load())
+	_, known = configured()
 	assert.False(t, known)
 }

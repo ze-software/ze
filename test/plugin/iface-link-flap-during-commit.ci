@@ -29,14 +29,18 @@
 #
 #   1. the kernel's ::/0 route on zeflapv0 reaches 254 + 1024
 #      AC-5's own words: the metric matches live carrier after the commit.
-#   2. ze_iface_link_events_coalesced_total{name=zeflapv0} rose this round
+#   2. ze_interface_events_total{about=link,interface=zeflapv0,result=coalesced}
+#      rose this round.
 #      The burst really did outrun the worker. Without this the test goes
 #      quietly vacuous the day the drain keeps up, and a queue under no
 #      pressure says nothing about a queue that drops. Measured 85-100 per
 #      round on the arm64 QEMU VM.
 #      This is asserted of a round that OVERLAPPED a commit, and of no other.
-#      ze_iface_link_worker_blocked_total says whether the worker was ever
-#      held; a round where it was not is a round where the burst had nothing
+#      The result queued-while-blocked says whether the worker was ever held.
+#      It is read for every interface, and for the carrier resync, which is
+#      about no interface and which Ze counts for itself
+#      (ze_daemon_events_total{about=link-resync}). A commit mostly meets that
+#      resync first. A round where the worker was not held is one where the burst had nothing
 #      to outrun, and demanding coalescing of it fails the test for the
 #      scenario not happening rather than for the product regressing. That is
 #      what a faster daemon met on 2026-09-03: rounds 0 to 3 overlapped, round
@@ -45,10 +49,11 @@
 #      still coalesced nothing fails, because the queue held events and did
 #      not fold them. The scenario-never-built case is caught once, at the
 #      end, by the wanted-rounds check, which names that cause in its message.
-#   3. ze_iface_carrier_resyncs_total{name=zeflapv0} never moves
+#   3. The result route-metric-repaired of zeflapv0 never moves
 #      No transition was lost: the event path alone carried the link to its
 #      final state. This is the assertion the dropping producer fails.
-#   4. ze_iface_config_apply_started_total rose at some point in the run
+#   4. ze_daemon_applies_total{about=interfaces,result=started} rose at some
+#      point in the run
 #      The SIGHUP reached the interface apply at all. A round that sees it flat
 #      RETRIES rather than failing, because reloads are serialized and a slow
 #      one lands its count in the next round; only a whole run with no apply is
@@ -61,9 +66,9 @@
 # (3) is an absence, and an absence is evidence only when the mechanism behind
 # it is alive. It is: TestCarrierResyncRepairsAContradictedRouteMetric
 # (internal/component/iface/link_queue_test.go) drives resyncCarrierState into
-# a repair and reads countCarrierResync, and (2) proves the same metric family
-# is registered and scraped in THIS run, so a zero here is a measured zero and
-# not a missing registry.
+# a repair and reads its count, and the fixture refuses a scrape without that
+# one series, so a zero here is a measured zero and not a missing registry or a
+# renamed result.
 #
 # MEASURED, 2026-08-22, arm64 QEMU VM, against a queue restored to the pre-fix
 # producer (a 16-deep FIFO of individual events, drop on full, no coalescing,

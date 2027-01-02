@@ -1,0 +1,37 @@
+# Test: the metrics of the interfaces while VPP does not answer the listing.
+#
+# Question: when VPP stops answering the listing of the interfaces, does a scrape
+#           show traffic, link and bond as unreadable with the numbers of before,
+#           and do they come back, with the traffic of the time between, when VPP
+#           answers again?
+#
+# Why a unit test cannot decide this: the unit tests give a failed listing by hand.
+# Only a daemon proves that a VPP without an answer becomes a failed or a stale
+# listing, that the scrape shows it, and that one connection to VPP outlives it.
+#
+# VALIDATES: spec-metrics-one-form-1-interfaces AC-3 and AC-4, assumption A-8.
+# PREVENTS: an interface that looks healthy while nobody can read it, and numbers
+#           that go, or jump, with a failure of the listing.
+#
+# The stub stays silent on control_ping, with which every dump of VPP ends. Two
+# daemons run, because how long Ze waits for an answer decides what happens:
+#
+#   1. One second. Each listing fails, and Ze marks the subjects (AC-3). The
+#      fixture reads the states with the second failure that Ze counts, which is
+#      before a listing is too old to be trusted.
+#   2. 25 seconds. One listing hangs, and nothing fails (AC-4). The states must be
+#      unreadable while Ze has counted no failure at all.
+#
+# An interface that is disabled keeps that state, and one that is no bond stays
+# not-configured, because the configuration says so and no listing.
+option=needs-linux
+option=needs-build-tag:value=ze_vpp:state=present
+option=timeout:value=180s
+
+cmd=foreground:seq=1:exec=le test fixture plugin/iface-metrics-listing-fails $PORT2:timeout=90s
+expect=exit:code=0
+expect=stderr:contains=OK: the interfaces were unreadable with their numbers while each listing failed, and came back
+cmd=foreground:seq=2:exec=le test fixture plugin/iface-metrics-listing-hangs $PORT3:timeout=90s
+expect=exit:code=0
+expect=stderr:contains=OK: the interfaces were unreadable with their numbers while one listing hung, and came back
+reject=stderr:pattern=panic

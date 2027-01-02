@@ -52,6 +52,61 @@ func assertHealthyNonErrorGroups(t *testing.T, conn *core.StatsConnection, iface
 	}
 }
 
+// VALIDATES: --stats-traffic-file adds its octets to those that eth0 received, and to
+// no other count, for a reader that is connected already.
+// PREVENTS: a functional test that waits for traffic VPP never counts.
+// MUTATION: leave syncTrafficLocked out of syncState, and eth0 keeps 96000 octets.
+func TestVPPStubStatsegTraffic(t *testing.T) {
+	dir := t.TempDir()
+	traffic := filepath.Join(dir, "traffic")
+	cfg := &vppStubStatsConfig{socketPath: filepath.Join(dir, "stats.sock"), trafficFile: traffic}
+	if err := cfg.validate(); err != nil {
+		t.Fatalf("validate stats config: %v", err)
+	}
+	srv, err := newVPPStubStatsServer(t.Context(), cfg, false)
+	if err != nil {
+		t.Fatalf("start stub stats server: %v", err)
+	}
+	defer srv.Close() //nolint:errcheck // test cleanup
+	conn, err := core.ConnectStats(statsclient.NewStatsClient(cfg.socketPath, statsclient.SetSocketRetryTimeout(2*time.Second)))
+	if err != nil {
+		t.Fatalf("ConnectStats: %v", err)
+	}
+	defer conn.Disconnect()
+
+	var before, after api.InterfaceStats
+	if err := conn.GetInterfaceStats(&before); err != nil {
+		t.Fatalf("GetInterfaceStats: %v", err)
+	}
+	if got := before.Interfaces[1].Rx.Bytes; got != 96000 {
+		t.Fatalf("eth0 received %d octets before the file exists, want 96000", got)
+	}
+	// Another name first: the watcher of the stub could read a file that is half written.
+	if err := os.WriteFile(traffic+".new", []byte("1500\n"), 0o600); err != nil {
+		t.Fatalf("write traffic file: %v", err)
+	}
+	if err := os.Rename(traffic+".new", traffic); err != nil {
+		t.Fatalf("rename traffic file: %v", err)
+	}
+	if err := srv.syncState(); err != nil {
+		t.Fatalf("syncState: %v", err)
+	}
+	if err := conn.GetInterfaceStats(&after); err != nil {
+		t.Fatalf("GetInterfaceStats after the traffic: %v", err)
+	}
+	want := before.Interfaces[1]
+	want.Rx.Bytes += 1500
+	if after.Interfaces[1] != want {
+		t.Errorf("eth0 = %+v, want %+v", after.Interfaces[1], want)
+	}
+	if after.Interfaces[0] != before.Interfaces[0] {
+		t.Errorf("local0 went from %+v to %+v", before.Interfaces[0], after.Interfaces[0])
+	}
+	if err := (&vppStubStatsConfig{trafficFile: traffic}).validate(); err == nil {
+		t.Error("--stats-traffic-file was accepted without --stats-socket")
+	}
+}
+
 // VALIDATES: spec-vpp-telemetry-stat-groups Phase 3a -- VPP stub --stats-socket
 // serves a real VPP v2 memfd statseg over Unix SOCK_SEQPACKET + SCM_RIGHTS
 // readable by patched GoVPP across all 7 groups, advances /err/* via UpdateDir

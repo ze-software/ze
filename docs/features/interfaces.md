@@ -259,7 +259,8 @@ partial device behind, and the undo deletes only the devices the apply created.
 Ze manages bond and IEEE 802.3ad Link Aggregation Control Protocol (LACP)
 interfaces under `interface bond <name>`. The kernel backend, config
 verification, and Phase 2a apply logic are implemented. The `ze doctor` checks
-and Prometheus gauges are also implemented. Unit tests,
+are also implemented, and so are the [Prometheus metrics](../guide/monitoring.md#bond-metrics):
+the state of each bond, and its configured and active members. Unit tests,
 `internal/plugins/iface/netlink/bond_integration_linux_test.go`, and seven
 `test/plugin/iface-bond-*.ci` tests cover the kernel path on `7.3.0-ze`
 (`CONFIG_BONDING=y`) in QEMU. The VPP backend (`backend vpp`,
@@ -643,7 +644,9 @@ through one index by name and one by MAC. So the traffic of an aliased card coun
 name in the configuration, a unit with a `vlan-id` counts its own device, and an interface
 whose selector finds no single device is `missing`. The objects come with the apply and go
 with the end of the reload: see [Interface Traffic Metrics](../guide/monitoring.md#interface-traffic-metrics).
-<!-- source: internal/component/iface/metric_traffic.go -- interfaceListing.index, interfaceListing.deviceOf -->
+The link of the card and its link events count under that name too: see
+[Interface Link Metrics](../guide/monitoring.md#interface-link-metrics).
+<!-- source: internal/component/iface/metric_traffic.go -- interfaceListing.index, interfaceListing.deviceOf, interfaceListing.objectOfDevice -->
 <!-- test: internal/component/iface/metric_traffic_test.go -- TestListingFindsTheDeviceOfTheApply -->
 
 The two settings that name a SECOND interface resolve through the same map: a bridge
