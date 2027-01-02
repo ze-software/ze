@@ -103,6 +103,7 @@ var scenarioCheckers = map[string]scenarioCheck{
 	// Ze initiates from behind the port translation and strongSwan reauthenticates
 	// through the mapping (reauth.go).
 	"real-nat-port-translated-responder-reauths-ze-initiator": {run: checkRealNATPortTranslatedResponderReauthsZeInitiator},
+	"real-nat-rebind-repeated-request-ze-responder":           {run: checkRealNATRebindRepeatedRequestZeResponder},
 	"real-nat-transport-rekey-after-ike-rekey":                {run: checkRealNATTransportRekeyAfterIKERekey},
 	"real-nat-transport-ze-initiator":                         {run: checkRealNATTransportZeInitiator},
 	"real-nat-transport-ze-initiator-rekey-after-ike-rekey":   {run: checkRealNATTransportZeInitiatorRekeyAfterIKERekey},

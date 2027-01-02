@@ -1,9 +1,9 @@
 // Design: docs/architecture/ike/ipsec-14-responder.md -- unauthenticated input during the handshake, both roles
 // Related: auth.go -- decryptSKPayload, which marks its post-checksum failures errInnerParse
-// Related: inbound.go -- errInnerParse, and handleOwnedInbound, the established SA's four callers
+// Related: inbound.go -- errInnerParse, and handleOwnedInbound, the established SA's five callers
 // Related: held_successor.go -- handleHeldSuccessorInbound, the held successor's caller
 // Related: fsm.go -- handleAuthResponse and handleEAPResponse, the initiator's callers
-// Related: responder.go -- handleAuthRequest, the first IKE_AUTH request
+// Related: responder.go -- handleAuthRequest, the first IKE_AUTH request, and replayCachedResponse, a repeat
 // Related: responder_eap.go -- handleResponderEAP, each EAP round
 // Related: multiple_auth.go -- handleResponderAuthRound, the RFC 4739 second exchange
 // RFC: standards/rfc/short/rfc7296.md -- RFC7296-2.4-3, RFC7296-2.4-12
@@ -28,7 +28,8 @@ const suppressedUnauthenticatedHandshake = "handshake-unauthenticated"
 // fired, so an operator can tell which one did (docs/guide/ipsec.md, "Health and metrics").
 const (
 	// suppressedUnauthenticatedEstablished: a message on an established SA, in its window,
-	// at the cached Message ID of a MOBIKE SA, or an out-of-window INFORMATIONAL response.
+	// at the cached Message ID with MOBIKE or from a source other than the stored endpoint,
+	// or an out-of-window INFORMATIONAL response.
 	suppressedUnauthenticatedEstablished = "established-unauthenticated"
 	// suppressedInvalidMsgIDUnauthenticated: an out-of-window request, which would draw
 	// INVALID_MESSAGE_ID had it authenticated.

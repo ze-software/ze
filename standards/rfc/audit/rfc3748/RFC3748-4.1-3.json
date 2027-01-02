@@ -2,7 +2,7 @@
   "note": "Clause 2 (new Requests modify the Identifier): TestRFC3748NewRequestChangesIdentifier, each Request differs from the one before and no Identifier repeats in the exchange. Clause 1 (a retransmitted Request keeps the Identifier): Ze runs no EAP-layer retransmission timer (IKEv2 carries EAP and the IKE initiator retransmits), so the retransmission path is the replay of the cached IKE_AUTH response; TestEapRtxResponderReplaysCachedResponseMidEAP asserts the EAP Request re-sent on a retransmitted IKE_AUTH is byte-identical to the first, so its Identifier is unchanged, while a rebuild cannot match (fresh CBC IV). Record: revert responder.go::replayCachedResponse.",
   "requirement_sha": "5aa99365ea6145f5",
   "tests": {
-    "internal/component/ike/engine/rfc7296_eap_retransmit_test.go::TestEapRtxResponderReplaysCachedResponseMidEAP": "a0945a36d820d466",
+    "internal/component/ike/engine/rfc7296_eap_retransmit_test.go::TestEapRtxResponderReplaysCachedResponseMidEAP": "295e063c80795cde",
     "internal/core/eap/rfc3748_walk_test.go::TestRFC3748NewRequestChangesIdentifier": "d874760c6a376968",
     "internal/core/eap/rfc3748_walk_test.go::TestRFC3748NewRequestChangesIdentifier#2": "d874760c6a376968"
   },

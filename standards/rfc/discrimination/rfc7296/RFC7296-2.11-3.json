@@ -2,6 +2,17 @@
   {
     "rid": "RFC7296-2.11-3",
     "polarity": "positive",
+    "unit": "internal/component/ike/engine/rfc7296_established_reply_test.go::TestRFC7296EstablishedResponseLeavesFromTheArrivalSocket",
+    "unit-sha": "b403de50f2079a26",
+    "claim-sha": "ca3ff72d460f2942",
+    "route": "mutant",
+    "producer": "internal/component/ike/engine/established.go::sendRaw",
+    "producer-sha": "d5f66f8c17f37ecf",
+    "break": "line 1083: \"local = sa.replyLocal\" -\u003e \"out, natT = sa.sendPath(tr); local = sa.localSendAddr(out)\""
+  },
+  {
+    "rid": "RFC7296-2.11-3",
+    "polarity": "positive",
     "unit": "internal/component/ike/engine/rfc7296_natt_test.go::TestNattReplyLeavesFromTheArrivalSocket",
     "unit-sha": "4e0d9a5821672e7c",
     "claim-sha": "e3b0c44298fc1c14",

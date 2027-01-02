@@ -81,7 +81,7 @@ func (ps *PeerSession) handleResponderInbound(sa *SA, msg *wire.Message, pkt tra
 			// Without this guard the duplicate reaches handleResponderEAP. That
 			// function decrypts it, finds neither an EAP nor an AUTH payload, and
 			// kills the SA.
-			if replayCachedResponse(sa, msg, pkt, tr, log) {
+			if replayCachedResponse(sa, msg, pkt, tr, suppressedUnauthenticatedHandshake, log) {
 				return
 			}
 			ps.handleResponderEAP(sa, msg, pkt.Data, tr, pkt.RemoteAddr, log)
@@ -91,7 +91,7 @@ func (ps *PeerSession) handleResponderInbound(sa *SA, msg *wire.Message, pkt tra
 			// RFC 4739 rounds: the first response is cached, and a retransmission of
 			// the first request draws it again rather than being read as a round
 			// (RFC 7296 Section 2.1).
-			if replayCachedResponse(sa, msg, pkt, tr, log) {
+			if replayCachedResponse(sa, msg, pkt, tr, suppressedUnauthenticatedHandshake, log) {
 				return
 			}
 			ps.handleResponderAuthRound(sa, msg, pkt.Data, tr, pkt.RemoteAddr, log)
@@ -101,7 +101,7 @@ func (ps *PeerSession) handleResponderInbound(sa *SA, msg *wire.Message, pkt tra
 		// retransmitted final IKE_AUTH is answered from the cached response. A held
 		// successor never reaches here: handleInbound answers its requests through
 		// handleHeldSuccessorInbound (held_successor.go).
-		replayCachedResponse(sa, msg, pkt, tr, log)
+		replayCachedResponse(sa, msg, pkt, tr, suppressedUnauthenticatedEstablished, log)
 	case StateAuthSent, StateSAInitSent, StateDead:
 		log.Debug("ike: responder message in unexpected state", "peer", sa.PeerName, "state", sa.State)
 	default:
@@ -120,29 +120,34 @@ func (ps *PeerSession) handleResponderInbound(sa *SA, msg *wire.Message, pkt tra
 // RFC 7296 Section 2.1: "the responder MUST ignore the retransmitted request except
 // insofar as it causes a retransmission of the response".
 //
-// THE DESTINATION IS THE OBSERVED SOURCE, and that is a decision rather than an
-// oversight. The sibling replay site in handleOwnedInbound (inbound.go) uses sendRaw,
-// which reads sa.remoteUDPAddr. That address is not available here.
+// THE DESTINATION IS THE OBSERVED SOURCE, as at the sibling replay site in
+// handleOwnedInbound (inbound.go). The stored endpoint is no substitute here.
 //
-// Before establishment adoptAuthenticatedEndpoint is the only writer of
-// sa.peerEndpoint. On the EAP path handleAuthRequest returns at its startResponderEAP
-// call and never reaches that line, and handleResponderEAP adopts only once the final
-// AUTH-from-MSK verifies. peerEndpoint therefore stays nil for every EAP round before
-// that one, and sa.remoteUDPAddr falls back to the CONFIGURED remote address. For a peer behind a NAT that address is
-// never the mapped port the request arrived from.
+// Without MOBIKE, adoptAuthenticatedEndpoint is the only writer of sa.peerEndpoint
+// before establishment. On the EAP path handleAuthRequest returns at its startResponderEAP
+// call and never reaches it, and handleResponderEAP adopts only once the final
+// AUTH-from-MSK verifies. peerEndpoint therefore stays nil for every EAP round before that
+// one, and sa.remoteUDPAddr falls back to the CONFIGURED remote address. For a peer behind
+// a NAT that address is never the mapped port the request arrived from.
 //
 // RFC 7296 Section 2.11 states the same answer directly. An implementation
 // "MUST respond to the address and port from which the request was received".
 //
 // An attacker therefore chooses this destination. The cached IKE_AUTH response is
 // several hundred octets, and the request that draws it is a 28-byte header. An unguarded
-// replay is a spoofable amplifier. Two guards bound it, and both are needed.
+// replay is a spoofable amplifier. Three guards bound it, and each is needed.
 //
 // RFC 7296 Section 2.4 MUST, requirement RFC7296-2.4-12: "Implementations MUST limit
-// the rate at which they take actions based on unprotected messages". Both guards below
+// the rate at which they take actions based on unprotected messages". The guards below
 // serve that one obligation. Every genuine retransmission carries an Encrypted payload.
 // carriesSKPayload therefore separates a real one from a forged header, with no decrypt
-// (notify_error.go). The token bucket then caps what survives it.
+// (notify_error.go). The token bucket then caps what survives it. Last, a repeat whose
+// source is not the stored endpoint must authenticate, so a forger cannot choose the
+// destination. Without MOBIKE no endpoint is stored before the peer authenticated, so
+// every repeat must. With MOBIKE, handleAuthRequest stores the source of the first IKE_AUTH
+// before it verifies AUTH, and a repeat from there is answered without this check. That is
+// harmless, because the source came from a message that decrypted.
+// reason names that drop in ze_ipsec_error_notify_suppressed_total.
 //
 // Refusing to answer is a CHOICE the RFC permits, not an obligation it imposes, and the
 // difference matters to anyone reading this guard later. Section 2.21.4 says of a
@@ -151,7 +156,7 @@ func (ps *PeerSession) handleResponderInbound(sa *SA, msg *wire.Message, pkt tra
 // cases, among them a message marked as a RESPONSE and a peer receiving the unprotected
 // INVALID_IKE_SPI Notify that answer produces. None of them is the case here. Ze refuses
 // because the amplification is not worth the courtesy, not because 2.21.4 forbids it.
-func replayCachedResponse(sa *SA, msg *wire.Message, pkt transport.Packet, tr *transport.UDPTransport, log *slog.Logger) bool {
+func replayCachedResponse(sa *SA, msg *wire.Message, pkt transport.Packet, tr *transport.UDPTransport, reason string, log *slog.Logger) bool {
 	if !sa.lastResponseSet || msg.Header.MessageID != sa.lastResponseID {
 		return false
 	}
@@ -168,6 +173,14 @@ func replayCachedResponse(sa *SA, msg *wire.Message, pkt transport.Packet, tr *t
 		log.Debug("ike: cached IKE_AUTH replay rate limited", "peer", sa.PeerName, "src", pkt.RemoteAddr)
 		countErrorNotifySuppressed("replay-rate-limited")
 		return true
+	}
+	if sa.peerEndpoint == nil || !sameUDPEndpoint(sa.peerEndpoint, pkt.RemoteAddr) {
+		// RFC 7296 Section 2.4. An error (errInnerParse) marks a repeat that authenticated
+		// and does not parse. It is the peer's own, so it is answered.
+		_, dropped, _ := openProtected(sa, msg, pkt.Data, reason, log) //nolint:errcheck // only a drop stops the answer
+		if dropped {
+			return true
+		}
 	}
 	// sendReply, not tr.Send. RFC 3948 Section 2.2 needs the non-ESP marker when the
 	// request reached the NAT-T socket. A bare replay there is one the peer reads as

@@ -303,7 +303,7 @@ func TestEapRtxMidEAPReplayIsRateLimited(t *testing.T) {
 		t.Fatal("a mid-EAP duplicate drew no answer at all, so the bound below proves nothing")
 	}
 	// The bucket starts full and refills by elapsed*rate. The loop above runs in-process
-	// and does no crypto, so a whole extra token needs a second of wall clock. Name that
+	// and opens the burst alone, so a whole extra token needs a second of wall clock. Name that
 	// cause rather than let it read as a missing limiter.
 	if answered > cachedReplayBurst && elapsed < time.Second {
 		t.Errorf("a mid-EAP replay flood of %d drew %d answers in %v, want at most the burst of %d",

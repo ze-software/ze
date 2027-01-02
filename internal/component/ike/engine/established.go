@@ -1056,8 +1056,8 @@ func (ps *PeerSession) waitForRequestWindow(sa *SA, tr *transport.UDPTransport, 
 
 // sendRaw sends already-built wire bytes on the SA's OWN send path.
 //
-// Requests use the SA's current endpoint. MOBIKE responses instead use the
-// authenticated request's transient tuple, without adopting it for future sends.
+// Requests use the SA's current endpoint. Responses instead use the tuple of the
+// request being handled, without adopting it for future sends (RFC 7296 Section 2.11).
 // The owner queue retains Packet.NATT, not the arrival transport: its caller's tr
 // is the original IKE socket even when this request arrived on NAT-T.
 //

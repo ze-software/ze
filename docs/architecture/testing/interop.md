@@ -4331,6 +4331,29 @@ endpoint yet.
 <!-- source: internal/le/interoplab/ipsec/natport.go -- natPortEstablish, natRebind, conntrackDeletedCount, conntrackStaleMapping, waitRebindLine, waitZeOutboundEncap, checkResponderEAPTLS12 -->
 <!-- source: internal/component/ike/engine/sa.go -- adoptAuthenticatedEndpoint, the MOBIKE refusal -->
 
+`real-nat-rebind-repeated-request-ze-responder` uses the transport rebind topology to
+prove where Ze answers a request that strongSwan repeats from a new port. RFC 7296
+Section 2.11: a responder "MUST respond to the address and port from which the
+request was received." A repeat moves no endpoint, so the other rebind scenarios,
+whose next new DPD request moves it, do not see the difference.
+
+| Step | What the checker observes |
+|------|---------------------------|
+| The box drops Ze's answer to one DPD request | charon logs `retransmit K of request with message ID N` and no `parsed INFORMATIONAL response N`, and the box counted Ze's answer at port 14500 |
+| `natRebind` moves the mapping to 14501, and the drop goes | the checks of `natRebind`, then a new reading of the two counters |
+| charon repeats request N | charon reads response N, conntrack maps the flow to 14501, and the box counted an IKE message toward 14501 and none toward 14500 |
+| The SA goes on | the same two IKE SPIs, traffic both ways, and no `giving up after` |
+
+The rules sit in the raw table of the box. Connection tracking rewrites the
+destination after that table, so a filter rule sees port 4500 for both public
+ports. Ze sends a NAT keepalive of 29 octets toward 14500 every 20 seconds, so the
+checker reads octets beside packets: only a longer packet is an IKE message.
+`ze.conf` sets Ze's own DPD interval to an hour, so that no request of Ze's reaches
+either counter. A Ze that answers at the stored endpoint fails at the first repeat
+after the move, with the two counts in the message.
+
+<!-- source: internal/le/interoplab/ipsec/natrepeat.go -- checkRealNATRebindRepeatedRequestZeResponder, holdOneAnswer, natAnswerRule, parseNATPortCounter, repeatOutcome -->
+
 Two more scenarios reuse the tunnel-control topology to drive `show mtu` across a
 real NAT. `mtu-tunnel-sizing-strongswan` binds the tunnel to an xfrm interface,
 clamps the route the box forwards over to 1400 (`ip route replace ... mtu 1400`,

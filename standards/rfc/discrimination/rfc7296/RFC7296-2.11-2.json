@@ -2,13 +2,57 @@
   {
     "rid": "RFC7296-2.11-2",
     "polarity": "positive",
-    "unit": "internal/component/ike/engine/rfc7296_natt_test.go::TestNattRepliesToTheObservedSourcePort",
-    "unit-sha": "a180112f5995d4c6",
-    "claim-sha": "e3b0c44298fc1c14",
+    "unit": "internal/component/ike/engine/rfc7296_established_reply_test.go::TestRFC7296EstablishedResponseFollowsTheRequest",
+    "unit-sha": "5829e1a1b4d8d153",
+    "claim-sha": "df545b9c0fd9efc1",
     "route": "mutant",
-    "producer": "internal/component/ike/engine/sa.go::adoptAuthenticatedEndpoint",
-    "producer-sha": "142d234e21a24324",
-    "break": "line 819: \"copyUDPAddr(observed)\" -\u003e \"sa.remoteUDPAddr()\""
+    "producer": "internal/component/ike/engine/inbound.go::handleOwnedInbound",
+    "producer-sha": "b5724beab693b49b",
+    "break": "line 76: \"sa.replyLocal, sa.replyRemote, sa.replyNATT = pkt.LocalAddr, pkt.RemoteAddr, pkt.NATT\" -\u003e \"if sa.mobike.enabled { sa.replyLocal, sa.replyRemote, sa.replyNATT = pkt.LocalAddr, pkt.RemoteAddr, pkt.NATT }\""
+  },
+  {
+    "rid": "RFC7296-2.11-2",
+    "polarity": "negative",
+    "unit": "internal/component/ike/engine/rfc7296_established_reply_test.go::TestRFC7296EstablishedResponseIsNotSentToTheStoredEndpoint",
+    "unit-sha": "e07ea8d8aba5aa86",
+    "claim-sha": "0ae5bd53cd1b005c",
+    "route": "mutant",
+    "producer": "internal/component/ike/engine/inbound.go::handleOwnedInbound",
+    "producer-sha": "b5724beab693b49b",
+    "break": "line 162: \"sendRaw(sa, tr, sa.lastResponse, log)\" -\u003e \"sa.replyRemote = nil; sendRaw(sa, tr, sa.lastResponse, log)\""
+  },
+  {
+    "rid": "RFC7296-2.11-2",
+    "polarity": "positive",
+    "unit": "internal/component/ike/engine/rfc7296_established_reply_test.go::TestRFC7296UnadoptedSourceStillGetsTheResponse",
+    "unit-sha": "6896ecd06a053446",
+    "claim-sha": "d2f04fa22f5339dd",
+    "route": "mutant",
+    "producer": "internal/component/ike/engine/established.go::sendRaw",
+    "producer-sha": "d5f66f8c17f37ecf",
+    "break": "line 1082: \"sa.replyRemote\" -\u003e \"sa.remoteUDPAddr()\""
+  },
+  {
+    "rid": "RFC7296-2.11-2",
+    "polarity": "positive",
+    "unit": "internal/component/ike/engine/rfc7296_handshake_reply_test.go::TestRFC7296HandshakeResponsesReachTheRequestSource",
+    "unit-sha": "9a5665b90e2cb118",
+    "claim-sha": "e2ea5bc50f2cbc4b",
+    "route": "mutant",
+    "producer": "internal/component/ike/engine/responder.go::handleResponderInbound",
+    "producer-sha": "63e52b8d91d492f6",
+    "break": "line 66: \"pkt.RemoteAddr\" -\u003e \"sa.remoteUDPAddr()\""
+  },
+  {
+    "rid": "RFC7296-2.11-2",
+    "polarity": "negative",
+    "unit": "internal/component/ike/engine/rfc7296_reply_address_linux_test.go::TestRFC7296AuthResponseDoesNotReachTheConfiguredAddress",
+    "unit-sha": "f0e4eeb99469d115",
+    "claim-sha": "b1ef2d2ad5e26469",
+    "route": "mutant",
+    "producer": "internal/component/ike/engine/responder.go::handleResponderInbound",
+    "producer-sha": "63e52b8d91d492f6",
+    "break": "line 73: \"pkt.RemoteAddr\" -\u003e \"sa.remoteUDPAddr()\""
   },
   {
     "rid": "RFC7296-2.11-2",
@@ -17,9 +61,9 @@
     "unit-sha": "0b495263ed44a711",
     "claim-sha": "767a5679863a0e14",
     "route": "mutant",
-    "producer": "internal/component/ike/engine/sa.go::adoptAuthenticatedEndpoint",
-    "producer-sha": "142d234e21a24324",
-    "break": "line 819: \"copyUDPAddr(observed)\" -\u003e \"\u0026net.UDPAddr{IP: sa.remoteUDPAddr().IP, Port: observed.Port}\""
+    "producer": "internal/component/ike/engine/established.go::sendRaw",
+    "producer-sha": "d5f66f8c17f37ecf",
+    "break": "line 1082: \"sa.replyRemote\" -\u003e \"(\u0026SA{PeerCfg: sa.PeerCfg}).remoteUDPAddr()\""
   },
   {
     "rid": "RFC7296-2.11-2",
@@ -28,9 +72,9 @@
     "unit-sha": "0317273944e0df0f",
     "claim-sha": "a6f21d8221f91d72",
     "route": "mutant",
-    "producer": "internal/component/ike/engine/sa.go::adoptAuthenticatedEndpoint",
-    "producer-sha": "142d234e21a24324",
-    "break": "line 819: \"copyUDPAddr(observed)\" -\u003e \"\u0026net.UDPAddr{IP: observed.IP, Port: sa.remoteUDPAddr().Port}\""
+    "producer": "internal/component/ike/engine/established.go::sendRaw",
+    "producer-sha": "d5f66f8c17f37ecf",
+    "break": "line 1082: \"sa.replyRemote\" -\u003e \"(\u0026SA{PeerCfg: sa.PeerCfg}).remoteUDPAddr()\""
   },
   {
     "rid": "RFC7296-2.11-2",
@@ -39,8 +83,8 @@
     "unit-sha": "358f69c973f99dc1",
     "claim-sha": "917fed3795734729",
     "route": "mutant",
-    "producer": "internal/component/ike/engine/sa.go::adoptAuthenticatedEndpoint",
-    "producer-sha": "142d234e21a24324",
-    "break": "line 819: \"copyUDPAddr(observed)\" -\u003e \"sa.remoteUDPAddr()\""
+    "producer": "internal/component/ike/engine/established.go::sendRaw",
+    "producer-sha": "d5f66f8c17f37ecf",
+    "break": "line 1082: \"sa.replyRemote\" -\u003e \"(\u0026SA{PeerCfg: sa.PeerCfg}).remoteUDPAddr()\""
   }
 ]

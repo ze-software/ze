@@ -259,7 +259,7 @@ type SA struct {
 	PeerBehindNAT bool
 
 	// MOBIKE state is owned by the established-SA loop after IKE_AUTH.
-	// replyLocal/replyRemote exist only while an authenticated request is handled.
+	// replyLocal, replyRemote and replyNATT exist only while one request is handled.
 	mobike      mobikeState
 	replyLocal  *net.UDPAddr
 	replyRemote *net.UDPAddr
@@ -641,11 +641,11 @@ func (sa *SA) lifetimeExpired(now time.Time) bool {
 }
 
 // remoteUDPAddr returns the destination for a message this SA sends on its own
-// initiative, and for every response the owner loop builds.
+// initiative. A response goes to the source of its request instead (sendRaw).
 //
-// RFC 7296 Section 2.11 MUST: an implementation
-// "MUST respond to the address and port from which the request was received".
-// The authenticated observation is therefore preferred over the configured remote.
+// The authenticated observation is preferred over the configured remote, because a NAT
+// can translate the peer's address and port, and the configured pair then reaches nobody
+// (RFC 7296 Section 2.23).
 //
 // The fallback is the CONFIGURED remote, never the datagram in hand. An
 // unauthenticated source address is attacker-chosen, and a fallback that used it

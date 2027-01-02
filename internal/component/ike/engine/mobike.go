@@ -318,10 +318,9 @@ func mobikeResponsePayloads(sa *SA, inner []wire.PayloadEntry) []wire.PayloadEnt
 }
 
 // replyToMobikeRetransmit rechecks the observed tuple without reapplying an update.
-// NAT prohibition also covers a retransmission translated after its first copy.
+// NAT prohibition also covers a retransmission translated after its first copy. The
+// caller MUST have recorded the reply tuple of pkt, which sendRaw answers to.
 func replyToMobikeRetransmit(sa *SA, pkt transport.Packet, inner []wire.PayloadEntry, msgID uint32, exchange uint8, tr *transport.UDPTransport, log *slog.Logger) {
-	sa.replyLocal, sa.replyRemote, sa.replyNATT = pkt.LocalAddr, pkt.RemoteAddr, pkt.NATT
-	defer func() { sa.replyLocal, sa.replyRemote, sa.replyNATT = nil, nil, false }()
 	if code := validateMobikeRequest(sa, inner, pkt.RemoteAddr, pkt.LocalAddr); code != 0 {
 		respondMobikeError(sa, inner, msgID, exchange, code, tr, log)
 		return

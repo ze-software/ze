@@ -684,7 +684,8 @@ func TestScenarioPlansPreserveTopologyAndInputs(t *testing.T) {
 				if strings.Contains(nat.Command[len(nat.Command)-1], "--sport 4500 -j SNAT --to-source "+swanPublicIP+":") {
 					t.Errorf("%s port-translates strongSwan, so the mapping under test is not Ze's", source.Name)
 				}
-			} else if strings.HasPrefix(source.Name, "real-nat-port-translated-") {
+			} else if strings.HasPrefix(source.Name, "real-nat-port-translated-") ||
+				source.Name == "real-nat-rebind-repeated-request-ze-responder" {
 				wants = []string{
 					"ip addr add " + swanPublicIP + "/24 dev eth0",
 					natPortRule("-A", natPortTranslation, natFirstPort),

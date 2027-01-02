@@ -7,8 +7,29 @@
     "claim-sha": "47954d1d7c6a8113",
     "route": "mutant",
     "producer": "internal/component/ike/engine/responder.go::replayCachedResponse",
-    "producer-sha": "ac495c3e1e0a75c2",
-    "break": "line 161: \"!carriesSKPayload(msg)\" -\u003e \"!carriesSKPayload(msg) \u0026\u0026 false\""
+    "producer-sha": "2171525d6284a64b",
+    "break": "line 166: \"!carriesSKPayload(msg)\" -\u003e \"!carriesSKPayload(msg) \u0026\u0026 false\"",
+    "paired": [
+      {
+        "producer": "internal/component/ike/engine/responder.go::replayCachedResponse",
+        "producer-sha": "2171525d6284a64b",
+        "break": "line 177: \"sa.peerEndpoint == nil || !sameUDPEndpoint(sa.peerEndpoint, pkt.RemoteAddr)\" -\u003e \"false\""
+      }
+    ],
+    "solo": [
+      {
+        "producer": "internal/component/ike/engine/responder.go::replayCachedResponse",
+        "break": "line 166: \"!carriesSKPayload(msg)\" -\u003e \"!carriesSKPayload(msg) \u0026\u0026 false\"",
+        "seconds": 16,
+        "green": "ok  \tgithub.com/ze-software/ze/internal/component/ike/engine\t0.063s"
+      },
+      {
+        "producer": "internal/component/ike/engine/responder.go::replayCachedResponse",
+        "break": "line 177: \"sa.peerEndpoint == nil || !sameUDPEndpoint(sa.peerEndpoint, pkt.RemoteAddr)\" -\u003e \"false\"",
+        "seconds": 16,
+        "green": "ok  \tgithub.com/ze-software/ze/internal/component/ike/engine\t0.068s"
+      }
+    ]
   },
   {
     "rid": "RFC7296-2.1-3",
@@ -20,6 +41,28 @@
     "producer": "internal/component/ike/engine/responder.go::replayCachedResponse",
     "producer-sha": "ac495c3e1e0a75c2",
     "break": "line 167: \"!sa.cachedReplayAllowed()\" -\u003e \"!sa.cachedReplayAllowed() || true\""
+  },
+  {
+    "rid": "RFC7296-2.1-3",
+    "polarity": "negative",
+    "unit": "internal/component/ike/engine/rfc7296_established_reply_test.go::TestRFC7296ForgedRepeatFromAnotherSourceDrawsNothing",
+    "unit-sha": "082817da7de982b0",
+    "claim-sha": "a73e517e3a07807e",
+    "route": "mutant",
+    "producer": "internal/component/ike/engine/sa.go::sameUDPEndpoint",
+    "producer-sha": "1575c68d2ca93403",
+    "break": "line 858: \"a.Port == b.Port \u0026\u0026 a.IP.Equal(b.IP)\" -\u003e \"true\""
+  },
+  {
+    "rid": "RFC7296-2.1-3",
+    "polarity": "negative",
+    "unit": "internal/component/ike/engine/rfc7296_reply_address_linux_test.go::TestRFC7296ForgedRepeatFromAnotherAddressDrawsNothing",
+    "unit-sha": "022fdd6dc267ccb8",
+    "claim-sha": "c9171e9dadf085f4",
+    "route": "mutant",
+    "producer": "internal/component/ike/engine/sa.go::sameUDPEndpoint",
+    "producer-sha": "1575c68d2ca93403",
+    "break": "line 858: \"a.Port == b.Port \u0026\u0026 a.IP.Equal(b.IP)\" -\u003e \"a.Port == b.Port\""
   },
   {
     "rid": "RFC7296-2.1-3",

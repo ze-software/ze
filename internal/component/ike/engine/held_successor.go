@@ -57,9 +57,9 @@ func (ps *PeerSession) handleHeldSuccessorInbound(sa *SA, msg *wire.Message, pkt
 	// ExpectedMsgID one past its own request (finishResponderEstablish).
 	switch classifyInbound(sa, msg.Header.MessageID, false, nil) {
 	case inboundRetransmit:
-		// replayCachedResponse carries the two guards RFC 7296 Section 2.4 requires of an
+		// replayCachedResponse carries the guards RFC 7296 Section 2.4 requires of an
 		// answer drawn by a message nobody authenticated yet.
-		replayCachedResponse(sa, msg, pkt, tr, log)
+		replayCachedResponse(sa, msg, pkt, tr, suppressedHeldSuccessorUnauthenticated, log)
 		return true
 	case inboundInvalid:
 		// An out-of-window request draws INVALID_MESSAGE_ID on an owned SA, which is a

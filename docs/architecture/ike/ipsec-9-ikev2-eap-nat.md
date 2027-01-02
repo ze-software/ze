@@ -462,6 +462,42 @@ charon: in 5.9.14 `update_hosts` (`src/libcharon/sa/ike_sa.c`) calls
 when the peer is behind a NAT (`COND_NAT_THERE`), the case in which this node is
 not (read 2026-10-21).
 
+Adoption decides where Ze's own requests and ESP go. It does not decide where a
+response goes. RFC 7296 Section 2.11: an implementation "MUST respond to the address
+and port from which the request was received." On an established SA Ze sends every
+response to the source of its request, from the address and port the request arrived
+on, also when it does not adopt that source. Ze answers three kinds of request without
+an adoption:
+
+- a repeated request, such as the one a peer sends from its new port because the
+  answer to the first one went to a binding the NAT has lost
+- a new request while this node is behind a NAT, or with MOBIKE
+- a request that authenticates and whose payloads do not parse
+
+`handleOwnedInbound` records the source, the arrival address and the arrival socket
+while it handles the request, and `sendRaw` reads that tuple for a message with the
+Response flag. A request of Ze's own, INVALID_MESSAGE_ID included, goes to the stored
+endpoint.
+
+A repeat draws the cached response and is not run again, so it moves no endpoint and no
+Child SA. A repeat from the stored endpoint is answered without a decrypt. One from
+any other source must authenticate first. Without that check, a forger who saw one
+header could have the cached response sent to a victim. A repeat that fails the check
+draws nothing and counts one unauthenticated drop. `replayCachedResponse` holds the
+same check for a held successor, for an SA its owner loop has not adopted yet, and
+for a repeat during EAP or between two authentication rounds. Without MOBIKE no
+endpoint is stored at that time, so every such repeat must authenticate. With MOBIKE,
+Ze has stored the source of the first IKE_AUTH, and it answers a repeat from there
+without the check. That is harmless, because that source came from a message that
+decrypted. An attacker who replays a whole captured request from a false address still
+draws the cached response, and the limit on repeats (`cachedReplayAllowed`) bounds how
+often. With MOBIKE, every repeat on an
+owned SA authenticates, and one whose payloads do not parse draws nothing, because Ze
+cannot check its `NO_NATS_ALLOWED`.
+
+<!-- source: internal/component/ike/engine/inbound.go -- handleOwnedInbound -->
+<!-- source: internal/component/ike/engine/established.go -- sendRaw -->
+<!-- source: internal/component/ike/engine/responder.go -- replayCachedResponse -->
 <!-- source: internal/component/ike/engine/rebind.go -- rebindChildSAs -->
 <!-- source: internal/component/ike/engine/sa.go -- adoptAuthenticatedEndpoint -->
 <!-- source: internal/component/ike/engine/established.go -- serviceChildRekeyTrigger -->

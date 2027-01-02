@@ -793,9 +793,10 @@ catch-all DISCARD (`vpn ipsec unmatched`, discard by default) it fails with EPER
 so a moved initiator would never send `UPDATE_SA_ADDRESSES`
 (`TestMOBIKERouteSourceUnderTheCatchAllDiscard`).
 
-Authenticated reply tuples are transient. A valid request receives its answer at
-the observed source, but an ordinary packet cannot replace the stored MOBIKE
-endpoint. `NO_NATS_ALLOWED` is checked against the actual IP addresses and UDP
+Reply tuples are transient, with MOBIKE and without it. A valid request receives its
+answer at the observed source (`docs/architecture/ike/ipsec-9-ikev2-eap-nat.md`, "The
+rebind: a NAT that moves the peer after establishment"), but an ordinary packet cannot
+replace the stored MOBIKE endpoint. `NO_NATS_ALLOWED` is checked against the actual IP addresses and UDP
 ports before address updates, Deletes or other state changes. A mismatch receives
 `UNEXPECTED_NAT_DETECTED`; none of the protected tuple is adopted.
 

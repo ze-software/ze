@@ -1,0 +1,21 @@
+{
+  "note": "First judgment 2027-01-02 by reading the tree, no test and no break run by the auditor. RFC 7296 Section 2.1: 'The responder MUST never retransmit a response unless it receives a retransmission of the request.' The same section says that a retransmission MUST be bitwise identical, and that the initiator's SPI is not sufficient to recognize a repeated IKE_SA_INIT. DEFECT: in StateSAInitReceived, handleResponderInbound calls resendResponderSAInit for any IKE_SA_INIT that carries the initiator SPI of a half-open SA. Nothing compares it with sa.InitiatorSAInitMsg, which the SA keeps. A different IKE_SA_INIT, or a bare 28-octet header from any address, draws the whole cached response at the source it claims, without the SK check, the authentication or the per-SA rate limit that replayCachedResponse has. Two peers behind one NAT with the same SPI meet it too. Proven: on an owned SA a duplicate draws the cached bytes and an out-of-window request draws no response; during EAP a duplicate does and an unprotected header does not; a forged repeat from another port or address draws nothing on an owned SA, a held successor and an SA not adopted yet, and the intact repeat is answered. The records break the right guards. No timer resends a response. MISSING: both polarities for resendResponderSAInit, and for the MOBIKE arm (replyToMobikeRetransmit), whose authentication no test tagged for this row breaks. Limit of the claim: a forged packet with an Encrypted payload at the cached Message ID, from the stored endpoint's own address, still draws the cached response there, by design. Smallest closure: answer only when the datagram equals sa.InitiatorSAInitMsg, and a test that sends the same IKE_SA_INIT (answered), then one with another nonce and the same SPI (silence, with a sentinel); and a forged repeat on erpOwned with MOBIKE enabled.",
+  "requirement_sha": "66105d53028e162c",
+  "tests": {
+    "internal/component/ike/engine/rfc7296_eap_retransmit_test.go::TestEapRtxMidEAPReplayRefusesUnprotected": "295e063c80795cde",
+    "internal/component/ike/engine/rfc7296_eap_retransmit_test.go::TestEapRtxResponderReplaysCachedResponseMidEAP": "295e063c80795cde",
+    "internal/component/ike/engine/rfc7296_established_reply_test.go::TestRFC7296ForgedRepeatFromAnotherSourceDrawsNothing": "28a130a18d64a6e0",
+    "internal/component/ike/engine/rfc7296_reply_address_linux_test.go::TestRFC7296ForgedRepeatFromAnotherAddressDrawsNothing": "938fce9976a421a8",
+    "internal/component/ike/engine/rfc7296_retransmit_test.go::TestRtxResponderReplaysCachedResponseOnlyForDuplicate": "4cb1e40372fb4b30",
+    "internal/component/ike/engine/rfc7296_retransmit_test.go::TestRtxResponderReplaysCachedResponseOnlyForDuplicate#2": "4cb1e40372fb4b30"
+  },
+  "units": {
+    "internal/component/ike/engine/rfc7296_eap_retransmit_test.go::TestEapRtxMidEAPReplayRefusesUnprotected": "0883e7cbe65f2c48",
+    "internal/component/ike/engine/rfc7296_eap_retransmit_test.go::TestEapRtxResponderReplaysCachedResponseMidEAP": "8ee29aaf0b5ed24d",
+    "internal/component/ike/engine/rfc7296_established_reply_test.go::TestRFC7296ForgedRepeatFromAnotherSourceDrawsNothing": "3d3897e46bed7b83",
+    "internal/component/ike/engine/rfc7296_reply_address_linux_test.go::TestRFC7296ForgedRepeatFromAnotherAddressDrawsNothing": "e31fe2f287fa083a",
+    "internal/component/ike/engine/rfc7296_retransmit_test.go::TestRtxResponderReplaysCachedResponseOnlyForDuplicate": "4862c22675e6b396",
+    "internal/component/ike/engine/rfc7296_retransmit_test.go::TestRtxResponderReplaysCachedResponseOnlyForDuplicate#2": "4862c22675e6b396"
+  },
+  "verdict": "weak"
+}

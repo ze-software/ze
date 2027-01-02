@@ -1,0 +1,15 @@
+{
+  "note": "First judgment 2027-01-02 by reading the tree, no test and no break run by the auditor. RFC 7296 Section 2.11: 'It MUST specify the address and port at which the request was received as the source address and port in the response.' DEFECT: sendInvalidIKESPI (notify_error.go) answers with tr.Send, which passes no source, and ignores pkt.LocalAddr. The port-4500 socket listens on the wildcard when the NAT-T socket is shared (openPair, apply.go), so on a router with several addresses the kernel's route picks the source address of that response. SendFrom's own contract says that response callers MUST pass Packet.LocalAddr. Every other response passes the arrival address. Proven: the PORT half, for a new and a repeated request on an established SA (sendRaw) and for a repeated IKE_SA_INIT. MISSING: the ADDRESS half has no test tagged for this row. TestMobikeNoNATsReplyUsesReceivedDestination reads it on a wildcard socket for sendRaw, under another row. The handshake responses take sa.replyLocal or pkt.LocalAddr at each sender (handleSAInitRequest, sendSAInitNotifyRaw, startResponderEAP, sendResponderEAP, answerFirstAuthExchange, finishResponderEstablish, respondAuthError, sendAuthFailed, replayCachedResponse), and nil in its place leaves every tagged test green. The negative, TestNattReplyRefusesWithoutADestination, shows only that a reply with no socket or no destination reports an error. That is not the boundary of this clause. Smallest closure: fix sendInvalidIKESPI, then a Linux test with Ze on 0.0.0.0 and a request sent to 127.0.0.2, which requires 127.0.0.2 as the source of the out-of-SA answer and of each handshake response, and tag the MOBIKE test for the established half.",
+  "requirement_sha": "121f36898cb18c78",
+  "tests": {
+    "internal/component/ike/engine/rfc7296_established_reply_test.go::TestRFC7296EstablishedResponseLeavesFromTheArrivalSocket": "28a130a18d64a6e0",
+    "internal/component/ike/engine/rfc7296_natt_test.go::TestNattReplyLeavesFromTheArrivalSocket": "7038ac17929a1b50",
+    "internal/component/ike/engine/rfc7296_natt_test.go::TestNattReplyRefusesWithoutADestination": "7038ac17929a1b50"
+  },
+  "units": {
+    "internal/component/ike/engine/rfc7296_established_reply_test.go::TestRFC7296EstablishedResponseLeavesFromTheArrivalSocket": "2bc941893ed9bde4",
+    "internal/component/ike/engine/rfc7296_natt_test.go::TestNattReplyLeavesFromTheArrivalSocket": "e80c6a22c7a71fcd",
+    "internal/component/ike/engine/rfc7296_natt_test.go::TestNattReplyRefusesWithoutADestination": "17f59e4a3152c7e1"
+  },
+  "verdict": "weak"
+}

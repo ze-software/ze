@@ -65,6 +65,17 @@ func (ps *PeerSession) handleOwnedInbound(sa *SA, pkt transport.Packet, tr *tran
 	}
 
 	isResponse := msg.Header.Flags&wire.FlagResponse != 0
+	// RFC 7296 Section 2.11: an implementation "MUST respond to the address and port from
+	// which the request was received. It MUST specify the address and port at which the
+	// request was received as the source address and port in the response."
+	//
+	// sendRaw reads this tuple for a response alone, so a request of Ze's own still goes to
+	// the stored endpoint. The source is only a claim here: every answer below is sent after
+	// the request authenticated, or goes to the endpoint already stored.
+	if !isResponse {
+		sa.replyLocal, sa.replyRemote, sa.replyNATT = pkt.LocalAddr, pkt.RemoteAddr, pkt.NATT
+		defer func() { sa.replyLocal, sa.replyRemote, sa.replyNATT = nil, nil, false }()
+	}
 	switch classifyInbound(sa, msg.Header.MessageID, isResponse, ps.pendingRekey) {
 	case inboundRetransmit:
 		// RFC 7296 §2.3: a duplicate request is answered from cache, not reprocessed.
@@ -83,9 +94,8 @@ func (ps *PeerSession) handleOwnedInbound(sa *SA, pkt transport.Packet, tr *tran
 		//
 		// Every genuine post-IKE_AUTH request is protected (RFC 7296 Section 1.4), so
 		// the presence of an Encrypted payload separates a real retransmission from a
-		// forgery. The test is structural and needs no key material. A full decrypt is
-		// not an option here, because the cache exists precisely so a duplicate is never
-		// decrypted twice.
+		// forgery. The test is structural and needs no key material, so it runs before
+		// anything is decrypted.
 		if !carriesSKPayload(&msg) {
 			log.Debug("ike: unprotected message at the cached message id, not answered",
 				"peer", ps.peerName, "msgid", msg.Header.MessageID)
@@ -133,6 +143,20 @@ func (ps *PeerSession) handleOwnedInbound(sa *SA, pkt transport.Packet, tr *tran
 				replyToMobikeRetransmit(sa, pkt, inner, msg.Header.MessageID, msg.Header.ExchangeType, tr, log)
 			}
 			return ownedOutcome{}
+		}
+		// RFC 7296 Section 2.4: "Implementations MUST limit the rate at which they take
+		// actions based on unprotected messages."
+		//
+		// The cached response goes to the source this datagram claims. From the stored
+		// endpoint, that is where the peer already is. From any other source the repeat
+		// must authenticate first, or a forger aims the response at a victim.
+		if pkt.RemoteAddr != nil && (sa.peerEndpoint == nil || !sameUDPEndpoint(sa.peerEndpoint, pkt.RemoteAddr)) {
+			// An error (errInnerParse) marks the repeat of a request Ze refused because its
+			// payloads do not parse. It authenticated, so it draws that refusal again.
+			_, dropped, _ := openProtected(sa, &msg, pkt.Data, suppressedUnauthenticatedEstablished, log) //nolint:errcheck // only a drop stops the answer
+			if dropped {
+				return ownedOutcome{}
+			}
 		}
 		if sa.lastResponseSet {
 			sendRaw(sa, tr, sa.lastResponse, log)
@@ -239,8 +263,6 @@ func (ps *PeerSession) handleOwnedInbound(sa *SA, pkt transport.Packet, tr *tran
 		return ownedOutcome{}
 	}
 	if !isResponse && sa.mobike.enabled {
-		sa.replyLocal, sa.replyRemote, sa.replyNATT = pkt.LocalAddr, pkt.RemoteAddr, pkt.NATT
-		defer func() { sa.replyLocal, sa.replyRemote, sa.replyNATT = nil, nil, false }()
 		if notify := validateMobikeRequest(sa, inner, pkt.RemoteAddr, pkt.LocalAddr); notify != 0 {
 			// RFC 4555 Section 3.9: after UNEXPECTED_NAT_DETECTED the responder
 			// "MUST NOT use the contents of the NO_NATS_ALLOWED notification for
@@ -270,14 +292,15 @@ func (ps *PeerSession) handleOwnedInbound(sa *SA, pkt transport.Packet, tr *tran
 	// applied the Message ID window. Both preconditions of adoptAuthenticatedEndpoint
 	// therefore hold HERE and nowhere earlier in this function.
 	//
-	// The inboundRetransmit arm compared a Message ID and decrypted nothing. The
+	// The inboundRetransmit arm answers a repeat, which the window already passed. The
 	// inboundInvalid arm decrypts a response the window already refused, which RFC
 	// 7296 Section 2.23 calls out as replayable.
 	//
-	// This is what sends an established-SA response to the address and port the
-	// request came from (RFC 7296 Section 2.11). sendRaw reads the endpoint stored
-	// here. An UNAUTHENTICATED datagram never reaches this line, so it never moves
-	// the peer.
+	// This is not what sends the response to the address and port the request came from:
+	// the reply tuple recorded at the top does that (RFC 7296 Section 2.11), also when the
+	// source is not adopted here. The endpoint stored here is where the requests of Ze's
+	// own go from now on, and the Child SAs with them. An UNAUTHENTICATED datagram never
+	// reaches this line, so it never moves the peer.
 	oldEndpoint := sa.peerEndpoint
 	if sa.adoptAuthenticatedEndpoint(pkt.RemoteAddr, pkt.NATT, log) {
 		// The installed Child SAs still encapsulate to the old endpoint. RFC 3948 Section 2.1

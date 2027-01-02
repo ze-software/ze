@@ -1,5 +1,6 @@
 // Design: docs/architecture/testing/interop.md -- the port-translated NAT scenarios and the rebind step.
 // Related: nat.go -- the nat.conf port column and natPortRule.
+// Related: natrepeat.go -- the request strongSwan repeats across natRebind.
 // Related: checkers.go -- the scenario registry these checkers join.
 // RFC: standards/rfc/short/rfc3948.md -- RFC3948-2.1-2, the encapsulation ports follow IKE.
 package ipsec
@@ -239,9 +240,7 @@ func (l *scenarioLab) natRebind(ctx context.Context) error {
 	if _, err := conntrackDeletedCount(flushed); err != nil {
 		return fmt.Errorf("flush the NAT box's UDP conntrack entries: %w", err)
 	}
-	var list textbuf.Buffer
-	list.Str("conntrack -L -p udp -s ").Str(swanIP).Str(" --sport 4500 2>&1; echo conntrack-exit=$?")
-	listing, err := l.exec(ctx, natPeer, "sh", "-c", list.String())
+	listing, err := l.natFlowListing(ctx)
 	if err != nil {
 		return fmt.Errorf("list the NAT box's UDP conntrack entries after the flush: %w", err)
 	}
@@ -253,6 +252,14 @@ func (l *scenarioLab) natRebind(ctx context.Context) error {
 		return fmt.Errorf("the NAT box still maps strongSwan's UDP 4500 to port %d after the flush, so the remap cannot take effect: %s", natFirstPort, stale)
 	}
 	return nil
+}
+
+// natFlowListing lists the box's conntrack entries for what strongSwan sends from UDP
+// 4500, with conntrack's exit status in the answer, as in natRebind's flush.
+func (l *scenarioLab) natFlowListing(ctx context.Context) (string, error) {
+	var list textbuf.Buffer
+	list.Str("conntrack -L -p udp -s ").Str(swanIP).Str(" --sport 4500 2>&1; echo conntrack-exit=$?")
+	return l.exec(ctx, natPeer, "sh", "-c", list.String())
 }
 
 // conntrackDeletedPattern reads the count conntrack prints after a delete.
@@ -269,15 +276,21 @@ func conntrackDeletedCount(answer string) (int, error) {
 }
 
 // conntrackStaleMapping answers the first line of a `conntrack -L` listing whose
-// reply tuple still targets natFirstPort, or "" when none does. A listing without
-// conntrack's closing summary is an error: the listing did not run.
+// reply tuple still targets natFirstPort, or "" when none does.
 func conntrackStaleMapping(listing string) (string, error) {
+	return conntrackMapping(listing, natFirstPort)
+}
+
+// conntrackMapping answers the first line of a `conntrack -L` listing whose reply tuple
+// targets port, or "" when none does. A listing without conntrack's closing summary is
+// an error: the listing did not run.
+func conntrackMapping(listing string, port uint16) (string, error) {
 	if !strings.Contains(listing, "flow entries have been shown") {
 		return "", fmt.Errorf("conntrack printed no listing summary, so the listing did not run: %q", strings.TrimSpace(listing))
 	}
 	var tb textbuf.Buffer
 	// String drains the buffer, so it is read once, here.
-	want := tb.Str("dport=").Str(strconv.Itoa(int(natFirstPort))).Byte(' ').String()
+	want := tb.Str("dport=").Str(strconv.Itoa(int(port))).Byte(' ').String()
 	for line := range strings.SplitSeq(listing, "\n") {
 		if strings.Contains(line+" ", want) {
 			return strings.TrimSpace(line), nil

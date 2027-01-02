@@ -101,25 +101,14 @@ func nttSourcePortOf(t *testing.T, peerTr *transport.UDPTransport) (int, []byte)
 	return 0, nil
 }
 
-// VALIDATES: an established SA answers an authenticated request at the address AND
-// port that request came from, and it keeps answering there afterwards, rather than
-// at the configured remote on port 500.
-// PREVENTS: sendRaw resolving sa.PeerCfg.RemoteAddress for every established-path
-// send, which discards the observed port and breaks every peer behind a
-// port-translating NAT.
+// VALIDATES: after an authenticated request, the SA stores the address and port that
+// request came from, and remoteUDPAddr resolves to them rather than to the configured
+// remote on port 500.
+// PREVENTS: every later request of Ze's own going to the configured remote, which discards
+// the observed port and misses every peer behind a port-translating NAT.
 //
-// RFC requirement: RFC7296-2.11-2 positive
-//
-// TWO PRODUCERS carry this obligation. The assertion covers the observable both
-// name.
-//
-// RFC 7296 Section 2.11 (rfc/full/rfc7296.txt:2591-2592): an implementation
-// "MUST respond to the address and port from which the request was received."
-//
-// RFC 7296 Section 2.23 (rfc/full/rfc7296.txt:3519-3521) states it again:
-// "responses MUST be sent to the port from whence they came."
-// It gives the reason too. A NAT reads the port numbers of inbound packets to select
-// the internal node.
+// It reads the SA and no socket, so it says nothing about where the response to this
+// request goes. TestRFC7296ReplyLandsOnTheRequestSourcePort reads that response.
 //
 // The odd source port is the whole point. A test whose peer sits on 500 or 4500
 // passes for an implementation that ignores the observed port.
@@ -182,11 +171,12 @@ func TestNattRepliesToTheObservedSourcePort(t *testing.T) {
 // drop and leaves the stored endpoint and remoteUDPAddr where the authenticated request
 // put them. The same request with its checksum intact then moves the stored endpoint to
 // that address and port. A forgery at the Message ID already answered leaves both in
-// place too, and is not counted, because no integrity check judges it.
+// place too, and is counted as one unauthenticated drop.
 //
 // The adoption therefore sits AFTER openProtected and AFTER the Message ID window. The
 // "next" packet clears the window, so the integrity check alone refuses it. The
-// "answered" one takes the cached-response branch, which decrypts nothing here.
+// "answered" one takes the cached-response branch, which checks the integrity of a
+// repeat from another source before it answers, and which adopts nothing.
 func TestNattUnauthenticatedPacketDoesNotMoveTheEndpoint(t *testing.T) {
 	log := slogutil.DiscardLogger()
 	ini, resp, ps := establishPSK(t)
@@ -218,7 +208,7 @@ func TestNattUnauthenticatedPacketDoesNotMoveTheEndpoint(t *testing.T) {
 		class   inboundClass
 		drops   uint64
 	}{
-		{"answered Message ID", req, inboundRetransmit, 0},
+		{"answered Message ID", req, inboundRetransmit, 1},
 		{"next Message ID", next, inboundNewRequest, 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
