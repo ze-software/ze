@@ -431,6 +431,13 @@ type DeclareRegistrationInput struct {
 	// DriftSubsystems names the dataplane drift subsystems this plugin inspects
 	// when the daemon invokes ze-plugin-callback:drift-check.
 	DriftSubsystems []string `json:"drift-subsystems,omitempty"`
+	// ManualDriftSubsystems names the subset of DriftSubsystems whose check
+	// disrupts packet forwarding (for example by holding VPP's worker barrier)
+	// and therefore MUST NOT run in automatic or general sweeps (background
+	// monitor, show doctor, support archive, or bare show system drift). Each
+	// key MUST appear in DriftSubsystems; its value states the forwarding
+	// impact shown to the operator (1..256 chars).
+	ManualDriftSubsystems map[string]string `json:"manual-drift-subsystems,omitempty"`
 	// ResolverCaches names the resolver caches (rpc.ResolverCachePeeringDB,
 	// ResolverCacheIRR, ResolverCacheCymru) this plugin holds clients for. The
 	// engine asks it to clear each one through MethodResolverCacheClear when
@@ -2218,7 +2225,9 @@ const (
 
 // SessionRoute is the hub-resolved egress route snapshot for the committing
 // session's remote peer address. Unresolved fields are omitted when the route
-// table cannot determine them.
+// table cannot determine them; an absent RouteProtocol means nobody could tell
+// which protocol owns the route, so each check judges the change by the
+// remaining fields as if the route were its own.
 type SessionRoute struct {
 	EgressInterface string `json:"egress-interface,omitempty"`
 	VRF             string `json:"vrf,omitempty"`
