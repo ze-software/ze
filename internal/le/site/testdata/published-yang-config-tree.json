@@ -11593,7 +11593,7 @@
           {
             "children": [
               {
-                "description": "Each entry is a kernel interface name. The flowtable takes flows from those\ninterfaces alone, and a flowtable that names none takes nothing.",
+                "description": "Each entry is an interface of your configuration. The flowtable takes flows from those\ninterfaces alone, and a flowtable that names none takes nothing.",
                 "kind": "leaf-list",
                 "name": "device",
                 "short-help": "Devices for offload",
@@ -25884,10 +25884,10 @@
       {
         "children": [
           {
-            "description": "Give one exact Linux interface name (1 to 15 bytes) per entry.\nWildcards with '*' are refused here. Groups cannot include other groups.",
+            "description": "Give one interface name of your configuration (1 to 15 bytes) per entry.\nWildcards with '*' are refused here. Groups cannot include other groups.",
             "kind": "leaf-list",
             "name": "interface",
-            "short-help": "List exact Linux interface names (1 to 15 bytes, no wildcard).",
+            "short-help": "List exact names of your interfaces (1 to 15 bytes, no wildcard).",
             "source": "config",
             "type": "interface-member"
           }
@@ -25895,7 +25895,7 @@
         "description": "Use @name on an interface match leaf to include the group's interfaces.\nYou can reserve an empty group and add members later before referencing it.",
         "kind": "list[name]",
         "name": "interface-group",
-        "short-help": "Name a group of exact Linux interface names.",
+        "short-help": "Name a group of interfaces of the configuration.",
         "source": "config"
       },
       {

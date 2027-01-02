@@ -76,7 +76,8 @@ module ze-policy-conf {
             type member-token;
         }
         ze:reference "policy-interface-group";
-        description "A Linux interface name, a trailing '*' wildcard on a match leaf, or an @group reference.
+        description "The name of an interface in your configuration, a trailing '*' wildcard on a match leaf, or an @group reference.
+                     A wildcard is compared with the names that the system gives its devices.
                      An interface group's own interface list holds exact names and cannot reference another group.";
     }
 
@@ -310,7 +311,7 @@ module ze-policy-conf {
             key "name";
             description "Use @name on an interface match leaf to include the group's interfaces.
                          You can reserve an empty group and add members later before referencing it.";
-            ze:help "Name a group of exact Linux interface names.";
+            ze:help "Name a group of interfaces of the configuration.";
             leaf name {
                 type string;
                 description "Start with an ASCII letter or digit. The remaining characters
@@ -320,9 +321,9 @@ module ze-policy-conf {
             leaf-list interface {
                 type interface-member;
                 ordered-by user;
-                description "Give one exact Linux interface name (1 to 15 bytes) per entry.
+                description "Give one interface name of your configuration (1 to 15 bytes) per entry.
                              Wildcards with '*' are refused here. Groups cannot include other groups.";
-                ze:help "List exact Linux interface names (1 to 15 bytes, no wildcard).";
+                ze:help "List exact names of your interfaces (1 to 15 bytes, no wildcard).";
             }
         }
 

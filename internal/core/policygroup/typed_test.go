@@ -385,3 +385,27 @@ func TestResolveTypedGroups(t *testing.T) {
 		t.Fatalf("ResolveMACGroup undelivered = %v", err)
 	}
 }
+
+// TestInterfaceNameRefusalsNameNoSystemDevice proves that a refused interface name is explained
+// with names of the configuration.
+//
+// PREVENTS: an error that asks for a Linux interface name, or that offers eth0. Ze takes the
+// names that the operator gives the interfaces.
+func TestInterfaceNameRefusalsNameNoSystemDevice(t *testing.T) {
+	for _, bad := range []string{"", "*", "up\x00link", "up*link", "a-name-of-more-than-15"} {
+		for what, err := range map[string]error{
+			"group member": CheckInterfaceEntry("policy interface-group uplinks interface", bad),
+			"match":        CheckInterfaceMatchLiteral("when input-interface", bad),
+		} {
+			refusal, ok := errors.AsType[*opererr.Error](err)
+			if !ok {
+				t.Fatalf("%s %q: %v is no refusal with a fix", what, bad, err)
+			}
+			for _, name := range []string{"eth", "Linux interface name"} {
+				if strings.Contains(refusal.Why()+refusal.Fix(), name) {
+					t.Errorf("%s %q: why %q, fix %q: both must not say %q", what, bad, refusal.Why(), refusal.Fix(), name)
+				}
+			}
+		}
+	}
+}

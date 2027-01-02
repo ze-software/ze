@@ -1092,7 +1092,7 @@ module ze-firewall-conf {
 
                 leaf-list device {
                     type string;
-                    description "Each entry is a kernel interface name. The flowtable takes flows from those
+                    description "Each entry is an interface of your configuration. The flowtable takes flows from those
                         interfaces alone, and a flowtable that names none takes nothing.";
                     ze:help "Devices for offload";
                 }

@@ -39,13 +39,14 @@ module ze-firewall-irr {
                         length "1..15";
                         pattern '[a-zA-Z0-9._-]+';
                     }
-                    description "Ze matches the input interface by this name in the nftables
-                                 rule, so a name no interface carries filters nothing. The
+                    description "The name of an interface in your configuration. Ze filters
+                                 what comes in on the network card of that interface, so a
+                                 name that no interface has filters nothing. The
                                  15-character limit is the kernel limit on an interface name. A
                                  binding whose AS-SET resolved to no prefix produces no rule at
                                  all, and Ze logs a warning that names the interface.";
-                    ze:help "Interface name (e.g. eth1, bond0.100).
-                             Must match the kernel interface name exactly.";
+                    ze:help "Name of the interface to filter, as in your configuration
+                             (e.g. uplink).";
                 }
 
                 leaf source-as-set {

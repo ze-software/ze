@@ -1528,7 +1528,7 @@ func (s Set) validateIfnameElements() error {
 	if s.Flags&SetFlagInterval != 0 {
 		return opererr.New(
 			tb.Reset().Str("firewall set ").Quoted(s.Name).Str(" combines type ifname with flags-interval").String(),
-			"Interface name sets match exact Linux interface names in a hash set and do not support interval ranges.",
+			"Interface name sets match exact interface names in a hash set and do not support interval ranges.",
 			tb.Reset().Str("remove flags-interval; from set ").Str(s.Name).String(),
 		)
 	}
@@ -1536,21 +1536,21 @@ func (s Set) validateIfnameElements() error {
 		if elem.Value == "" {
 			return opererr.New(
 				tb.Reset().Str("firewall set ").Quoted(s.Name).Str(" contains an empty interface name element").String(),
-				"Every element of an ifname set must name a Linux network interface (1-15 bytes).",
+				"Every element of an ifname set must name an interface (1 to 15 bytes).",
 				tb.Reset().Str("remove the empty element from set ").Str(s.Name).String(),
 			)
 		}
 		if len(elem.Value) > ifaceNameMaxLen {
 			return opererr.New(
 				tb.Reset().Str("firewall set ").Quoted(s.Name).Str(" element ").Quoted(elem.Value).Str(" exceeds the 15-byte Linux IFNAMSIZ limit").String(),
-				"Linux interface names are at most 15 bytes plus NUL (IFNAMSIZ=16), so longer names would be truncated in nftables.",
-				tb.Reset().Str("replace element ").Str(elem.Value).Str(" in set ").Str(s.Name).Str(" with a valid Linux interface name (at most 15 bytes)").String(),
+				"Interface names are at most 15 bytes long, and nftables would cut a longer one.",
+				tb.Reset().Str("replace element ").Str(elem.Value).Str(" in set ").Str(s.Name).Str(" with the name of an interface (at most 15 bytes)").String(),
 			)
 		}
 		if strings.IndexByte(elem.Value, 0) >= 0 {
 			return opererr.New(
 				tb.Reset().Str("firewall set ").Quoted(s.Name).Str(" element ").Quoted(elem.Value).Str(" contains a NUL byte").String(),
-				"Linux interface names cannot contain NUL bytes.",
+				"Interface names cannot contain NUL bytes.",
 				tb.Reset().Str("remove the invalid interface name from set ").Str(s.Name).String(),
 			)
 		}

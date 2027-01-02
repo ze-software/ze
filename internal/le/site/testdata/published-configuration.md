@@ -2834,7 +2834,7 @@ Ze-managed nftables firewall tables. Table names are bare in config, and the com
   - **flowtable <name>** `list`: Hardware offload flowtable, which is nftables-specific.
     Hardware offload flowtable. The flowtable is nftables-specific. The VPP dataplane is itself the fast path, and it does not expose a flowtable surface.
     - **device** `string[]`: Devices for offload
-      Each entry is a kernel interface name. The flowtable takes flows from those interfaces alone, and a flowtable that names none takes nothing.
+      Each entry is an interface of your configuration. The flowtable takes flows from those interfaces alone, and a flowtable that names none takes nothing.
     - **hook** `chain-hook`: Hook point, which MUST be ingress.
       The leaf takes the chain-hook type, so the parser accepts every hook name. Apply refuses each one except ingress and names the value it read.
       - `egress`: Egress hook (netdev)
@@ -6323,10 +6323,10 @@ Each filter type is a list that its plugin adds through an augment and marks ze:
     - `tear-down`: Close the session with a BGP NOTIFICATION when a received UPDATE carries the family.
   - **family** `address-family`: Address family to match, for example ipv4/flowspec.
     Ze treats an UPDATE with no MP_REACH attribute and no MP_UNREACH attribute as ipv4/unicast.
-- **interface-group <name>** `list`: Name a group of exact Linux interface names.
+- **interface-group <name>** `list`: Name a group of interfaces of the configuration.
   Use @name on an interface match leaf to include the group's interfaces. You can reserve an empty group and add members later before referencing it.
-  - **interface** `interface-member[]`: List exact Linux interface names (1 to 15 bytes, no wildcard).
-    Give one exact Linux interface name (1 to 15 bytes) per entry. Wildcards with '*' are refused here. Groups cannot include other groups.
+  - **interface** `interface-member[]`: List exact names of your interfaces (1 to 15 bytes, no wildcard).
+    Give one interface name of your configuration (1 to 15 bytes) per entry. Wildcards with '*' are refused here. Groups cannot include other groups.
 - **loop-detection <name>** `list`: Named loop detection filter instance.
   The instance configures AS loop detection and cluster-list loop detection, for each peer that references it.
   - **allow-own-as** `uint8`: Own-AS occurrences permitted in AS_PATH before ze rejects the route.

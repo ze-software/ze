@@ -399,8 +399,8 @@ func refuseNonStringOutputInterface(table, chain, term string) error {
 	path := termWhenLeafPath(table, chain, term, leafOutputInterface)
 	return opererr.New(
 		path+" is not an interface name string",
-		"the output-interface match must be a Linux interface name, a trailing '*' wildcard, or @interface-group",
-		"set "+path+" eth0",
+		"the output-interface match must be the name of an interface, a trailing '*' wildcard, or @interface-group",
+		"set "+path+" uplink",
 	)
 }
 

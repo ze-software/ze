@@ -360,14 +360,14 @@ func checkSortedDisjointPortRanges(leaf, text string, ranges []PortRange) error 
 	return nil
 }
 
-// CheckInterfaceEntry validates one exact Linux interface name inside a policy
+// CheckInterfaceEntry validates one exact interface name inside a policy
 // interface-group: 1 to 15 bytes, no NUL byte, and no '*' wildcard.
 func CheckInterfaceEntry(leaf, text string) error {
 	if text == "" {
 		var tb textbuf.Buffer
 		return opererr.New(
 			tb.Str(leaf).Str(" contains an empty interface name").String(),
-			"Every interface group member must be a Linux interface name (1 to 15 bytes).",
+			"Every interface group member must be the name of an interface (1 to 15 bytes).",
 			tb.Reset().Str(deleteCmdPrefix).Str(leaf).Str(` ""`).String(),
 		)
 	}
@@ -375,7 +375,7 @@ func CheckInterfaceEntry(leaf, text string) error {
 		var tb textbuf.Buffer
 		return opererr.New(
 			tb.Str(leaf).Str(" member ").Quoted(text).Str(" contains a NUL byte").String(),
-			"Linux interface names cannot contain NUL bytes.",
+			"Interface names cannot contain NUL bytes.",
 			tb.Reset().Str(deleteCmdPrefix).Str(leaf).Byte(' ').Str(configtext.QuoteCommandWord(text)).String(),
 		)
 	}
@@ -383,7 +383,7 @@ func CheckInterfaceEntry(leaf, text string) error {
 		var tb textbuf.Buffer
 		return opererr.New(
 			tb.Str(leaf).Str(" member ").Quoted(text).Str(" contains a '*' wildcard").String(),
-			"Interface groups hold exact Linux interface names; a trailing '*' wildcard is only allowed on a literal match leaf.",
+			"Interface groups hold exact interface names; a trailing '*' wildcard is only allowed on a literal match leaf.",
 			tb.Reset().Str(deleteCmdPrefix).Str(leaf).Byte(' ').Str(configtext.QuoteCommandWord(text)).String(),
 		)
 	}
@@ -391,7 +391,7 @@ func CheckInterfaceEntry(leaf, text string) error {
 		var tb textbuf.Buffer
 		return opererr.New(
 			tb.Str(leaf).Str(" member ").Quoted(text).Str(" exceeds the 15-byte Linux IFNAMSIZ limit").String(),
-			"Linux interface names are at most 15 bytes plus NUL (IFNAMSIZ=16).",
+			"Interface names are at most 15 bytes long.",
 			tb.Reset().Str(deleteCmdPrefix).Str(leaf).Byte(' ').Str(configtext.QuoteCommandWord(text)).String(),
 		)
 	}
@@ -406,18 +406,18 @@ func CheckInterfaceMatchLiteral(leaf, text string) error {
 	if name == "" {
 		var tb textbuf.Buffer
 		problem := tb.Str(leaf).Str(" interface name must not be empty").String()
-		why := "An interface match requires a Linux interface name (1 to 15 bytes) or a non-empty prefix before '*'."
+		why := "An interface match requires the name of an interface (1 to 15 bytes) or a non-empty prefix before '*'."
 		if wildcard {
 			problem = tb.Reset().Str(leaf).Str(" wildcard ").Quoted(text).Str(" has no interface prefix").String()
 		}
-		return opererr.New(problem, why, tb.Reset().Str("set ").Str(leaf).Str(" eth0").String())
+		return opererr.New(problem, why, tb.Reset().Str("set ").Str(leaf).Str(" uplink").String())
 	}
 	if strings.IndexByte(name, 0) >= 0 {
 		var tb textbuf.Buffer
 		return opererr.New(
 			tb.Str(leaf).Str(" value ").Quoted(text).Str(" contains a NUL byte").String(),
-			"Linux interface names cannot contain NUL bytes.",
-			tb.Reset().Str("set ").Str(leaf).Str(" eth0").String(),
+			"Interface names cannot contain NUL bytes.",
+			tb.Reset().Str("set ").Str(leaf).Str(" uplink").String(),
 		)
 	}
 	if strings.ContainsRune(name, '*') {
@@ -425,15 +425,15 @@ func CheckInterfaceMatchLiteral(leaf, text string) error {
 		return opererr.New(
 			tb.Str(leaf).Str(" value ").Quoted(text).Str(" contains '*' before the end").String(),
 			"An interface wildcard supports only a single trailing '*' after a non-empty prefix.",
-			tb.Reset().Str("set ").Str(leaf).Str(" eth*").String(),
+			tb.Reset().Str("set ").Str(leaf).Str(" uplink").String(),
 		)
 	}
 	if len(name) > MaxInterfaceNameLen {
 		var tb textbuf.Buffer
 		return opererr.New(
 			tb.Str(leaf).Str(" value ").Quoted(text).Str(" exceeds the 15-byte Linux IFNAMSIZ limit").String(),
-			"Linux interface names are at most 15 bytes plus NUL (IFNAMSIZ=16).",
-			tb.Reset().Str("set ").Str(leaf).Str(" eth0").String(),
+			"Interface names are at most 15 bytes long.",
+			tb.Reset().Str("set ").Str(leaf).Str(" uplink").String(),
 		)
 	}
 	return nil
