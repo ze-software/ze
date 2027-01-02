@@ -2,6 +2,7 @@
 // Related: macvlan.go -- MacvlanSpec and ComposeOwnedDeviceName
 // Related: address_owner.go -- the sibling plugin-owned ADDRESS registry
 // Related: config_apply.go -- reconcileOwnedDevices consumes ownedMacvlans()
+// Related: owned_macvlan.go -- makes one macvlan, or leaves it out
 // Related: cmd/owned_devices.go -- the engine operations that check the grant
 // Related: owned_bridge_link.go -- the owned bridges and links the grant names
 // Related: name_takeover.go -- a config that comes back takes the name of an owned macvlan
@@ -54,7 +55,7 @@ func setDeviceOwnerReconcileTrigger(trigger func()) {
 	deviceOwnerTrigger = trigger
 }
 
-// RegisterOwnedMacvlan declares that owner wants a bridge-mode macvlan named
+// RegisterOwnedMacvlan declares that owner wants a macvlan named
 // spec.Name on spec.Parent carrying spec.MAC. The reconcile device pass
 // creates it (marked "ze:owned:<owner>") BEFORE the address passes, so a VIP
 // registered on spec.Name via RegisterOwnedAddresses lands on an existing
@@ -178,7 +179,7 @@ func remakeOwnedMacvlan(name string, b Backend) error {
 	specs, owners := ownedMacvlans()
 	if spec, registered := specs[name]; registered {
 		spec.Alias = ownedDeviceAliasPrefix + owners[name]
-		if err := b.CreateMacvlanDevice(spec); err != nil {
+		if _, err := makeOwnedMacvlan(b, nil, spec); err != nil {
 			return err
 		}
 	}

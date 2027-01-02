@@ -106,6 +106,12 @@ type Driver struct {
 	connection connectionMark
 	evWorker   *eventWorker
 
+	// changeMu is held for one change of a state and its report, so that the metrics and
+	// the event bus get the changes in the order in which the driver took them. The event
+	// worker and readStatesLocked both change states. Lock order: opMu -> changeMu -> mu, so
+	// a callback of BackendDeps MUST NOT wait for an Apply.
+	changeMu sync.Mutex
+
 	// mu guards in-memory state shared with handleEvent, Snapshots, Statistics,
 	// and reapplyAfterRestore. Never held across VPP RPCs, callbacks, or
 	// goroutine joins.
@@ -547,6 +553,35 @@ func (d *Driver) ensureEventWorkerLocked() error {
 		return fmt.Errorf("subscribe to the VRRP events of VPP: %w", err)
 	}
 	d.evWorker = startEventWorker(stream, d.handleEvent)
+	if err := d.readStatesLocked(); err != nil {
+		d.stopEventWorkerLocked() // The next pass subscribes again, and reads them then.
+		return fmt.Errorf("read the states of the VRRP groups of VPP: %w", err)
+	}
+	return nil
+}
+
+// readStatesLocked asks VPP for the state of each group that it has. VPP reports a change
+// only to a stream that is open, so what changed without one would stay wrong in the metrics
+// and on the event bus. It MUST be called after the subscription, so that no change falls
+// between the two.
+func (d *Driver) readStatesLocked() error {
+	before := d.snapshotApplied()
+	if len(before) == 0 {
+		return nil
+	}
+	live, err := d.dumpByKey()
+	if err != nil {
+		return err
+	}
+	for i := range before {
+		det := live[before[i].vrKey]
+		if det == nil {
+			continue // VPP lost it. That is no state, and the finding of the group is not this.
+		}
+		if next := VPPStateToFSM(det.Runtime.State); next != before[i].state {
+			d.changeState(before[i].vrKey, next, &before[i])
+		}
+	}
 	return nil
 }
 
@@ -691,9 +726,15 @@ func (d *Driver) handleEvent(ev *vrrpbinapi.VrrpVrEvent) {
 	if ev == nil {
 		return
 	}
-	key := VRKeyFromEvent(ev)
-	next := VPPStateToFSM(ev.NewState)
+	d.changeState(VRKeyFromEvent(ev), VPPStateToFSM(ev.NewState), nil)
+}
 
+// changeState keeps the new state of a group, and reports it. seen is what a reader of VPP
+// knew before it asked, and nil for an event: when an event came meanwhile, that one is the
+// newer answer, and the call changes nothing.
+func (d *Driver) changeState(key VRKey, next fsm.State, seen *appliedVR) {
+	d.changeMu.Lock()
+	defer d.changeMu.Unlock()
 	d.mu.Lock()
 	specKey, ok := d.byVRKey[key]
 	if !ok {
@@ -704,6 +745,12 @@ func (d *Driver) handleEvent(ev *vrrpbinapi.VrrpVrEvent) {
 	if !ok {
 		d.mu.Unlock()
 		return
+	}
+	if seen != nil {
+		if !entry.since.Equal(seen.since) {
+			d.mu.Unlock()
+			return
+		}
 	}
 	oldState := entry.state
 	entry.state = next

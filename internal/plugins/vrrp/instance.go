@@ -57,6 +57,17 @@ type instance struct {
 	dev  string // macvlan device name (also the address-owner interface)
 	own  string // address-owner string: "vrrp:<device>" (per-instance, see D-1)
 
+	// devIndex is the kernel index that dev had when its sockets opened. The name alone does
+	// not say whether they still work: a macvlan can be made again under the same name. It is
+	// 0 on a platform without deviceIndex.
+	devIndex int
+
+	// misplaced reports whether the sockets are on a device that is gone, because the card of
+	// spec is another one or the macvlan was made again. Such an instance MUST NOT run: it
+	// hears no peer and would declare itself Active. Only the engine can build it again. nil
+	// never says so.
+	misplaced func(spec GroupSpec) bool
+
 	machine *fsm.Instance
 	clk     clock.Clock
 	deps    engineDeps
@@ -445,6 +456,11 @@ func (in *instance) evaluateReadiness() {
 	ready := true
 	if in.deps.parentReady != nil {
 		ready = in.deps.parentReady(in.spec.ParentDevice, in.spec.Family)
+	}
+	if ready {
+		if in.misplaced != nil {
+			ready = !in.misplaced(in.spec)
+		}
 	}
 	switch {
 	case ready && !in.started:

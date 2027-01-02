@@ -220,6 +220,7 @@ nothing re-runs the consumer until its own config changes. Take the error as
 
 <!-- source: internal/component/iface/macvlan.go -- MacvlanSpec.Parent -->
 <!-- source: internal/plugins/vrrp/engine.go -- apply, the binding step -->
+<!-- source: internal/plugins/vrrp/cardwatch.go -- cardWatch, a link event binds the groups again -->
 <!-- source: internal/plugins/vrrp/groups.go -- parentDevice, deviceResolver -->
 
 BFD also binds at its component boundary, before a session enters the engine.

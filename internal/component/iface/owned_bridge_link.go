@@ -469,7 +469,8 @@ func reconcileOwnedLocked(b Backend, journal *sdk.Journal) error {
 		loggerPtr.Load().Warn(msg, "err", err, "code", CodeDoctorIfaceOwnedDeviceReconcile)
 		errs = append(errs, fmt.Errorf("%s: %w", msg, err))
 	}
-	reconcileOwnedDevices(b, journal, currentInfos, record)
+	// This pass adds no address, so it needs no list of the devices that were left out.
+	_, _ = reconcileOwnedDevices(b, journal, currentInfos, record)
 	return errors.Join(errs...)
 }
 

@@ -19,7 +19,7 @@ import (
 	"github.com/ze-software/ze/internal/component/iface"
 )
 
-// CreateMacvlanDevice creates a bridge-mode macvlan netdev on spec.Parent
+// CreateMacvlanDevice creates a macvlan netdev of mode spec.Mode on spec.Parent
 // carrying spec.MAC, marked with the owned-device alias spec.Alias
 // ("ze:owned:<owner>"), and brings it admin-up. The MTU is inherited
 // explicitly from the parent (kernels inherit it at create anyway, but setting

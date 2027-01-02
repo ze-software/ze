@@ -406,9 +406,13 @@ not to your config, and you do not declare it.
 It hangs off the device the interface's hardware selector names. If you pin an
 interface to a NIC with `mac/match`, or alias it with `os-name`, the virtual
 router lives on THAT NIC, and the kernel name it currently wears does not
-matter. Move the card to another slot, let the kernel rename it, and the group
-follows on the next commit. A group on a VLAN-tagged unit lives on the tag of
+matter. Move the card to another slot, or let the kernel rename it, and the group
+follows by itself. A group on a VLAN-tagged unit lives on the tag of
 the selected device, not on the tag of the name you chose.
+
+When a card goes and comes back, for example because its driver was loaded again, Ze builds
+the group on it within seconds, with no commit. Events that do not change the card of a group
+leave it alone: it keeps its state and its timers.
 
 The `device` label on ze's VRRP metrics and state-change events names that same
 resolved device. On an interface with no selector nothing changes, because the
@@ -420,8 +424,18 @@ A selector that names no present device, or that more than one device answers,
 runs no virtual router at all. Ze does not fall back to a device that merely
 shares the interface's name: that device is not the link you asked to protect.
 The group starts when the selector answers exactly one device, and the daemon
-logs the reason while it does not. Ze tries again by itself, after 1 second at first
-and every 30 seconds at the longest, and `ze doctor` names the group until it runs.
+logs the reason while it does not. `ze doctor` names the group until it runs. Ze starts a
+group whose network card is missing when the card appears, and looks for the card every 30
+seconds in case the message of the kernel was lost. After any other failure it tries
+again by itself, after 1 second at first and every 30 seconds at the longest.
+
+A missing card does not hold up your commits. You can change other interfaces meanwhile, and
+you can delete a bridge together with its group in one commit:
+
+```
+doctor-vrrp-group-waiting: VRRP group gateway (VRID 10) on lan unit 0 does not run: lan has no network card. Ze starts it when the card is there.
+fix: ze show interface
+```
 
 A commit does not wait for its groups. Ze starts, changes and stops them when it has
 accepted the commit, so a commit that fails changes no group. A group that cannot start
@@ -437,8 +451,10 @@ cannot tell "this NIC is gone" from "I could not read the interface list this
 second", and treating the second as the first would fail a working master over
 for a transient error. A running group keeps the device it is on, and the
 ordinary liveness check decides whether it advertises there: if the NIC really
-did go away, the group stands down and comes back by itself when the NIC
-returns, with no commit from you.
+did go away, the group stands down, `ze doctor` names it, and it comes back by
+itself when the NIC returns, with no commit from you.
+<!-- source: internal/plugins/vrrp/groupkeeper.go -- run, cardMissing -->
+<!-- source: internal/plugins/vrrp/cardwatch.go -- cardWatch, groupCards -->
 
 A host on the segment that resolves the virtual IP gets the **virtual MAC**, not
 the router's real MAC, so failover is transparent at L2: the address moves to a
@@ -682,7 +698,7 @@ wait.
 | Code | Meaning |
 |------|---------|
 | `doctor-vrrp-config-invalid` | A cross-leaf rule was broken (for example `accept-mode` with `version 2`, or `track` on the address-owner group). |
-| `doctor-vrrp-group-waiting` | Ze accepted a group and it does not run as the configuration says. The message has the last answer: no network card, a missing device, VPP, or a commit that is open. It also names a group that the configuration no longer has and that Ze could not remove. Ze tries again by itself |
+| `doctor-vrrp-group-waiting` | Ze accepted a group and it does not run as the configuration says. The message has the last answer: no network card, a missing device, VPP, or a commit that is open. It also names a running group whose network card is gone, and a group that the configuration no longer has and that Ze could not remove. Ze starts a group without a card when the card is there, and tries again by itself in the other cases |
 | `doctor-vrrp-checksum-mismatch` | An IPv4 VRRPv3 group discarded advertisements whose checksum verified under the opposite mode (`rfc5798-compatible` vs `rfc9568`), such as a keepalived or VyOS peer sending the RFC 5798 pseudo-header checksum while Ze defaults to RFC 9568. |
 | `doctor-vrrp-filter-waiting` | The firewall did not add or remove a [dataplane filter](#operating) of a group. The message gives the effect and the firewall's answer. A table named in that answer can belong to another feature. |
 | `doctor-vrrp-raw-socket` | The raw socket VRRP needs cannot be opened, usually missing `CAP_NET_RAW`. On a host that is not Linux the transport cannot run at all, and the message names the host's OS. |

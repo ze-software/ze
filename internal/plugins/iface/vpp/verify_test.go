@@ -37,6 +37,17 @@ func TestVPPCreateMacvlanRejects(t *testing.T) {
 	require.Contains(t, err.Error(), "zv4-2-10")
 }
 
+// TestVPPMacvlanRefusalSaysUnsupported proves that the refusal is the one that leaves the
+// device out of a pass of the interface component.
+//
+// VALIDATES: spec-vrrp-follows-a-commit AC-16.
+// PREVENTS: a commit to VPP that is refused because a VRRP group ran on the kernel.
+func TestVPPMacvlanRefusalSaysUnsupported(t *testing.T) {
+	b := &vppBackendImpl{backendState: &backendState{names: newNameMap()}}
+	err := b.CreateMacvlanDevice(iface.MacvlanSpec{Name: "zv4-2-10", Parent: "uplink", MAC: "00:00:5e:00:01:0a"})
+	require.ErrorIs(t, err, iface.ErrMacvlanUnsupported)
+}
+
 // TestSetupLCPPairNameTooLong verifies AC-7: a host name over the 15-byte Linux
 // limit is rejected (no silent truncation).
 func TestSetupLCPPairNameTooLong(t *testing.T) {

@@ -760,8 +760,8 @@ func (r *resolver) logicalsForLocked(kernelName string, appearing bool) []string
 
 // setMapping publishes the logical<->os-name and logical<->match-MAC selector
 // maps, and the VLAN units of selector-bound entries (selectedUnitMap), after a
-// config apply and drops the per-name cache and learned bindings
-// (a config change can move any binding). The match-MAC values are normalized
+// config apply, and drops the per-name cache and the learned binding of each name
+// whose selector changed. The match-MAC values are normalized
 // once here so the hot lookups compare canonical forms.
 func (r *resolver) setMapping(logicalToOS, logicalToMAC map[string]string, units map[string]resolverUnit) {
 	rev := make(map[string][]string, len(logicalToOS))
@@ -788,13 +788,27 @@ func (r *resolver) setMapping(logicalToOS, logicalToMAC map[string]string, units
 		macs[ln] = n
 	}
 	r.mu.Lock()
+	// A name whose selector stays keeps the device that it was bound to. Nobody has to ask for
+	// it after a commit, a refused one above all, and the down event of that device would reach
+	// nobody then. When another device answers the selector by now, the name can also get a
+	// down event of the old one. A reader that resolves again at each event is right after it.
+	// The sender of router advertisements remembers a down until the next up event.
+	bound := make(map[string]string, len(macs)+len(logicalToOS)+len(units))
+	for ln, device := range r.boundOS {
+		if macs[ln] == "" && logicalToOS[ln] == "" && units[ln] == (resolverUnit{}) {
+			continue // No selector: the name is its own device, and its events reach it.
+		}
+		if macs[ln] == r.permMACs[ln] && logicalToOS[ln] == r.osNames[ln] && units[ln] == r.units[ln] {
+			bound[ln] = device
+		}
+	}
 	r.osNames = logicalToOS
 	r.logicalOf = rev
 	r.permMACs = macs
 	r.units = units
 	r.changes++
 	r.cache = make(map[string]cachedBinding)
-	r.boundOS = make(map[string]string)
+	r.boundOS = bound
 	r.mu.Unlock()
 }
 

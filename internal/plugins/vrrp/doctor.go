@@ -71,6 +71,11 @@ func groupWaitingFindings(status groupStatus) []rpc.DoctorCheckDiagnostic {
 	for i := range status.waiting {
 		group := &status.waiting[i]
 		var msg textbuf.Buffer
+		if group.cardMissing && status.commit == commitWaitNone {
+			msg.Str(group.spec.operatorName()).Str(" does not run: ").Str(group.spec.cardMissingText())
+			add(msg.String(), fixShowInterface)
+			continue
+		}
 		msg.Str(group.spec.operatorName()).Str(" does not run as the configuration says. ").
 			Str(status.commit.waitText())
 		if group.err != nil {
@@ -94,6 +99,16 @@ func groupWaitingFindings(status groupStatus) []rpc.DoctorCheckDiagnostic {
 		add(msg.String(), fixShowVRRP)
 	}
 	return out
+}
+
+// cardMissingText says what a group without its network card waits for.
+func (g GroupSpec) cardMissingText() string {
+	var msg textbuf.Buffer
+	msg.Str(g.Interface).Str(" has no network card")
+	if g.VLANID != 0 {
+		msg.Str(", or its VLAN ").Uint(uint64(g.VLANID)).Str(" is not there")
+	}
+	return msg.Str(". Ze starts it when the card is there.").String()
 }
 
 // waitText says what the next attempt for a group waits for.
@@ -226,7 +241,7 @@ var vrrpDiagnosticCodes = []diagnostic.CodeMeta{
 	{
 		Code:        codeVRRPGroupWaiting,
 		Title:       "A VRRP group does not run as the configuration says",
-		Description: "Ze accepted the configuration of a VRRP group, and the group does not run, or runs on the device or with the settings it had before. A commit does not wait for its groups and is not refused for them, so the group is started after the commit. The message names the last answer: the interface can have no network card, the device with the virtual MAC address can be missing, or VPP can have refused the group or be restarting. It can also name a commit that is open. When that stays, VRRP did not learn that the commit was accepted, or Ze refused the commit and could not undo it, and another commit cures both. The finding also names a group that the configuration no longer has and that Ze could not remove, because it can still serve its address. Until the finding clears, this router does not serve the virtual address of a group that never started. Ze tries again by itself, after 1 second at first and every 30 seconds at the longest.",
+		Description: "Ze accepted the configuration of a VRRP group, and the group does not run, or runs on the device or with the settings it had before. A commit does not wait for its groups and is not refused for them, so the group is started after the commit. The message names the last answer: the interface can have no network card, the device with the virtual MAC address can be missing, or VPP can have refused the group or be restarting. It can also name a commit that is open. When that stays, VRRP did not learn that the commit was accepted, or Ze refused the commit and could not undo it, and another commit cures both. The finding also names a group that the configuration no longer has and that Ze could not remove, because it can still serve its address. Until the finding clears, this router does not serve the virtual address of a group that never started. Ze starts a group without a network card when the card is there. In the other cases it tries again by itself, after 1 second at first and every 30 seconds at the longest.",
 		Examples:    []string{exampleDoctorJSON, exampleShowDiagPrefix + codeVRRPGroupWaiting, fixShowInterface},
 	},
 }

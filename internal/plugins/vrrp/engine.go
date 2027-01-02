@@ -49,6 +49,9 @@ type enginePlatform struct {
 	reassertDataplane func(parent, vmac, family string)
 	revertDataplane   func(parent, vmac, family string)
 	parentIfindex     func(parent string) (int, error)
+	// deviceIndex answers the kernel index of a virtual device. nil leaves out each check of
+	// whether the sockets of a group are still on a device that is there.
+	deviceIndex func(dev string) (int, error)
 	// resolveDevice answers which kernel device a logical interface name means,
 	// honoring the interface's os-name / mac-match selector. Every kernel-facing
 	// value in a GroupSpec is derived from its answer (apply), so there is one
@@ -78,6 +81,10 @@ type engine struct {
 	// handover moves virtual devices between groups during one apply, and is empty
 	// outside it. Only the holder of applyMu touches it.
 	handover deviceHandover
+
+	// cards says where each group of the last apply belongs (cardOf), by GroupSpec.Key. A
+	// group whose card could not be read is not in it. Only the holder of applyMu touches it.
+	cards map[string]string
 
 	// interrupted answers why an apply has to end early, and nil when it can go on.
 	// A nil function never ends one. It MUST be set before the first apply.
@@ -151,7 +158,9 @@ func newEngine(clk clock.Clock, platform enginePlatform, deps engineDeps) *engin
 // parentReady and watchParent (instance.go) stop the virtual router and start
 // it again when the device returns, with no commit and no macvlan churn. So an
 // unresolved selector over a RUNNING instance keeps the device that instance is
-// bound to, and the rest of the operator's edit still lands on it.
+// bound to, and the rest of the operator's edit still lands on it. When another
+// device has the name, the event of that card starts an apply (groupkeeper.go),
+// which rebuilds the group on it.
 func (e *engine) apply(specs []GroupSpec) groupReport {
 	e.applyMu.Lock()
 	defer e.applyMu.Unlock()
@@ -188,7 +197,11 @@ func (e *engine) apply(specs []GroupSpec) groupReport {
 		desired = append(desired, spec)
 	}
 
+	e.cards = make(map[string]string, len(desired))
 	e.handover = deviceHandover{heirs: e.deviceHeirs(desired), kept: make(map[string]string)}
+	for key := range unread {
+		delete(e.cards, key) // The device it runs on is not an answer of this apply.
+	}
 	defer e.endHandover()
 
 	// Delete first: a removed group must release its VRID, device, and sockets
@@ -271,6 +284,9 @@ func (e *engine) deviceHeirs(desired []GroupSpec) map[string]string {
 		key := desired[i].Key()
 		in := e.instances[key]
 		dev, err := deviceName(desired[i], e.platform.parentIfindex)
+		if err == nil {
+			e.cards[key] = placeOf(desired[i].ParentDevice, dev)
+		}
 		if in != nil {
 			if err != nil {
 				heirs[in.dev] = key // A card that cannot be read moves no group.
@@ -289,6 +305,88 @@ func (e *engine) deviceHeirs(desired []GroupSpec) map[string]string {
 		}
 	}
 	return heirs
+}
+
+// placeOf is the card parent and the virtual device dev on it in one value. The name of dev
+// holds the kernel index of the card, so another card under the same name is another place,
+// and so is the same card under another name.
+func placeOf(parent, dev string) string {
+	var tb textbuf.Buffer
+	return tb.Str(parent).Byte('/').Str(dev).String()
+}
+
+// cardOf answers where the group of spec belongs now, and the empty string when its card
+// cannot be read.
+func (e *engine) cardOf(spec GroupSpec) string {
+	device, err := spec.parentDevice(e.platform.resolveDevice)
+	if err == nil {
+		spec.ParentDevice = device
+		var dev string
+		if dev, err = deviceName(spec, e.platform.parentIfindex); err == nil {
+			return placeOf(device, dev)
+		}
+	}
+	return ""
+}
+
+// cardsMoved reports whether a group of specs belongs on another device than at the last
+// apply, or has a virtual device that was made again. It changes nothing.
+//
+// The macvlan of a group that fails is made and deleted, and the kernel reports its card for
+// each. So the events of a card are no reason to try that group again, and this is the one.
+func (e *engine) cardsMoved(specs []GroupSpec) bool {
+	e.applyMu.Lock()
+	defer e.applyMu.Unlock()
+	for i := range specs {
+		key := specs[i].Key()
+		now := e.cardOf(specs[i])
+		if now != e.cards[key] {
+			return true
+		}
+		if now == "" {
+			continue // Its macvlan went with the card, and the last apply said so.
+		}
+		in := e.instances[key]
+		if in == nil {
+			continue
+		}
+		if now != placeOf(in.spec.ParentDevice, in.dev) {
+			// The group could not move to the card that it has now. Its old macvlan went with
+			// the old card, and that is no news: the retry has its own delay.
+			continue
+		}
+		if e.deviceRemade(in.dev, in.devIndex) {
+			return true
+		}
+	}
+	return false
+}
+
+// deviceRemade reports whether the virtual device dev is not the one that had index.
+func (e *engine) deviceRemade(dev string, index int) bool {
+	if e.platform.deviceIndex == nil {
+		return false
+	}
+	now, err := e.platform.deviceIndex(dev)
+	if err == nil {
+		return now != index
+	}
+	// Any other failure to read says nothing about the device, and the group goes on.
+	return errors.Is(err, iface.ErrInterfaceNotFound)
+}
+
+// misplaced answers instance.misplaced for a group of spec with its sockets on dev.
+func (e *engine) misplaced(spec GroupSpec, dev string, index int) bool {
+	if e.platform.deviceIndex == nil {
+		return false
+	}
+	now, err := deviceName(spec, e.platform.parentIfindex)
+	if err == nil {
+		if now != dev {
+			return true
+		}
+	}
+	return e.deviceRemade(dev, index)
 }
 
 // claimDevice makes key the group of dev, and refuses when dev belongs to another group
@@ -389,6 +487,9 @@ func (e *engine) applyGroup(spec *GroupSpec, unread error) groupResult {
 		return groupResult{spec: *spec, outcome: groupHasNoCard, err: err}
 	}
 	if dev == in.dev {
+		if e.deviceRemade(in.dev, in.devIndex) {
+			return e.rebuild(key, in, spec, dev)
+		}
 		// Same netdev, possibly under a new name: the macvlan is already
 		// where it belongs. reconfigure adopts the new name, and the
 		// reassertRecipe of this pass re-writes the per-device sysctls
@@ -429,11 +530,7 @@ func (e *engine) applyGroup(spec *GroupSpec, unread error) groupResult {
 		// Releasing first destroys nothing that still works: the netdev
 		// the running instance is bound to no longer wears this name, so
 		// its macvlan and its sockets are already stranded.
-		e.teardown(key, in)
-		if err := e.create(key, *spec, dev); err != nil {
-			return groupResult{spec: *spec, outcome: groupNotRebuilt, err: err}
-		}
-		return groupResult{spec: *spec, outcome: groupRuns}
+		return e.rebuild(key, in, spec, dev)
 	}
 	// BUILD FIRST, release second. A build can fail for a reason that has
 	// nothing to do with this group: reconcileOwnedDevices
@@ -452,6 +549,16 @@ func (e *engine) applyGroup(spec *GroupSpec, unread error) groupResult {
 	}
 	e.teardown(key, in)
 	e.start(key, next)
+	return groupResult{spec: *spec, outcome: groupRuns}
+}
+
+// rebuild releases in and builds its group again on dev. It is for an instance whose sockets
+// are on a device that is gone, so the release takes nothing away that still works.
+func (e *engine) rebuild(key string, in *instance, spec *GroupSpec, dev string) groupResult {
+	e.teardown(key, in)
+	if err := e.create(key, *spec, dev); err != nil {
+		return groupResult{spec: *spec, outcome: groupNotRebuilt, err: err}
+	}
 	return groupResult{spec: *spec, outcome: groupRuns}
 }
 
@@ -554,6 +661,18 @@ func (e *engine) build(spec GroupSpec, dev string) (*instance, error) {
 		return nil, fmt.Errorf("create macvlan %s on %s: %w", dev, spec.ParentDevice, err)
 	}
 
+	// Read before the sockets open: a device that is made again in between has another index,
+	// and the next look finds that.
+	devIndex := 0
+	if e.platform.deviceIndex != nil {
+		index, err := e.platform.deviceIndex(dev)
+		if err != nil {
+			e.platform.deleteMacvlan(owner, dev)
+			return nil, fmt.Errorf("read macvlan %s: %w", dev, err)
+		}
+		devIndex = index
+	}
+
 	// Make the virtual MAC the sole ARP/ND responder for the VIP. Ordered here,
 	// after the device exists and before the worker starts, so a host resolving
 	// the VIP once the instance advertises already gets the virtual MAC (the
@@ -576,7 +695,10 @@ func (e *engine) build(spec GroupSpec, dev string) (*instance, error) {
 		return nil, fmt.Errorf("open transport for %s: %w", dev, err)
 	}
 
-	return newInstance(spec, tkey, dev, e.clk, e.deps), nil
+	in := newInstance(spec, tkey, dev, e.clk, e.deps)
+	in.devIndex = devIndex
+	in.misplaced = func(spec GroupSpec) bool { return e.misplaced(spec, dev, devIndex) }
+	return in, nil
 }
 
 // teardown stops a worker and releases everything it owns. The worker's Shutdown

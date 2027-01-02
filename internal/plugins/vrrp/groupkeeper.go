@@ -1,6 +1,7 @@
 // Design: docs/architecture/vrrp/vrrp-first-hop-redundancy.md -- the groups follow the accepted commit
 // Related: backend.go -- backendHost.applyGroups, which brings the running groups to one set
 // Related: register.go -- runVRRPEngine starts the worker and stops it
+// Related: cardwatch.go -- the watch that wakes the worker when a network card comes or goes
 // Related: doctor.go -- the finding for a group that waits
 //
 // What a virtual router does is seen by other routers, and no undo takes back a
@@ -17,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ze-software/ze/internal/component/iface"
 	"github.com/ze-software/ze/internal/core/clock"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
@@ -27,6 +29,16 @@ import (
 const (
 	groupRetryFirst = time.Second
 	groupRetryMax   = 30 * time.Second
+)
+
+const (
+	// cardLookRest is the least time between the end of a look that a link event started and
+	// the next one. A router whose links flap, or that gets thousands of devices, would
+	// otherwise compare its groups without a pause. The end of a commit does not wait for it.
+	cardLookRest = time.Second
+	// cardLookInterval is how often the worker looks with no event. The link monitor of the
+	// kernel can lose messages and end, and then no event comes for a card that came or went.
+	cardLookInterval = groupRetryMax
 )
 
 // errCommitOpen and errStopping say why a pass over the groups ended early.
@@ -294,45 +306,102 @@ func (k *groupKeeper) interrupted() error {
 func (k *groupKeeper) halt() { close(k.stop) }
 
 // run is the worker: one goroutine for the plugin, until halt. It is the only caller
-// that changes the set of groups after startGroups. It holds no timer while every
-// group runs, or while a commit is open.
+// that changes the set of groups after startGroups. It retries no group while every one
+// runs, or while a commit is open.
+//
+// A link event and the slow tick only ask where the groups belong (cardsMoved). A pass
+// follows when that changed, and so an event neither touches a healthy group nor hurries the
+// retry of one that fails.
 func (k *groupKeeper) run() {
 	var (
 		timer clock.Timer
 		delay time.Duration // Zero while no timer is armed.
+		rest  clock.Timer
 	)
 	due := make(chan struct{}, 1)
+	rested := make(chan struct{}, 1)
 	arm := func(d time.Duration) {
 		stopTimer(timer)
 		delay = d
-		timer = k.clk.AfterFunc(d, func() {
-			select {
-			case due <- struct{}{}:
-			default: // The attempt this asks for has not started yet.
-			}
-		})
+		timer = k.signalAfter(d, due)
 	}
-	defer func() { stopTimer(timer) }()
+	cards := cardWatch{watch: k.host.eng.deps.watchLinks}
+	defer func() {
+		stopTimer(timer)
+		stopTimer(rest)
+		cards.end()
+	}()
 
+	slow := k.clk.NewTicker(cardLookInterval)
+	defer slow.Stop()
+
+	cards.follow(k.cardNames())
+	if k.cardsMoved() {
+		k.pass() // A card can have come or gone before the watch began.
+	}
 	if k.owesRetry() {
 		arm(groupRetryFirst)
 	}
+	resting, byCard := false, false
 	for {
+		// An event that comes during the rest stays in its channel, and starts a pass at the end.
+		cardMoved := cards.changes
+		if resting {
+			cardMoved = nil
+		}
 		select {
 		case <-k.stop:
 			return
+		case <-rested:
+			resting = false
+			continue
 		case <-k.wake:
 			delay = 0
 		case <-due:
+		case <-slow.C():
+			if !k.cardsMoved() {
+				continue
+			}
+			delay = 0 // The new device can need more than one attempt.
+		case <-cardMoved:
+			moved := k.cardsMoved()
+			if moved {
+				delay = 0
+			}
+			if !moved && !k.runsDriver() {
+				resting = true
+				rest = k.signalAfter(cardLookRest, rested)
+				continue
+			}
+			byCard = true
 		}
+		// Before the pass, so that a card that moves during it is not missed.
+		cards.follow(k.cardNames())
 		k.pass()
+		next := 2 * delay
+		if byCard {
+			next = delay // An event is no failed attempt of the retry, so it does not slow it.
+			byCard = false
+			resting = true
+			rest = k.signalAfter(cardLookRest, rested)
+		}
 		if k.owesRetry() {
-			arm(min(max(2*delay, groupRetryFirst), groupRetryMax))
+			arm(min(max(next, groupRetryFirst), groupRetryMax))
 			continue
 		}
 		stopTimer(timer)
 		delay = 0
 	}
+}
+
+// signalAfter puts one signal in slot after d.
+func (k *groupKeeper) signalAfter(d time.Duration, slot chan<- struct{}) clock.Timer {
+	return k.clk.AfterFunc(d, func() {
+		select {
+		case slot <- struct{}{}:
+		default: // The signal before it was not taken yet.
+		}
+	})
 }
 
 // pass applies the accepted groups once. It does nothing while a commit is open: the
@@ -423,8 +492,8 @@ func (r *groupResult) ran(last groupResult, unjudged bool) bool {
 
 // groupsLeft answers the groups from before a pass that the configuration specs does not
 // have, when the backend answered err and nothing about any group. A group that never ran
-// is not left. A group with another
-// VRID is another virtual router, so the groups are compared by their description.
+// is not left. A group with another VRID is another virtual router, so the groups are
+// compared by their description.
 func groupsLeft(before map[string]groupResult, removed []groupResult, specs []GroupSpec, err error) []groupResult {
 	wanted := make(map[string]bool, len(specs))
 	for i := range specs {
@@ -507,8 +576,40 @@ func logSetChange(message string, before, now error) {
 	logger().Warn(message, "code", codeVRRPGroupWaiting, "error", now)
 }
 
+// cardMissing reports whether the group of r waits because its interface has no network card.
+// A card that could not be read, or that two devices answer for, is not such a case: the read
+// can answer the next time, so the group is tried again after a delay.
+func (r *groupResult) cardMissing() bool {
+	return r.outcome == groupHasNoCard && errors.Is(r.err, iface.ErrInterfaceNotFound)
+}
+
+// cardsMoved reports whether an accepted group belongs on another device than at the last
+// pass. While a commit is open it answers false, because the end of that commit asks for a
+// pass anyway.
+func (k *groupKeeper) cardsMoved() bool {
+	k.mu.Lock()
+	open, cfg := len(k.open) > 0, k.accepted
+	k.mu.Unlock()
+	return !open && k.host.cardsMoved(cfg.backend, cfg.specs)
+}
+
+// runsDriver reports whether a registered Driver runs the accepted groups.
+func (k *groupKeeper) runsDriver() bool {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	return usesDriver(k.accepted.backend)
+}
+
+// cardNames answers the names whose link events can change where an accepted group runs.
+func (k *groupKeeper) cardNames() []string {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	return groupCards(k.accepted.specs)
+}
+
 // owesRetry reports whether the last pass left something undone that time can cure. An
-// open commit is not such a thing: its end wakes the worker.
+// open commit is not such a thing: its end wakes the worker. A missing network card is not
+// one either: its event does, or the slow tick when that event was lost.
 func (k *groupKeeper) owesRetry() bool {
 	k.mu.Lock()
 	defer k.mu.Unlock()
@@ -525,7 +626,11 @@ func (k *groupKeeper) owesRetry() bool {
 		return true
 	}
 	for key := range k.results {
-		if k.results[key].err != nil {
+		result := k.results[key]
+		if result.err == nil {
+			continue
+		}
+		if !result.cardMissing() {
 			return true
 		}
 	}
@@ -554,6 +659,8 @@ const (
 type waitingGroup struct {
 	spec GroupSpec
 	err  error
+	// cardMissing is set when the interface of the group has no network card.
+	cardMissing bool
 }
 
 // groupStatus is what the finding for a waiting group is made of.
@@ -588,7 +695,7 @@ func (k *groupKeeper) status() groupStatus {
 				continue
 			}
 		}
-		out.waiting = append(out.waiting, waitingGroup{spec: spec, err: result.err})
+		out.waiting = append(out.waiting, waitingGroup{spec: spec, err: result.err, cardMissing: result.cardMissing()})
 	}
 	for i := range k.removed {
 		out.removed = append(out.removed, waitingGroup{spec: k.removed[i].spec, err: k.removed[i].err})

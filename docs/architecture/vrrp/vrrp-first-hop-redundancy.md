@@ -158,8 +158,9 @@ it did turns one transient netlink read into an outage, because the resolver cac
 is dropped on every iface apply: the group resigns, and it is down until a later
 attempt of the worker ([below](#a-group-starts-when-the-commit-has-ended)) finds the
 device. The device actually disappearing is handled by `parentReady` and
-`watchLinks`, which stand the router down and start it again with no commit and
-no macvlan churn.
+`watchLinks`, which stand the router down and start it again with no commit. The
+worker watches the same card, and rebuilds the group when another device took its place
+([A group follows its network card](#a-group-follows-its-network-card)).
 
 So a selector that answers no device, or more than one, keeps a group that is
 NOT running out of the desired set, and no macvlan, socket or sysctl of it
@@ -171,8 +172,8 @@ in place, because its macvlan, its sockets and its sysctls all hang off the old
 device and reconfigure touches none of them. The rebuild BUILDS the replacement
 before it releases the predecessor: `create` splits into `build`, which makes
 everything and stores nothing, and `start`. That ordering is load-bearing rather
-than tidy. `reconcileOwnedDevices` fails fast on the first owned-device error in
-a pass, so one unrelated device times this group's `waitDevicePresent` out, and
+than tidy. `reconcileOwnedDevices` fails fast on the first owned device that the
+kernel refuses, so one unrelated device times this group's `waitDevicePresent` out, and
 releasing first would let that destroy a working virtual router -- the same
 outage the rule above forbids, arriving through the one path that
 still calls `teardown` for a binding reason. The replacement's macvlan is named
@@ -241,7 +242,8 @@ apply before the receipt of a commit A arrives, and the receipt of A can come la
 receipt with an ID that is not in the list changes no group.
 
 One worker brings the running groups to the accepted ones, and it does nothing while the
-list has an entry. It starts when the list becomes empty, and for a group that failed it
+list has an entry. It starts when the list becomes empty and when the network card of a group
+comes or goes, and for a group that failed it
 tries again after 1 second, then at a delay that doubles to 30 seconds. When Ze could not
 undo a refused commit, its entry stays. The running groups go on, no group starts, and the
 next commit tries the undo again.
@@ -256,6 +258,54 @@ does not run as the configuration says, with the last answer. It also names a gr
 configuration no longer has and that can still serve its address. A commit is not refused for
 such a group. In VPP this holds too: a VPP that refuses a group, or that is restarting,
 does not refuse the commit, and the worker repeats.
+
+### A group follows its network card
+
+<!-- source: internal/plugins/vrrp/cardwatch.go -- cardWatch, groupCards -->
+<!-- source: internal/plugins/vrrp/groupkeeper.go -- run, cardMissing, owesRetry -->
+<!-- test: internal/plugins/vrrp/cardwatch_test.go -- TestVRRPRebuildsOnAReplacedCard, TestVRRPGroupWaitsForItsCard, TestVRRPCardEventsLeaveAHealthyGroupAlone -->
+
+An instance watches its card only to stand down and to start again. It cannot rebuild itself,
+because its macvlan and its sockets belong to the engine. So the worker has one more watch,
+over the interfaces of all accepted groups and the names of their VLAN devices. An event only
+starts a look (`cardsMoved`): where does each group belong now, and is its macvlan still the
+device that its sockets are on? When one answer is another than at the last pass, the same pass
+runs as at the end of a commit. The name of the macvlan has the kernel number of the card in it,
+so another card under the same name composes another macvlan.
+
+| What the look finds | What the pass does |
+|-----------|--------------------|
+| The card is another device | Rebuilds the group on it, old sockets first when the name is the same |
+| The macvlan was made again under its name | Rebuilds the group on it. The kernel index of the macvlan says so |
+| The card is gone | Keeps the instance, which stands down by itself, and gives the finding |
+| The card comes for a group that never ran | Creates the group |
+| Nothing changed | No pass: no timer starts again, and no advertisement goes out |
+
+The look is a step of its own because Linux reports the card for each macvlan that comes or
+goes. A group whose sockets do not open makes and deletes its macvlan at each attempt, so a pass
+for each event would try it every second without end. Its retry keeps its own delay.
+
+An instance MUST NOT run on sockets whose device is gone (`instance.misplaced`). Its own watch
+finds a new card by name before the worker looks, and it would hear nobody there and declare
+itself Active, within a third of a second at an interval of 100 ms. It stays in Initialize until
+the worker builds the group again, also while an open commit holds the worker.
+
+The worker rests for 1 second after a look that an event started (`cardLookRest`), and the events
+of that second get one look together. A router that gets thousands of devices, or whose links
+flap, so compares its groups once a second at most. The end of a commit does not wait for the
+rest. Every 30 seconds it looks with no event (`cardLookInterval`), because the link monitor of
+the kernel can lose messages.
+
+A group whose card is missing waits for a look, and arms no retry. A card that could not be read
+is another case: the worker tries it again after a delay. `ErrInterfaceNotFound` of the interface
+component tells the two apart. A registered driver finds its interfaces in each `Apply`, so in
+VPP each event starts a pass.
+
+Two parts of this belong to the interface component. Its pass deletes the macvlan of the old
+card before it makes the new one, and leaves out a macvlan whose card is missing
+([Plugin-Owned Devices](../../features/interfaces.md#plugin-owned-devices-macvlan)). And
+switching a new card on is not the work of VRRP: a group on a card that is down waits for it
+as for any link that is down.
 
 ### The YANG group list is keyed by operator name
 
@@ -410,6 +460,10 @@ Two things stay as VPP makes them. A group that VPP refuses to remove serves its
 until a later attempt works. And VPP cannot change a virtual router in place, so a change
 is a removal and an addition: when the addition fails, the group is gone until a later
 attempt works.
+
+VPP reports a change of state only to a subscription that is open. So after each new one the
+driver reads the virtual routers once (`readStatesLocked`), and a state that differs takes the
+path of an event, to `ze_vrrp_state` and the event bus. An event that came meanwhile wins.
 
 ### Priority tracking reads one state, and dispatches only on a change
 

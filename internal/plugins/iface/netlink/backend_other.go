@@ -41,8 +41,10 @@ func (s *stubBackend) CreateTunnel(_ iface.TunnelSpec) error { return unsupporte
 func (s *stubBackend) GetTunnelInfo(_ string) (iface.TunnelInfo, error) {
 	return iface.TunnelInfo{}, unsupported()
 }
-func (s *stubBackend) CreateWireguardDevice(_ string) error                 { return unsupported() }
-func (s *stubBackend) CreateMacvlanDevice(_ iface.MacvlanSpec) error        { return unsupported() }
+func (s *stubBackend) CreateWireguardDevice(_ string) error { return unsupported() }
+func (s *stubBackend) CreateMacvlanDevice(_ iface.MacvlanSpec) error {
+	return fmt.Errorf("%w: %w", iface.ErrMacvlanUnsupported, unsupported())
+}
 func (s *stubBackend) CreateOwnedBridge(_ iface.OwnedBridgeSpec) error      { return unsupported() }
 func (s *stubBackend) CreateOwnedLink(_ iface.OwnedLinkSpec) error          { return unsupported() }
 func (s *stubBackend) ConfigureWireguardDevice(_ iface.WireguardSpec) error { return unsupported() }

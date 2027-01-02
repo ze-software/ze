@@ -1722,7 +1722,7 @@ stays the total.
 
 Beyond the plugin-owned **address** registry (a plugin declares addresses ze
 should keep on an interface), iface offers a plugin-owned **device** registry
-for bridge-mode macvlan devices. A same-process plugin asks iface to maintain a
+for macvlan devices. A same-process plugin asks iface to maintain a
 macvlan carrying a caller-chosen unicast MAC on a parent interface; iface
 creates it, keeps it reconciled, and deletes it on release or after a crash. The
 one consumer today is VRRP (one macvlan per group carrying the RFC virtual MAC),
@@ -1737,8 +1737,10 @@ owner installs whatever IPv6 address the device needs.
 The API is a small value struct plus three calls (mirroring the address
 registry):
 
-- `MacvlanSpec{Name, Parent, MAC}` -- `Parent` is the parent's OS device name;
-  mode is always bridge (no field).
+- `MacvlanSpec{Name, Parent, MAC, Mode}` -- `Parent` is the parent's OS device name.
+  The owner chooses the mode, `MacvlanModeBridge` (the zero value) or
+  `MacvlanModePrivate`. VRRP uses private mode, because in bridge mode the parent can
+  answer ARP for the virtual address with its own MAC.
 - `ComposeOwnedDeviceName(prefix, parentIfindex, id)` -- builds a deterministic,
   collision-free name `<prefix>-<parentIfindex>-<id>` that fits the 15-char
   IFNAMSIZ budget, rejecting (never truncating) an over-budget candidate.
@@ -1766,18 +1768,37 @@ name again, which it does when its own config is back.
 <!-- test: internal/component/iface/name_takeover_test.go TestARevertTakesTheNameOfAnOwnedMacvlan -->
 
 **Reconcile ordering.** The device pass runs inside the same reconcile as
-addresses, BEFORE the address loops: registered devices are created (or
-re-asserted on MAC/parent/MTU drift by delete + recreate) first, so a VIP
-registered on the device name via the address registry lands on an existing
-device in the same pass. Then the orphan scan deletes any macvlan, bridge or
-veth carrying the `ze:owned:` alias that no registration or link record names;
-deletion requires BOTH one of those owned kinds AND the alias, so an operator's
+addresses, BEFORE the address loops, in this order:
+
+1. The macvlans with the `ze:owned:` alias that nobody registers are deleted. They go before
+   any macvlan is made, because two of them can have one MAC address. VRRP gives the macvlan
+   of a group another name when the group moves to another network card, with the same virtual
+   MAC address, and Linux refuses to bring the second one up while the first is on that card
+   ([the fact](../architecture/iface/management.md#facts)).
+2. The registered macvlans are created, or re-asserted on MAC, parent or mode drift by
+   delete + recreate. A VIP registered on the device name via the address registry so lands
+   on an existing device in the same pass, also on one that was made again. Another MTU is set
+   in place: Linux lowers a macvlan with its parent and does not raise it again, and a macvlan
+   that is made again takes the sockets of its owner away. Owned bridges follow.
+3. The bridges and veths with the alias that no registration or link record names are deleted.
+
+Each deletion requires BOTH one of those owned kinds AND the alias, so an operator's
 own device, and a marked device of any other kind, is never touched. Macvlans are not
 in the Phase 4 prune set (`zeManageable`) -- they are alias-guarded, not
-YANG-managed. A registered device whose parent is absent is retried when the
-parent appears (monitor `interface/created` / `interface/up` re-triggers the
-pass). Non-kernel backends (VPP, non-Linux) reject `CreateMacvlanDevice`
-fail-closed (exact-or-reject).
+YANG-managed.
+
+**What the pass leaves out.** Two things keep a registered macvlan from being made, and
+neither fails the pass or refuses the commit that runs it:
+
+| Cause | What ends it |
+|-------|--------------|
+| Its parent is not there: a missing network card, or a bridge that the same commit deleted | The parent appears: the monitor events `interface/created` and `interface/up` start the pass again |
+| The interface backend makes no macvlan. VPP and the systems other than Linux refuse `CreateMacvlanDevice` with `ErrMacvlanUnsupported` | The owner takes its registration back, as VRRP does when a commit to VPP is accepted |
+
+The addresses registered on that macvlan wait with it. Its owner reports that it has no
+device: VRRP does with `doctor-vrrp-group-waiting`. Any other refusal still fails the pass.
+<!-- source: internal/component/iface/owned_macvlan.go -- makeOwnedMacvlan, deleteOrphanDevices -->
+<!-- test: internal/component/iface/owned_macvlan_test.go -- TestOwnedPassDeletesBeforeItMakes, TestOwnedMacvlanWaitsForItsParent, TestOwnedPassOnABackendWithoutMacvlans -->
 
 A `ze doctor` check (`doctor-iface-macvlan`) probes kernel macvlan capability
 (create + delete a throwaway device pair), and the gauge

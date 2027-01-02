@@ -1061,13 +1061,13 @@ func TestVRRPGroupRefusesAnUnansweredSelector(t *testing.T) {
 // selector, one failed ListInterfaces inside matchByMAC included, and the
 // resolver cache cannot soften it because setMapping drops the cache on every
 // iface apply. A teardown here resigns the FSM with a Priority-0 advertisement
-// and removes the VIP, and apply runs only on a config event -- so one transient
-// netlink read during an UNRELATED commit would fail a live master over, and it
-// would stay down until somebody committed again.
+// and removes the VIP -- so one transient netlink read during an UNRELATED commit
+// would fail a live master over, and it would stay down until a later attempt of
+// the worker (groupkeeper.go) reads the device.
 //
 // The device actually disappearing is handled elsewhere and handled better:
-// parentReady stops the virtual router and watchParent starts it again when the
-// device returns, with no commit and no macvlan churn.
+// parentReady stops the virtual router, and the event of the card starts it again
+// or rebuilds it on another device (groupkeeper.go), with no commit.
 //
 // VALIDATES: AC-5 does not extend to destroying a running virtual router.
 // PREVENTS: a transient resolver failure failing a master over, permanently.
@@ -1221,9 +1221,9 @@ func TestVRRPGroupMovesWithItsSelector(t *testing.T) {
 // reconcileOwnedDevices (iface/config_apply.go) fails fast on the FIRST
 // owned-device error in a pass, so one unrelated device times out this group's
 // waitDevicePresent. Releasing before building would turn that into a destroyed
-// virtual router -- and a permanent one, because apply runs only on a config
-// event. That is the same outage the binding rule exists to forbid, arriving
-// through the one door still open.
+// virtual router, which stays down until a later attempt of the worker
+// (groupkeeper.go) can build it. That is the same outage the binding rule exists
+// to forbid, arriving through the one door still open.
 //
 // VALIDATES: "a binding outcome may create and may move, never destroy" holds on
 // the MOVE path too, not just on the unresolved one.

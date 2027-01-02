@@ -25,6 +25,7 @@ import (
 	"github.com/ze-software/ze/internal/component/vpp/incarnation"
 	vppevents "github.com/ze-software/ze/internal/core/vpp/events"
 	"github.com/ze-software/ze/internal/plugins/vrrp"
+	"github.com/ze-software/ze/internal/plugins/vrrp/fsm"
 )
 
 const (
@@ -524,10 +525,72 @@ func TestVPPDriverKeepsItsGroupsWithoutAConnection(t *testing.T) {
 			// The same process answers on a new connection, and that needs a new stream.
 			source.err, source.gen, process.onSame = nil, 4, nil
 			mustApply(t, drv, guests)
-			wantCalls(t, vpp, "subscribe")
+			wantCalls(t, vpp, "subscribe", "dump") // The dump reads what changed without a stream.
 			wantVRIDs(t, vpp, 20)
 		})
 	}
+}
+
+// TestVPPDriverReadsTheStatesAfterANewSubscription proves that a state that changed while Ze
+// had no connection to VPP reaches the metrics and the event bus after it is back.
+//
+// VALIDATES: review of spec-vrrp-follows-a-commit, code-18.
+// PREVENTS: ze_vrrp_state that says Backup for a router that VPP made Active meanwhile.
+// MUTATION: drop readStatesLocked from ensureEventWorkerLocked, and no transition comes.
+func TestVPPDriverReadsTheStatesAfterANewSubscription(t *testing.T) {
+	vpp := newScriptedVPP()
+	drv := vpp.driver(t)
+	source := &connectionSource{gen: 1}
+	vpp.incarnation, drv.process = source, &oneProcess{}
+	var transitions []string
+	drv.deps.RecordTransition = func(spec vrrp.GroupSpec, to fsm.State) {
+		transitions = append(transitions, spec.Name+" "+to.String())
+	}
+	guests := group("lan", "guests", 20)
+	mustApply(t, drv, guests)
+
+	vpp.mu.Lock()
+	for _, det := range vpp.vrs {
+		det.Runtime.State = vrrpbinapi.VRRP_API_VR_STATE_MASTER
+	}
+	vpp.mu.Unlock()
+	source.gen = 2
+	want := []string{"guests " + fsm.StateMaster.String()}
+	for range 2 { // The second pass has the same stream, and reports nothing again.
+		mustApply(t, drv, guests)
+		if !slices.Equal(transitions, want) {
+			t.Fatalf("transitions = %v, want %v", transitions, want)
+		}
+	}
+}
+
+// TestVPPDriverReadsTheStatesAgainAfterAFailedRead proves that a read of the states that fails
+// is an error, touches no group, and is made again at the next pass on the same connection.
+//
+// PREVENTS: ze_vrrp_state that stays wrong with no message.
+// MUTATION: drop the error of readStatesLocked in ensureEventWorkerLocked.
+func TestVPPDriverReadsTheStatesAgainAfterAFailedRead(t *testing.T) {
+	vpp := newScriptedVPP()
+	drv := vpp.driver(t)
+	source := &connectionSource{gen: 1}
+	vpp.incarnation, drv.process = source, &oneProcess{}
+	guests := group("lan", "guests", 20)
+	mustApply(t, drv, guests)
+	vpp.takeCalls()
+
+	source.gen = 2
+	refused := errors.New("VPP cannot list its virtual routers")
+	vpp.failDump = refused
+	if err := drv.Apply([]vrrp.GroupSpec{guests}); !errors.Is(err, refused) {
+		t.Fatalf("Apply = %v, want %v", err, refused)
+	}
+	wantCalls(t, vpp, "subscribe", "dump")
+	wantVRIDs(t, vpp, 20)
+
+	vpp.failDump = nil
+	mustApply(t, drv, guests)
+	wantCalls(t, vpp, "subscribe", "dump")
+	wantVRIDs(t, vpp, 20)
 }
 
 // TestVPPDriverStartsAGroupThatAFailedRemovalStopped proves that a group that VPP stopped

@@ -708,7 +708,7 @@ func (b *vppBackendImpl) CreateDummy(name string) error {
 // device on the kernel backend. (VPP-native support for this mechanism is tracked
 // separately, out of this pass.)
 func (b *vppBackendImpl) CreateMacvlanDevice(spec iface.MacvlanSpec) error {
-	return fmt.Errorf("ifacevpp: CreateMacvlanDevice(%q) not supported on VPP backend (owned macvlan devices require the kernel backend; VPP-native support is tracked separately)", spec.Name)
+	return fmt.Errorf("ifacevpp: CreateMacvlanDevice(%q) not supported on VPP backend (owned macvlan devices require the kernel backend; VPP-native support is tracked separately): %w", spec.Name, iface.ErrMacvlanUnsupported)
 }
 
 // CreateOwnedBridge is refused on the VPP backend: an owned bridge is a kernel

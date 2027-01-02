@@ -75,6 +75,47 @@ func TestIntegrationRegisterOwnedMacvlan_ReachesKernel(t *testing.T) {
 	})
 }
 
+// TestIntegrationOwnedMacvlanFollowsTheMTUUp proves on a real kernel that the macvlan gets the
+// larger MTU of its parent and stays the same device. Linux lowers it by itself and does not
+// raise it.
+//
+// VALIDATES: review of spec-vrrp-follows-a-commit, code-3.
+func TestIntegrationOwnedMacvlanFollowsTheMTUUp(t *testing.T) {
+	if !userns.Enter(t) {
+		return
+	}
+	withNetNS(t, func() {
+		resetAddressOwners(t)
+		resetDeviceOwners(t)
+		createDummyForTest(t, itMacvlanParent)
+		if err := RegisterOwnedMacvlan("test", MacvlanSpec{Name: itMacvlanName, Parent: itMacvlanParent, MAC: itMacvlanMAC}); err != nil {
+			t.Fatalf("RegisterOwnedMacvlan: %v", err)
+		}
+		index := 0
+		for _, mtu := range []int{1500, 1400, 9000} {
+			if err := GetBackend().SetMTU(itMacvlanParent, mtu); err != nil {
+				t.Fatalf("set the MTU of the parent to %d: %v", mtu, err)
+			}
+			if errs, deferred := reconcileOnReady(&ifaceConfig{}, GetBackend()); len(errs) != 0 || deferred {
+				t.Fatalf("reconcile at MTU %d = (%v, %v), want (nil, false)", mtu, errs, deferred)
+			}
+			link, err := netlink.LinkByName(itMacvlanName)
+			if err != nil {
+				t.Fatalf("the macvlan at MTU %d: %v", mtu, err)
+			}
+			if got := link.Attrs().MTU; got != mtu {
+				t.Errorf("MTU = %d, want %d", got, mtu)
+			}
+			if index == 0 {
+				index = link.Attrs().Index
+			}
+			if got := link.Attrs().Index; got != index {
+				t.Errorf("at MTU %d the macvlan has the index %d, want %d: it was made again", mtu, got, index)
+			}
+		}
+	})
+}
+
 // TestIntegrationOwnedMacvlan_VIPInstalledViaAddressRegistry proves a VIP
 // registered on the macvlan name (which has no YANG config) lands on the
 // device after the reconcile pass -- the make-or-break integration point.
@@ -151,9 +192,10 @@ func TestIntegrationMacvlanParentAppearsLater_DeviceCreated(t *testing.T) {
 		if err := RegisterOwnedMacvlan("test", MacvlanSpec{Name: itMacvlanName, Parent: itMacvlanParent, MAC: itMacvlanMAC}); err != nil {
 			t.Fatalf("RegisterOwnedMacvlan: %v", err)
 		}
-		// First pass: parent absent -> create fails, pass records an error.
-		if errs, _ := reconcileOnReady(&ifaceConfig{}, GetBackend()); len(errs) == 0 {
-			t.Fatal("reconcile with missing parent should record an error")
+		// First pass: the parent is absent, so the pass leaves the device out. An error would
+		// refuse every commit while the card of a virtual router is missing.
+		if errs, deferred := reconcileOnReady(&ifaceConfig{}, GetBackend()); len(errs) != 0 || deferred {
+			t.Fatalf("reconcile with a missing parent = (%v, %v), want (nil, false)", errs, deferred)
 		}
 		if linkExists(itMacvlanName) {
 			t.Fatal("device must not exist while its parent is absent")

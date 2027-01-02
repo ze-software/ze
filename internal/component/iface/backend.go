@@ -160,6 +160,11 @@ func BackendReplyLimit() (time.Duration, bool) {
 // and allocates a fresh interface on every call.
 var ErrInterfaceExists = errors.New("iface: interface already exists")
 
+// ErrMacvlanUnsupported means that this backend makes no macvlan at all. A
+// backend MUST wrap it in the CreateMacvlanDevice answer for that reason alone: the pass over
+// the owned devices leaves the device out then, and any other error fails the pass.
+var ErrMacvlanUnsupported = errors.New("iface: this backend makes no macvlan")
+
 // ErrInterfaceNotFound is the one answer that means a device is absent.
 // Backend.GetLink MUST wrap it when the backend read the link table and found
 // no device of that name, and MUST NOT wrap it for any other failure: a
@@ -260,14 +265,14 @@ type Backend interface {
 	// Keys are copied verbatim; callers must not log the returned Spec
 	// unless they have already redacted sensitive fields.
 	GetWireguardDevice(name string) (WireguardSpec, error)
-	// CreateMacvlanDevice creates a bridge-mode macvlan netdev on spec.Parent
+	// CreateMacvlanDevice creates a macvlan netdev of mode spec.Mode on spec.Parent
 	// carrying spec.MAC, marked with the owned-device alias spec.Alias
 	// ("ze:owned:<owner>", set by the reconcile pass) and brought admin-up,
 	// with its MTU inherited from the parent. The MAC and alias are set
 	// atomically in the create (rtnetlink RTM_NEWLINK), so there is no
 	// create-then-mark window. Deletion uses the existing DeleteInterface;
 	// listing rides ListInterfaces (InterfaceInfo.Alias carries the marker).
-	// Non-kernel backends (VPP, non-Linux) reject under exact-or-reject.
+	// Non-kernel backends (VPP, non-Linux) refuse with ErrMacvlanUnsupported.
 	CreateMacvlanDevice(spec MacvlanSpec) error
 	// CreateOwnedBridge creates a bridge named spec.Name with MTU spec.MTU,
 	// marks it with the owned-device alias spec.Alias and brings it admin-up.

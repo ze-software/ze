@@ -2367,8 +2367,16 @@ func reconcileOnReadyWithJournal(cfg *ifaceConfig, b Backend, journal *sdk.Journ
 	// rolls back the WHOLE commit). Orphan detection reads the kernel-side
 	// IFLA_IFALIAS ownership marker, so it also cleans up crash leftovers with
 	// no in-memory history. Fails fast like the address loops.
-	if !reconcileOwnedDevices(b, journal, currentInfos, record) {
+	owned, ok := reconcileOwnedDevices(b, journal, currentInfos, record)
+	if !ok {
 		return errs, false
+	}
+	// The addresses of a device that is not there wait with it.
+	for _, name := range owned.leftOut {
+		delete(desiredAddrs, name)
+	}
+	for _, name := range owned.remade {
+		delete(currentAddrs, name)
 	}
 
 	// Add missing addresses on configured interfaces, in configured order: the
@@ -2635,27 +2643,43 @@ func applyBackendStep(b Backend, journal *sdk.Journal, apply, undo func() error)
 // carries the "ze:owned:" IFLA_IFALIAS marker), so reconcile is stateless
 // across restarts and crashes -- no staleDevices bookkeeping.
 //
+// The macvlans that nobody registers go first, before any is made. An owner
+// that moves a macvlan to another network card gives both the same MAC address,
+// and Linux refuses to bring the second one up while the first is there.
+//
 // For each registered device: create if absent; if a foreign (non-owned)
 // device occupies the name, fail closed (never delete an operator device); if
 // an owned macvlan exists but drifted from spec, delete + recreate in this
-// same pass (VIPs are re-added by the address loop that follows). An owned
+// same pass (the address loop that follows adds its VIPs again, because the
+// outcome names it as remade). Another MTU alone is set in place. An owned
 // bridge is re-asserted in place instead (reconcileOwnedBridges). Then the
-// orphan scan deletes any aliased macvlan, bridge or veth that no registration
-// or link record names (owner release, crash leftovers, drift remnants) --
+// orphan scan deletes any aliased bridge or veth that no registration
+// or link record names (owner release, crash leftovers) --
 // requiring BOTH an owned kind AND the ownership alias so operator devices
 // are never touched.
 //
-// Returns true when every device step succeeded. On the first failure it
-// records via record (which logs + appends to the pass's errs) and returns
+// A macvlan whose parent is missing, or that this backend cannot make, is left
+// out and does not fail the pass (makeOwnedMacvlan). The outcome names each one that
+// does not exist, and the caller MUST add no address to it.
+//
+// ok is true when every other device step succeeded. On the first failure it
+// records via record (which logs + appends to the pass's errs) and answers
 // false, matching the address loops' fail-fast + whole-commit-rollback
 // contract.
-func reconcileOwnedDevices(b Backend, journal *sdk.Journal, currentInfos []InterfaceInfo, record func(string, error)) bool {
+func reconcileOwnedDevices(b Backend, journal *sdk.Journal, currentInfos []InterfaceInfo, record func(string, error)) (outcome ownedOutcome, ok bool) {
 	specs, owners := ownedMacvlans()
 	log := loggerPtr.Load()
 
 	currentByName := make(map[string]InterfaceInfo, len(currentInfos))
 	for i := range currentInfos {
 		currentByName[currentInfos[i].Name] = currentInfos[i]
+	}
+
+	if !deleteOrphanDevices(b, journal, currentInfos, func(info *InterfaceInfo) (isRegistered, ownedKind bool) {
+		_, isRegistered = specs[info.Name]
+		return isRegistered, info.Type == zeTypeMacvlan
+	}, record) {
+		return ownedOutcome{}, false
 	}
 
 	// Create or re-assert every registered device.
@@ -2665,14 +2689,19 @@ func reconcileOwnedDevices(b Backend, journal *sdk.Journal, currentInfos []Inter
 
 		cur, exists := currentByName[name]
 		if !exists {
+			if _, parentThere := currentByName[desired.Parent]; !parentThere {
+				logMacvlanLeftOut(desired, "its parent is not there")
+				outcome.leftOut = append(outcome.leftOut, name)
+				continue
+			}
+			made, err := makeOwnedMacvlan(b, journal, desired)
 			// refuse-by-default: guards applyConfigPass -- record captures the create failure and false stops further owned-device mutation
-			if err := applyBackendStep(b, journal, func() error {
-				return b.CreateMacvlanDevice(desired)
-			}, func() error {
-				return deleteIfThere(b, name)
-			}); err != nil {
+			if err != nil {
 				record("create owned macvlan", fmt.Errorf("%s: %w", name, err))
-				return false
+				return ownedOutcome{}, false
+			}
+			if !made {
+				outcome.leftOut = append(outcome.leftOut, name)
 			}
 			continue
 		}
@@ -2686,12 +2715,24 @@ func reconcileOwnedDevices(b Backend, journal *sdk.Journal, currentInfos []Inter
 		// re-marks it via delete + recreate to spec.
 		if cur.Type != zeTypeMacvlan {
 			record("owned macvlan name conflict", fmt.Errorf("%s: name occupied by a non-owned %s device", name, cur.Type))
-			return false
+			return ownedOutcome{}, false
 		}
 		if ownedMacvlanMatchesSpec(cur, desired, currentByName) {
+			parent, parentThere := currentByName[desired.Parent]
+			if !parentThere {
+				continue
+			}
+			there, err := matchMacvlanMTU(b, journal, &cur, &parent)
+			if err != nil {
+				record("set the MTU of an owned macvlan", fmt.Errorf("%s: %w", name, err))
+				return ownedOutcome{}, false
+			}
+			if !there {
+				outcome.leftOut = append(outcome.leftOut, name)
+			}
 			continue
 		}
-		// Drift (wrong MAC/parent/MTU, or a missing/foreign ownership alias --
+		// Drift (wrong MAC/parent/mode, or a missing/foreign ownership alias --
 		// the adopt + re-mark case): delete + recreate to spec in the same pass.
 		log.Warn("iface owned-device: re-asserting drifted macvlan", "name", name, "owner", owners[name])
 		// refuse-by-default: guards applyConfigPass -- record captures the delete failure and false stops further owned-device mutation
@@ -2699,67 +2740,52 @@ func reconcileOwnedDevices(b Backend, journal *sdk.Journal, currentInfos []Inter
 			return deleteIfThere(b, name)
 		}, nil); err != nil {
 			record("delete drifted owned macvlan", fmt.Errorf("%s: %w", name, err))
-			return false
+			return ownedOutcome{}, false
 		}
+		made, err := makeOwnedMacvlan(b, journal, desired)
 		// refuse-by-default: guards applyConfigPass -- record captures the recreate failure and false stops further owned-device mutation
-		if err := applyBackendStep(b, journal, func() error {
-			return b.CreateMacvlanDevice(desired)
-		}, func() error {
-			return deleteIfThere(b, name)
-		}); err != nil {
+		if err != nil {
 			record("recreate drifted owned macvlan", fmt.Errorf("%s: %w", name, err))
-			return false
+			return ownedOutcome{}, false
+		}
+		if made {
+			outcome.remade = append(outcome.remade, name)
+		} else {
+			outcome.leftOut = append(outcome.leftOut, name)
 		}
 	}
 
 	// Owned bridges (owned_bridge_link.go): create, re-assert and address
 	// every registered bridge, before the orphan scan reads the listing.
 	if !reconcileOwnedBridges(b, journal, currentByName, record) {
-		return false
+		return ownedOutcome{}, false
 	}
 	// A link is never re-made: it died with its namespace, so its record is
 	// forgotten. The host ends still recorded are kept by the scan below.
 	hostEnds := forgetGoneOwnedLinks(currentByName)
 	bridges := ownedBridgeSnapshot()
 
-	// Orphan scan: delete marked devices of an owned kind (macvlan, bridge,
-	// veth) that no registration or link record names. Both facts are
-	// required, the kind and the mark, so an operator's device and a marked
-	// device of another kind are never touched.
-	for i := range currentInfos {
-		info := &currentInfos[i]
-		if !strings.HasPrefix(info.Alias, ownedDeviceAliasPrefix) {
-			continue
+	// Orphan scan: delete marked bridges and veths that no registration or link
+	// record names. The macvlans are done above.
+	if !deleteOrphanDevices(b, journal, currentInfos, func(info *InterfaceInfo) (isRegistered, ownedKind bool) {
+		if info.Type == zeTypeMacvlan {
+			return true, true
 		}
-		registered, ownedKind := ownedKindRegistered(info, specs, bridges, hostEnds)
-		if !ownedKind {
-			continue
-		}
-		if registered {
-			continue
-		}
-		name := info.Name
-		// refuse-by-default: guards applyConfigPass -- record captures the delete failure and false stops further owned-device cleanup
-		if err := applyBackendStep(b, journal, func() error {
-			return deleteIfThere(b, name)
-		}, nil); err != nil {
-			record("delete orphan owned "+info.Type, fmt.Errorf("%s: %w", name, err))
-			return false
-		}
-		log.Info("iface owned-device: deleted orphan device", "name", name, "type", info.Type, "alias", info.Alias)
+		return ownedKindRegistered(info, specs, bridges, hostEnds)
+	}, record) {
+		return ownedOutcome{}, false
 	}
 
 	updateOwnedDeviceGauge()
 	clearOwnedDeviceWarnings(currentByName)
-	return true
+	return outcome, true
 }
 
 // ownedMacvlanMatchesSpec reports whether an existing owned macvlan (cur, known
 // to be kind macvlan with the ownership alias) already matches the desired
 // spec, so the drift path is skipped. Compares the ownership alias, the MAC,
-// and -- when the parent is currently resolvable -- the parent index and MTU
-// (owned macvlans inherit the parent MTU, so a parent MTU change is drift,
-// eventually-consistently). Mode drift IS detected when the backend reports the
+// and -- when the parent is currently resolvable -- the parent index. The MTU is
+// not compared: matchMacvlanMTU sets it in place. Mode drift IS detected when the backend reports the
 // live mode (MacvlanMode); an older binary that predates the mode field reports
 // empty, which is treated as "unknown" and does not force a re-create.
 func ownedMacvlanMatchesSpec(cur InterfaceInfo, desired MacvlanSpec, currentByName map[string]InterfaceInfo) bool {
@@ -2779,9 +2805,6 @@ func ownedMacvlanMatchesSpec(cur InterfaceInfo, desired MacvlanSpec, currentByNa
 	}
 	if parent, ok := currentByName[desired.Parent]; ok {
 		if cur.ParentIndex != parent.Index {
-			return false
-		}
-		if cur.MTU != parent.MTU {
 			return false
 		}
 	}

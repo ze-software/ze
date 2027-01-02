@@ -404,13 +404,8 @@ func livePlatform() enginePlatform {
 		applyDataplane:    applyDataplaneSysctls,
 		reassertDataplane: reassertDataplaneSysctls,
 		revertDataplane:   revertDataplaneSysctls,
-		parentIfindex: func(parent string) (int, error) {
-			b, err := iface.ResolveForBackend("kernel", parent)
-			if err != nil {
-				return 0, err
-			}
-			return b.KernelIndex()
-		},
+		parentIfindex:     kernelIndex,
+		deviceIndex:       kernelIndex,
 		// The one answer to a hardware selector (iface/dispatch.go). Every
 		// by-name dispatch op takes it too, so VRRP's macvlan parent and its
 		// per-device sysctls land on the device the operator selected rather
@@ -419,6 +414,16 @@ func livePlatform() enginePlatform {
 		counterSnapshot: sharedTransport.CounterSnapshot,
 		resetCounters:   sharedTransport.ResetCounters,
 	}
+}
+
+// kernelIndex reads the index of a device from the kernel, and no cache answers for it. A
+// device that is not there gives an error that wraps iface.ErrInterfaceNotFound.
+func kernelIndex(device string) (int, error) {
+	b, err := iface.ResolveForBackend("kernel", device)
+	if err != nil {
+		return 0, err
+	}
+	return b.KernelIndex()
 }
 
 // liveMacvlans creates devices through the interface component and the kernel.

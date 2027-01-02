@@ -428,6 +428,17 @@ func (h *backendHost) applyGroups(backend string, specs []GroupSpec) groupReport
 	return driverReport(specs, driver.Apply(specs))
 }
 
+// cardsMoved reports whether a group of specs belongs on another device than at the last
+// applyGroups. A Driver finds its interfaces in each Apply, so the answer is false for it.
+func (h *backendHost) cardsMoved(backend string, specs []GroupSpec) bool {
+	return !usesDriver(backend) && h.eng.cardsMoved(specs)
+}
+
+// usesDriver reports whether a registered Driver runs the groups of backend.
+func usesDriver(backend string) bool {
+	return backend != "" && backend != BackendKernel
+}
+
 // active answers the driver and the backend in use. The driver is nil on the kernel.
 func (h *backendHost) active() (Driver, string) {
 	h.mu.Lock()
