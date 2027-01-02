@@ -1331,7 +1331,7 @@ func (e *engineStartupSink) onRegistration(input *rpc.DeclareRegistrationInput) 
 			"code", diagnostic.CodeDoctorPluginStopped)
 		return fmt.Errorf("bus send registration: %w", err)
 	}
-	if err := s.registerPluginDriftSubsystems(proc, input.DriftSubsystems); err != nil {
+	if err := s.registerPluginDriftSubsystemsWithManual(proc, input.DriftSubsystems, input.ManualDriftSubsystems); err != nil {
 		s.unregisterDeclaredBusSends(reg.Name)
 		family.UnregisterFamilyBatch(addedFamilies)
 		s.Sessions().UnregisterDynamicPluginInteractive(reg.Name)

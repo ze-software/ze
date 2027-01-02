@@ -22,6 +22,12 @@ import (
 // *process.Process ensures stopped or restarted generations never shadow live
 // plugins. Safe for concurrent use.
 func (s *Server) registerPluginDriftSubsystems(proc *process.Process, subsystems []string) error {
+	return s.registerPluginDriftSubsystemsWithManual(proc, subsystems, nil)
+}
+
+// registerPluginDriftSubsystemsWithManual atomically claims the Stage 1
+// validated drift-subsystems and optional manual-only impact reasons for proc.
+func (s *Server) registerPluginDriftSubsystemsWithManual(proc *process.Process, subsystems []string, manual map[string]string) error {
 	if s == nil {
 		return nil
 	}
@@ -39,7 +45,7 @@ func (s *Server) registerPluginDriftSubsystems(proc *process.Process, subsystems
 		}
 	}
 
-	if err := s.drift.register(proc, subsystems, liveSet); err != nil {
+	if err := s.drift.register(proc, subsystems, manual, liveSet); err != nil {
 		return err
 	}
 	s.drift.remember(proc.Name(), subsystems, s.driftConfiguredPlugins())
@@ -107,9 +113,10 @@ func (s *Server) clearPluginDriftSubsystems() {
 }
 
 type driftTarget struct {
-	pluginName string
-	subsystem  string
-	proc       *process.Process
+	pluginName   string
+	subsystem    string
+	manualReason string
+	proc         *process.Process
 }
 
 // snapshotDriftTargets collects running (StageRunning) plugin processes matching
@@ -178,6 +185,12 @@ func (s *Server) collectPluginDriftWithin(ctx context.Context, subsystem string,
 	reports := make([]drift.Report, 0, len(targets))
 	silent := make(map[*process.Process]struct{})
 	for _, target := range targets {
+		if subsystem == "" {
+			if target.manualReason != "" {
+				reports = append(reports, manualDriftReport(target.subsystem, target.manualReason))
+				continue
+			}
+		}
 		if _, found := silent[target.proc]; found {
 			reports = append(reports, driftErrorReport(target.subsystem,
 				"not checked, because the plugin did not answer an earlier check in time"))
@@ -190,6 +203,19 @@ func (s *Server) collectPluginDriftWithin(ctx context.Context, subsystem string,
 		reports = append(reports, report)
 	}
 	return reports
+}
+
+func manualDriftReport(subsystem, reason string) drift.Report {
+	var tb textbuf.Buffer
+	tb.Str("manual check only (").Str(reason).
+		Str("); run 'ze show system drift | limit subsystem ").Str(subsystem).
+		Str("' to check on demand")
+	return drift.Report{
+		Subsystem: subsystem,
+		Status:    drift.StatusUnavailable,
+		Findings:  []drift.Finding{},
+		Error:     tb.String(),
+	}
 }
 
 // queryPluginDrift asks one plugin for one check, for limit or what is left of ctx.

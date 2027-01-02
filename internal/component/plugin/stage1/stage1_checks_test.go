@@ -492,3 +492,46 @@ func TestRefuseDriverChecksNamesEachCheckAsTheHandshakeDid(t *testing.T) {
 
 	require.NoError(t, RefuseDriverChecks(block, registration, validStage1Declaration()))
 }
+
+// VALIDATES: ValidateManualDriftSubsystemDecls accepts valid forwarding-impact
+// declarations for declared subsystems and refuses undeclared subsystems, empty
+// reasons, overlong reasons, and control characters.
+// PREVENTS: silent misconfiguration of manual-only drift subsystems at Stage 1.
+func TestValidateManualDriftSubsystemDecls(t *testing.T) {
+	require.NoError(t, ValidateManualDriftSubsystemDecls(
+		[]string{"fib-vpp"},
+		map[string]string{"fib-vpp": "pauses VPP packet forwarding while dumping routes"},
+	))
+
+	err := ValidateManualDriftSubsystemDecls(
+		[]string{"fib-kernel"},
+		map[string]string{"fib-vpp": "pauses VPP packet forwarding"},
+	)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "not declared in drift-subsystems")
+
+	err = ValidateManualDriftSubsystemDecls(
+		[]string{"fib-vpp"},
+		map[string]string{"fib-vpp": "   "},
+	)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "forwarding-impact reason")
+
+	err = ValidateManualDriftSubsystemDecls(
+		[]string{"fib-vpp"},
+		map[string]string{"fib-vpp": "line1\nline2"},
+	)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "control characters")
+
+	tooLong := make([]byte, MaxManualDriftReasonLen+1)
+	for i := range tooLong {
+		tooLong[i] = 'a'
+	}
+	err = ValidateManualDriftSubsystemDecls(
+		[]string{"fib-vpp"},
+		map[string]string{"fib-vpp": string(tooLong)},
+	)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "exceeds max length")
+}

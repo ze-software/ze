@@ -463,6 +463,9 @@ func TestDeclareRegistrationInputDriftSubsystems(t *testing.T) {
 
 	input := DeclareRegistrationInput{
 		DriftSubsystems: []string{"firewall", "interface"},
+		ManualDriftSubsystems: map[string]string{
+			"firewall": "pauses forwarding while dumping firewall state",
+		},
 	}
 
 	data, err := json.Marshal(input)
@@ -472,16 +475,22 @@ func TestDeclareRegistrationInputDriftSubsystems(t *testing.T) {
 	require.NoError(t, json.Unmarshal(data, &raw))
 	assert.Contains(t, raw, "drift-subsystems")
 	assert.NotContains(t, raw, "DriftSubsystems")
+	assert.Contains(t, raw, "manual-drift-subsystems")
+	assert.NotContains(t, raw, "ManualDriftSubsystems")
 
 	var decoded DeclareRegistrationInput
 	require.NoError(t, json.Unmarshal(data, &decoded))
 	assert.Equal(t, []string{"firewall", "interface"}, decoded.DriftSubsystems)
+	assert.Equal(t, map[string]string{
+		"firewall": "pauses forwarding while dumping firewall state",
+	}, decoded.ManualDriftSubsystems)
 
 	emptyData, err := json.Marshal(DeclareRegistrationInput{Commands: []CommandDecl{{Name: "show test"}}})
 	require.NoError(t, err)
 	var emptyRaw map[string]any
 	require.NoError(t, json.Unmarshal(emptyData, &emptyRaw))
 	assert.NotContains(t, emptyRaw, "drift-subsystems")
+	assert.NotContains(t, emptyRaw, "manual-drift-subsystems")
 }
 
 // TestDriftCheckInputOutputJSON verifies JSON round-trip and omitempty keys for

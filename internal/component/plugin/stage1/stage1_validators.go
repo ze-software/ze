@@ -50,6 +50,8 @@ const (
 	MaxDriftSubsystemsPerPlugin = 16
 	// MaxDriftSubsystemNameLen bounds the byte length of a drift subsystem name.
 	MaxDriftSubsystemNameLen = 64
+	// MaxManualDriftReasonLen bounds the forwarding-impact reason for a manual drift subsystem.
+	MaxManualDriftReasonLen = 256
 
 	maxEnrichers = 16
 	maxKeyLen    = 128
@@ -201,6 +203,56 @@ func ValidateDriftSubsystemDecls(subsystems []string) error {
 		seen[sub] = struct{}{}
 	}
 	return nil
+}
+
+// ValidateManualDriftSubsystemDecls validates Stage 1 manual-drift-subsystems
+// declarations: every key must appear in DriftSubsystems and carry a clean
+// forwarding-impact description within MaxManualDriftReasonLen bytes.
+func ValidateManualDriftSubsystemDecls(subsystems []string, manual map[string]string) error {
+	if len(manual) == 0 {
+		return nil
+	}
+	declared := make(map[string]struct{}, len(subsystems))
+	for _, sub := range subsystems {
+		declared[sub] = struct{}{}
+	}
+	keys := make([]string, 0, len(manual))
+	for sub := range manual {
+		keys = append(keys, sub)
+	}
+	slices.Sort(keys)
+	for _, sub := range keys {
+		if _, ok := declared[sub]; !ok {
+			return errors.New("manual drift subsystem " + strconv.Quote(sub) + " is not declared in drift-subsystems")
+		}
+		reason := manual[sub]
+		if strings.TrimSpace(reason) == "" {
+			return errors.New("manual drift subsystem " + strconv.Quote(sub) + " must state a forwarding-impact reason")
+		}
+		if len(reason) > MaxManualDriftReasonLen {
+			var tb textbuf.Buffer
+			tb.Str("manual drift subsystem ").Str(strconv.Quote(sub)).
+				Str(" reason exceeds max length ").Int(MaxManualDriftReasonLen)
+			return errors.New(tb.String())
+		}
+		if hasControlChar(reason) {
+			return errors.New("manual drift subsystem " + strconv.Quote(sub) + " reason contains control characters")
+		}
+	}
+	return nil
+}
+
+func hasControlChar(s string) bool {
+	for i := range len(s) {
+		b := s[i]
+		if b < 0x20 {
+			return true
+		}
+		if b == 0x7f {
+			return true
+		}
+	}
+	return false
 }
 
 // isValidDriftSubsystemName reports whether s consists solely of ASCII [a-z0-9-]+.

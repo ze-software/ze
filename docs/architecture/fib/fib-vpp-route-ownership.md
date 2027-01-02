@@ -391,8 +391,11 @@ nothing in VPP.
 **VPP stops forwarding while it lists an IP table.** `ip_route_v2_dump` holds the
 worker barrier for its whole run. A measured 1,000,000 IPv4 routes and 600 tables took
 4.5 seconds ([vpp-deployment-reference.md](../../research/vpp-deployment-reference.md),
-"Facts"). Everything that runs the check has this cost: the command, `show doctor`,
-and the background sweep of `system diagnostics drift-interval`. The declared long
+"Facts"). Because a router MUST NOT stop packet forwarding automatically, `fib-vpp`
+declares `ManualDriftSubsystems` (`manual-drift-subsystems`) in Stage 1: the
+background sweep, `show doctor`, support archive, and bare `show system drift` skip it
+and return `unavailable` without contacting VPP. Only explicit
+`show system drift | limit subsystem fib-vpp` runs the check. The declared long
 read keeps the alive test from taking the silence for a loss. It does not shorten it.
 Two checks never run together. A check has 15 seconds. One that still waits for its turn
 when its caller stops waiting does not run, so a caller that tries again adds no further

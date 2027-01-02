@@ -1419,22 +1419,17 @@ interval at once, with no restart. The first check runs one full interval after
 Ze starts or after the interval changes, so a router that is still installing its
 routes is not reported.
 
-**On a router that forwards with VPP, each check stops the traffic while VPP lists its
-routes:** about 4.5 seconds for 1,000,000 routes, and less for a smaller table. A protocol that
-detects a failure in less time than the stop, such as BFD, can take it for a failure of
-the router. Set the interval to 0 if the table is large, and check by hand when a stop
-is acceptable.
-
-The background checks are not the only ones, and an interval of 0 does not turn these
-off:
-
-| Started by | What to do |
-|------------|------------|
-| `show system drift` | To check another subsystem without the stop, name it, as in `show system drift \| limit subsystem ipsec` |
-| `show doctor`, and `show system diagnostics`, which includes it | Do not run them from a script that repeats |
-| The MCP resource `ze://diagnostics`, which is the answer of `show system diagnostics` | Do not let a client poll it |
-| `request support archive`, in its `drift` module | Run it when a stop is acceptable, or name the other modules |
-<!-- source: internal/plugins/fib/vpp/drift.go -- checkDriftWhile, compareWithVPP -->
+**On a router that forwards with VPP, `fib-vpp` drift checks pause packet forwarding while VPP lists its
+routes:** about 4.5 seconds for 1,000,000 routes, and less for a smaller table, which is long enough
+for aggressive BFD timers to treat as a peer failure. Because a router must keep forwarding traffic
+uninterrupted, `fib-vpp` is declared manual-only: the background sweep, `show doctor`, `show system
+diagnostics`, `ze://diagnostics`, `request support archive`, and bare `show system drift` skip `fib-vpp`
+and report it as `unavailable` without touching VPP. Non-disruptive Linux kernel checks (`fib-kernel`,
+`firewall`, `interface`, `ipsec`) continue running normally in all automatic and general sweeps. Run
+`show system drift | limit subsystem fib-vpp` when you explicitly want to inspect VPP route drift during
+a maintenance window.
+<!-- source: internal/plugins/fib/vpp/drift.go -- driftManualReason, checkDriftWhile, compareWithVPP -->
+<!-- source: internal/component/plugin/server/drift.go -- collectPluginDriftWithin, manualDriftReport -->
 <!-- source: internal/component/cmd/show/diagnostics.go -- diagnosticsDoctor -->
 <!-- source: internal/component/mcp/resources.go -- readDiagnosticsResource -->
 <!-- source: internal/component/support/runtime_collectors.go -- collectDrift -->

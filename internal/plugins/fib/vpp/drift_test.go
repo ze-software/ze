@@ -885,7 +885,9 @@ func TestFibVPPDriftCap(t *testing.T) {
 // Red when: engineRegistration drops DriftSubsystems or the runner registers no
 // OnConcurrentDriftCheck.
 func TestFibVPPDriftCheckWiring(t *testing.T) {
-	assert.Equal(t, []string{driftSubsystem}, engineRegistration().DriftSubsystems)
+	reg := engineRegistration()
+	assert.Equal(t, []string{driftSubsystem}, reg.DriftSubsystems)
+	assert.Contains(t, reg.ManualDriftSubsystems[driftSubsystem], "pauses VPP packet forwarding")
 
 	w := newDriftWriter(t)
 	w.program()

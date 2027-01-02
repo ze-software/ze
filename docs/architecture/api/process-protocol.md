@@ -1642,8 +1642,16 @@ Plugins may include a `drift-subsystems` list (`DeclareRegistrationInput.DriftSu
 in Stage 1 to declare read-only dataplane drift checkers (`firewall`, `fib-kernel`,
 `fib-vpp`, `interface`, `ipsec`). `ValidateDriftSubsystemDecls` enforces Stage 1 bounds: at most 16
 subsystems per plugin, each 1..64 ASCII `[a-z0-9-]+` characters, with no
-duplicates within a plugin or across running plugins. On `show system drift` and
-the runtime `dataplane-drift` doctor check, `Server.collectPluginDrift` queries
+duplicates within a plugin or across running plugins. A plugin whose check disrupts
+packet forwarding (such as `fib-vpp` while VPP route dumps hold the worker barrier)
+also declares `manual-drift-subsystems` (`DeclareRegistrationInput.ManualDriftSubsystems`),
+mapping each manual-only subsystem name to a non-empty reason (1..256 chars, no
+control characters); `ValidateManualDriftSubsystemDecls` requires every key to
+be present in `drift-subsystems`. General sweeps (`drift.CheckAll`, used by the
+background monitor, `show doctor`, support archives, and bare `show system drift`)
+skip manual-only subsystems and answer `unavailable` with that reason and the
+targeted command (`ze show system drift | limit subsystem <name>`). On targeted
+`drift.Check` and general sweeps for non-manual subsystems, `Server.collectPluginDrift` queries
 live plugins via `ze-plugin-callback:drift-check` (`DriftCheckInput` ->
 `DriftCheckOutput`, answered over `DirectBridge` and TLS
 `MuxConn`). One check has 15 seconds (`drift.CheckTimeout`), and all the checks of

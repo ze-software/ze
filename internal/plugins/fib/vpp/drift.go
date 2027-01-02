@@ -33,6 +33,9 @@ import (
 const (
 	// driftSubsystem is the name `show system drift` lists this check under.
 	driftSubsystem = "fib-vpp"
+	// driftManualReason explains why fib-vpp is excluded from automatic and
+	// general drift sweeps until VPP stops taking the worker barrier on dumps.
+	driftManualReason = "pauses VPP packet forwarding while dumping routes"
 	// driftAbsent is what a finding says of the side that has no route.
 	driftAbsent = "absent"
 	// driftLongRead names the read for the alive test of the connection.

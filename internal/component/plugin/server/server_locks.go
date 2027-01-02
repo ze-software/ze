@@ -114,6 +114,7 @@ type drainTracker struct {
 type driftRegistry struct {
 	mu         sync.Mutex
 	subsystems map[*process.Process][]string
+	manual     map[*process.Process]map[string]string
 	byPlugin   map[string][]string
 }
 
@@ -929,12 +930,15 @@ func (d *drainTracker) holdForTest() func() {
 
 // --- driftRegistry ---
 
-func (r *driftRegistry) register(proc *process.Process, subsystems []string, liveSet map[*process.Process]struct{}) error {
+func (r *driftRegistry) register(proc *process.Process, subsystems []string, manual map[string]string, liveSet map[*process.Process]struct{}) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if len(subsystems) == 0 {
 		if r.subsystems != nil {
 			delete(r.subsystems, proc)
+		}
+		if r.manual != nil {
+			delete(r.manual, proc)
 		}
 		return nil
 	}
@@ -945,11 +949,13 @@ func (r *driftRegistry) register(proc *process.Process, subsystems []string, liv
 		if liveSet != nil {
 			if _, alive := liveSet[p]; !alive {
 				delete(r.subsystems, p)
+				delete(r.manual, p)
 			}
 			continue
 		}
 		if !p.Running() {
 			delete(r.subsystems, p)
+			delete(r.manual, p)
 		}
 	}
 	for _, want := range subsystems {
@@ -967,6 +973,14 @@ func (r *driftRegistry) register(proc *process.Process, subsystems []string, liv
 		r.subsystems = make(map[*process.Process][]string)
 	}
 	r.subsystems[proc] = slices.Clone(subsystems)
+	if len(manual) > 0 {
+		if r.manual == nil {
+			r.manual = make(map[*process.Process]map[string]string)
+		}
+		r.manual[proc] = maps.Clone(manual)
+	} else {
+		delete(r.manual, proc)
+	}
 	return nil
 }
 
@@ -975,12 +989,16 @@ func (r *driftRegistry) unregister(proc *process.Process) {
 	if r.subsystems != nil {
 		delete(r.subsystems, proc)
 	}
+	if r.manual != nil {
+		delete(r.manual, proc)
+	}
 	r.mu.Unlock()
 }
 
 func (r *driftRegistry) clear() {
 	r.mu.Lock()
 	r.subsystems = nil
+	r.manual = nil
 	r.byPlugin = nil
 	r.mu.Unlock()
 }
@@ -1031,6 +1049,7 @@ func (r *driftRegistry) snapshotTargets(liveSet map[*process.Process]struct{}, r
 	for p := range r.subsystems {
 		if _, alive := liveSet[p]; !alive {
 			delete(r.subsystems, p)
+			delete(r.manual, p)
 		}
 	}
 	var targets []driftTarget
@@ -1042,14 +1061,16 @@ func (r *driftRegistry) snapshotTargets(liveSet map[*process.Process]struct{}, r
 		if len(declared) == 0 {
 			continue
 		}
+		manual := r.manual[proc]
 		for _, sub := range declared {
 			if subsystem != "" && sub != subsystem {
 				continue
 			}
 			targets = append(targets, driftTarget{
-				pluginName: proc.Name(),
-				subsystem:  sub,
-				proc:       proc,
+				pluginName:   proc.Name(),
+				subsystem:    sub,
+				manualReason: manual[sub],
+				proc:         proc,
 			})
 		}
 	}

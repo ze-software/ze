@@ -16,7 +16,7 @@ is part of the binary.
 | Proactive dataplane drift sweep interval is configured by YANG leaf `system { diagnostics { drift-interval <0..86400>; } }` (default `300` seconds, `0` disables background sweeps) with automatic `ze.system.diagnostics.drift-interval` env and `--system-diagnostics-drift-interval` CLI overrides (`CLI > env > config > default`). | An env-only drift sweep interval with no YANG leaf, or placing `drift-interval` under `environment { ... }`. | plan/release/fixes/spec-dataplane-drift-coverage-and-monitoring.md | 2026-12-31 |
 | `fib-kernel` `AF_MPLS` and `fib-vpp` (IP + MPLS) drift checks compare `missing`, `extra`, and `mismatch` (storing compact intended MPLS/VPP forwarding specs and comparing normalized VPP paths) rather than presence-only. | Presence-only MPLS or `fib-vpp` drift checks that ignore wrong out-labels or mismatched next-hops. | plan/release/fixes/spec-dataplane-drift-coverage-and-monitoring.md | 2026-12-31 |
 | Dataplane drift checks use one subsystem name per dataplane owner (`fib-kernel`, `fib-vpp`, `ipsec`), reporting IP and MPLS findings under the owning FIB subsystem rather than splitting separate `-mpls` subsystems. | Registering separate `fib-kernel-mpls` or `fib-vpp-mpls` drift subsystems. | plan/release/fixes/spec-dataplane-drift-coverage-and-monitoring.md | 2026-12-31 |
-| Drift is checked periodically, and by hand once at any time. An operator turns the periodic checks off by setting the interval to `0`. This holds for VPP too, which stops forwarding while it lists its routes. | Leaving a subsystem out of the periodic checks because its check is costly, or periodic checks that an operator cannot turn off. | plan/release/fixes/spec-dataplane-drift-coverage-and-monitoring.md | 2027-01-01 |
+| Automatic and general drift sweeps run periodically (`system { diagnostics { drift-interval <0..86400>; } }`, default `300` seconds, `0` disables background sweeps) and on demand only for non-disruptive dataplanes; checks that freeze packet forwarding (such as `fib-vpp` via `ip_route_v2_dump`, until VPP can dump routes without stopping workers) declare `manual-drift-subsystems` and run only when explicitly named via `show system drift \| limit subsystem <name>`, never in the background monitor, `show doctor`, support archive, or bare `show system drift`. | Running a forwarding-pausing drift check automatically or in general sweeps; periodic checks that an operator cannot turn off with `drift-interval 0`. | ai/META-DECISIONS.md "Goal and scope", f46de27eea | 2027-01-02 |
 
 ## CLI first, MCP for free
 
@@ -271,12 +271,17 @@ and to `64` findings per subsystem (`MaxFindingsPerSubsystem`). On `Server.Start
 or `sdk.OnConcurrentDriftCheck` for the two FIB plugins, whose check runs beside a commit)
 across both internal (`DirectBridge`) and forked (`MuxConn`) plugins declaring
 Stage 1 `drift-subsystems` (`firewall`, `fib-kernel`, `fib-vpp`, `interface`,
-`ipsec`). The two FIB subsystems cover IP routes and MPLS entries.
+`ipsec`). Plugins whose check disrupts packet forwarding (such as `fib-vpp`,
+which pauses VPP forwarding while dumping routes) declare those names in
+`manual-drift-subsystems` with a forwarding-impact reason so `drift.CheckAll`
+skips them without contacting the plugin, leaving them `unavailable` with the
+explicit `show system drift | limit subsystem <name>` command. The two FIB
+subsystems cover IP routes and MPLS entries.
 
-`show system drift` (`ze-cmd:show-system-drift`) exposes every registered
-subsystem under one uniform JSON shape (`status`, `subsystems`, `count`,
-`drifted-count`) and registers the command-owned `| limit subsystem <name>` pipe
-filter. `internal/core/drift/register.go` also registers the `dataplane-drift`
+`show system drift` (`ze-cmd:show-system-drift`) exposes every non-disruptive
+registered subsystem under one uniform JSON shape (`status`, `subsystems`,
+`count`, `drifted-count`) and lists manual-only subsystems as `unavailable`
+until targeted via the command-owned `| limit subsystem <name>` pipe filter. `internal/core/drift/register.go` also registers the `dataplane-drift`
 `DoctorPhaseRuntime` check under `doctor-dataplane-drift` (fix
 `ze show system drift`). A drift checker only reads: it changes neither the
 dataplane nor the report bus. The background monitor below raises the warnings.
@@ -307,7 +312,14 @@ A check that is queued in a plugin inside the daemon does not run when its calle
 stopped waiting, so a caller that tries again does not add one more stop of
 forwarding ([process-protocol.md](../api/process-protocol.md), "A late callback").
 <!-- source: internal/core/drift/drift.go -- CheckTimeout, SweepTimeout, CheckAll -->
-<!-- source: internal/component/plugin/server/drift.go -- collectPluginDriftWithin, queryPluginDrift -->
+<!-- source: pkg/plugin/rpc/types.go -- DeclareRegistrationInput.ManualDriftSubsystems -->
+<!-- source: internal/component/plugin/stage1/stage1_validators.go -- ValidateManualDriftSubsystemDecls -->
+<!-- source: internal/component/plugin/stage1/stage1_checks.go -- stage1Checks drift-subsystems -->
+<!-- source: internal/component/plugin/server/server_locks.go -- driftRegistry -->
+<!-- source: internal/component/plugin/server/drift.go -- collectPluginDriftWithin, queryPluginDrift, manualDriftReport -->
+<!-- source: internal/plugins/fib/vpp/drift.go -- driftSubsystem, driftManualReason -->
+<!-- source: internal/plugins/fib/vpp/register.go -- engineRegistration -->
+<!-- source: internal/component/cmd/show/yang/ze-cli-show-cmd.yang -- container drift -->
 <!-- source: internal/component/doctor/local_route.go -- daemonDoctorTimeout -->
 <!-- source: internal/component/support/runtime_collectors.go -- collectDrift -->
 <!-- test: internal/core/drift/limits_test.go TestDriftLimitsFitAFullTable, TestDriftCheckAllBoundsItself -->

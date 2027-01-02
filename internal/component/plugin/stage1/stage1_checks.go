@@ -274,7 +274,10 @@ var stage1Checks = []stage1Check{
 	{
 		name: "drift-subsystems", section: sectionStage1, phase: stage1PhaseSink,
 		isolated: func(_ string, input *rpc.DeclareRegistrationInput, _ Site) error {
-			return ValidateDriftSubsystemDecls(input.DriftSubsystems)
+			if err := ValidateDriftSubsystemDecls(input.DriftSubsystems); err != nil {
+				return err
+			}
+			return ValidateManualDriftSubsystemDecls(input.DriftSubsystems, input.ManualDriftSubsystems)
 		},
 		wrap: func(_ string, err error) error {
 			return fmt.Errorf("invalid drift subsystem: %w", err)

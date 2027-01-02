@@ -195,8 +195,8 @@ func TestReloadAndRestartUnderEncapsulatedServerLocks(t *testing.T) {
 	wg.Go(func() {
 		live := map[*process.Process]struct{}{procA: {}, procB: {}}
 		for range iterations {
-			_ = s.drift.register(procA, []string{"firewall"}, live)
-			_ = s.drift.register(procB, []string{"fib-kernel"}, live)
+			_ = s.drift.register(procA, []string{"firewall"}, nil, live)
+			_ = s.drift.register(procB, []string{"fib-kernel"}, nil, live)
 			_ = s.drift.snapshotTargets(live, []*process.Process{procA, procB}, "")
 			_ = s.drift.count()
 			s.drift.unregister(procA)

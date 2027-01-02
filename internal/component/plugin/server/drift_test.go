@@ -13,6 +13,7 @@ import (
 	"net"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -426,4 +427,90 @@ func TestDriftSubsystemsCrossPluginConflictAndRestart(t *testing.T) {
 	}))
 	assert.Equal(t, []string{"only-b", "shared-dp"}, s.listPluginDriftSubsystems())
 	assert.Equal(t, "dp-owner-b", s.registry.LookupCommand("show dp-owner-b status"))
+}
+
+// VALIDATES: manual-only drift subsystems are never probed by general sweeps
+// (CheckAll) and still execute when targeted explicitly via drift.Check.
+// PREVENTS: automatic or general drift sweeps pausing forwarding on a router.
+func TestDriftManualOnlySubsystemSkippedByCheckAllAndRunsOnTargetedCheck(t *testing.T) {
+	s, _ := newLifecycleStartupServer(t)
+	require.NoError(t, s.StartWithContext(t.Context()))
+	t.Cleanup(s.Stop)
+
+	engineSide, pluginSide := net.Pipe()
+	t.Cleanup(func() {
+		_ = engineSide.Close()
+		_ = pluginSide.Close()
+	})
+
+	conn := muxPluginConn(t, engineSide)
+	proc := process.NewProcess(plugin.PluginConfig{Name: "manual-dp-plugin", Internal: false})
+	markProcessRunning(t, proc)
+	proc.SetConn(conn)
+
+	pm := process.NewProcessManager(nil)
+	require.NoError(t, pm.Add(proc.Name(), proc))
+	s.procManager.Store(pm)
+
+	var (
+		mu    sync.Mutex
+		calls []string
+	)
+	p := sdk.NewWithConn("manual-dp-plugin", pluginSide)
+	p.OnDriftCheck(func(subsystem string) (rpc.DriftCheckOutput, error) {
+		mu.Lock()
+		calls = append(calls, subsystem)
+		mu.Unlock()
+		return rpc.DriftCheckOutput{
+			Subsystem: subsystem,
+			Status:    string(drift.StatusClean),
+			Checked:   1,
+			Findings:  []rpc.DriftFinding{},
+		}, nil
+	})
+
+	runCtx, cancelRun := context.WithCancel(t.Context())
+	defer cancelRun()
+
+	pluginErrCh := make(chan error, 1)
+	go runSDKPluginForDriftTest(runCtx, p, &sdk.Registration{
+		DriftSubsystems: []string{"pause-dp", "safe-dp"},
+		ManualDriftSubsystems: map[string]string{
+			"pause-dp": "pauses forwarding while dumping table",
+		},
+	}, pluginErrCh)
+
+	handshakeCtx, cancelHandshake := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancelHandshake()
+	sink := &engineStartupSink{s: s, proc: proc, startup: handshakeCtx}
+	handshakeErrCh := make(chan error, 1)
+	go runHandshakeForDriftTest(handshakeCtx, sink, handshakeErrCh)
+	require.NoError(t, <-handshakeErrCh)
+
+	reports := drift.CheckAll(t.Context())
+	var byName = make(map[string]drift.Report, len(reports))
+	for _, rep := range reports {
+		byName[rep.Subsystem] = rep
+	}
+	assert.Equal(t, drift.StatusUnavailable, byName["pause-dp"].Status)
+	assert.Contains(t, byName["pause-dp"].Error, "pauses forwarding while dumping table")
+	assert.Contains(t, byName["pause-dp"].Error, "ze show system drift | limit subsystem pause-dp")
+	assert.Equal(t, drift.StatusClean, byName["safe-dp"].Status)
+
+	mu.Lock()
+	assert.Equal(t, []string{"safe-dp"}, calls, "CheckAll must not call the manual subsystem handler")
+	mu.Unlock()
+
+	rep, found := drift.Check(t.Context(), "pause-dp")
+	require.True(t, found)
+	assert.Equal(t, drift.StatusClean, rep.Status)
+
+	mu.Lock()
+	assert.Equal(t, []string{"safe-dp", "pause-dp"}, calls, "targeted drift.Check must run the manual subsystem")
+	mu.Unlock()
+
+	cancelRun()
+	_ = engineSide.Close()
+	_ = pluginSide.Close()
+	require.NoError(t, <-pluginErrCh)
 }
