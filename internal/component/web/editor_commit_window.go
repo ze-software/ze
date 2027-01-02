@@ -101,7 +101,7 @@ func (m *EditorManager) runCommitFrom(username string, req contract.CommitReques
 	defer m.endWindowCommit(username)
 	window := m.daemonWindow()
 	commit := cli.WindowCommit{Window: window, User: username, Store: m.store, ConfigPath: m.configPath}
-	origin := m.commitOrigin(req, window, remoteAddr, localAddr, networkInstance)
+	origin := m.commitOrigin(username, req, window, remoteAddr, localAddr, networkInstance)
 	forced := contract.ForcedCommand(req)
 	var refusal string
 	var conflicts []contract.Conflict
@@ -304,7 +304,7 @@ func (m *EditorManager) verifyCommitFrom(username string, operator []string, rem
 	if err := us.editor.VerifySession(); err != nil {
 		return refusedVerify(err)
 	}
-	origin := m.commitOrigin(contract.CommitRequest{Action: contract.CommitVerify}, m.daemonWindow(), remoteAddr, localAddr, networkInstance)
+	origin := m.commitOrigin(username, contract.CommitRequest{Action: contract.CommitVerify}, m.daemonWindow(), remoteAddr, localAddr, networkInstance)
 	m.mu.RLock()
 	liveVerify := m.liveVerifyHook
 	m.mu.RUnlock()

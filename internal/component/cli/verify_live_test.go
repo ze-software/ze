@@ -27,7 +27,7 @@ import (
 func TestCommitVerifyCallsLiveVerifyOnly(t *testing.T) {
 	f := newLockoutWindowFixture(t, testValidBGPConfigSimplePeer)
 	alice := f.model(t, "alice")
-	alice.SetCommitOrigin(sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceSSH, "198.51.100.7:54321", false, true))
+	alice.SetCommitOrigin(sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceSSH, "alice", "198.51.100.7:54321", false, true))
 
 	before := f.active(t)
 	var called bool
@@ -73,7 +73,7 @@ func TestSurfaceCommitOriginPlumbing(t *testing.T) {
 	f := newLockoutWindowFixture(t, testValidBGPConfigSimplePeer)
 	var origins []sourceaccess.CommitOrigin
 	alice := f.model(t, "alice")
-	alice.SetCommitOrigin(sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceSSH, "198.51.100.7:54321", false, true))
+	alice.SetCommitOrigin(sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceSSH, "alice", "198.51.100.7:54321", false, true))
 	alice.editor.SetReloadWithOriginNotifier(func(origin sourceaccess.CommitOrigin) error {
 		origins = append(origins, origin)
 		return storage.PromoteCandidate(f.store, f.configPath)
@@ -103,7 +103,7 @@ func TestSurfaceCommitOriginPlumbing(t *testing.T) {
 func TestForceDoesNotBypassCheckCommitLockout(t *testing.T) {
 	f := newLockoutWindowFixture(t, testValidBGPConfigSimplePeer)
 	alice := f.model(t, "alice")
-	alice.SetCommitOrigin(sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceSSH, "198.51.100.7:54321", false, true))
+	alice.SetCommitOrigin(sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceSSH, "alice", "198.51.100.7:54321", false, true))
 	before := f.active(t)
 
 	require.NoError(t, alice.editor.SetValue([]string{"environment", "ssh"}, "allow-from", "192.0.2.1"))

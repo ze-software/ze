@@ -17,7 +17,7 @@ import (
 // PREVENTS: an address that is lost, or a malformed one taken for a real one.
 // MUTATION: return o without the assignment in WithLocalAddr.
 func TestCommitOriginCarriesLocalAddr(t *testing.T) {
-	origin := RemoteCommitOrigin(SurfaceSSH, "198.51.100.7:50000", false, true)
+	origin := RemoteCommitOrigin(SurfaceSSH, "alice", "198.51.100.7:50000", false, true)
 	require.False(t, origin.LocalAddr.IsValid())
 	for raw, want := range map[string]netip.Addr{
 		"10.255.0.1:22":          netip.MustParseAddr("10.255.0.1"),

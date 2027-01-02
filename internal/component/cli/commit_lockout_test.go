@@ -96,7 +96,7 @@ func TestCommitRefusesOwnSource(t *testing.T) {
 	t.Run("group-only edit excluding own source refuses plain commit", func(t *testing.T) {
 		f := newLockoutWindowFixture(t, testLockoutGroupConfig)
 		alice := f.model(t, "alice")
-		alice.SetCommitOrigin(sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceSSH, "198.51.100.7:54321", false, true))
+		alice.SetCommitOrigin(sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceSSH, "alice", "198.51.100.7:54321", false, true))
 		before := f.active(t)
 
 		require.NoError(t, alice.editor.DeleteByPath([]string{"policy", "address-group", "ops", "cidr", "198.51.100.0/24"}))
@@ -120,7 +120,7 @@ func TestConfirmedCommitAcceptsOwnSource(t *testing.T) {
 	t.Run("direct allow-from accepted on confirmed commit", func(t *testing.T) {
 		f := newLockoutWindowFixture(t, testValidBGPConfigSimplePeer)
 		alice := f.model(t, "alice")
-		alice.SetCommitOrigin(sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceSSH, "198.51.100.7:54321", false, true))
+		alice.SetCommitOrigin(sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceSSH, "alice", "198.51.100.7:54321", false, true))
 
 		require.NoError(t, alice.editor.SetValue([]string{"environment", "ssh"}, "allow-from", "192.0.2.1"))
 
@@ -133,7 +133,7 @@ func TestConfirmedCommitAcceptsOwnSource(t *testing.T) {
 	t.Run("group-only edit accepted on confirmed commit", func(t *testing.T) {
 		f := newLockoutWindowFixture(t, testLockoutGroupConfig)
 		alice := f.model(t, "alice")
-		alice.SetCommitOrigin(sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceSSH, "198.51.100.7:54321", false, true))
+		alice.SetCommitOrigin(sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceSSH, "alice", "198.51.100.7:54321", false, true))
 
 		require.NoError(t, alice.editor.DeleteByPath([]string{"policy", "address-group", "ops", "cidr", "198.51.100.0/24"}))
 		require.NoError(t, alice.editor.SetValue([]string{"policy", "address-group", "ops"}, "cidr", "192.0.2.0/24"))
@@ -170,7 +170,7 @@ func TestRemoteCommitMissingIdentityRequiresConfirmation(t *testing.T) {
 	t.Run("SSH missing identity allows unrelated plain commit", func(t *testing.T) {
 		f := newLockoutWindowFixture(t, testValidBGPConfigSimplePeer)
 		alice := f.model(t, "alice")
-		alice.SetCommitOrigin(sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceSSH, "", false, true))
+		alice.SetCommitOrigin(sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceSSH, "alice", "", false, true))
 
 		require.NoError(t, alice.editor.SetValue([]string{"bgp"}, "router-id", "9.9.9.9"))
 		result, err := alice.cmdCommitRequest(contract.CommitRequest{Action: contract.CommitNow})
@@ -182,7 +182,7 @@ func TestRemoteCommitMissingIdentityRequiresConfirmation(t *testing.T) {
 	t.Run("SSH malformed identity refuses SSH access edit on plain commit and accepts confirmed", func(t *testing.T) {
 		f := newLockoutWindowFixture(t, testValidBGPConfigSimplePeer)
 		alice := f.model(t, "alice")
-		alice.SetCommitOrigin(sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceSSH, "not-an-ip", false, true))
+		alice.SetCommitOrigin(sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceSSH, "alice", "not-an-ip", false, true))
 		before := f.active(t)
 
 		require.NoError(t, alice.editor.SetValue([]string{"environment", "ssh"}, "allow-from", "192.0.2.1"))

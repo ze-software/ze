@@ -11,6 +11,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 
+	"github.com/ze-software/ze/internal/component/aaa"
 	plugindispatch "github.com/ze-software/ze/internal/component/plugin/dispatch"
 	"github.com/ze-software/ze/internal/core/audit"
 )
@@ -22,8 +23,14 @@ import (
 func TestCommandCommitOriginCarriesLocalAddr(t *testing.T) {
 	ctx := context.WithValue(t.Context(), http.LocalAddrContextKey, &net.TCPAddr{IP: net.IPv4(10, 255, 0, 1), Port: 443})
 	origin := commandCommitOrigin(&plugindispatch.CommandContext{
-		RequestContext: ctx, Surface: audit.MCP, RemoteAddr: "198.51.100.7:50000",
+		RequestContext: ctx, Username: "alice", Surface: audit.MCP, RemoteAddr: "198.51.100.7:50000",
 	})
+	assert.Equal(t, "alice", origin.Account)
 	assert.Equal(t, netip.MustParseAddr("198.51.100.7"), origin.RemoteAddr)
 	assert.Equal(t, netip.MustParseAddr("10.255.0.1"), origin.LocalAddr)
+
+	sharedOrigin := commandCommitOrigin(&plugindispatch.CommandContext{
+		RequestContext: ctx, Username: aaa.ReservedSharedAPIUsername, Surface: audit.MCP, RemoteAddr: "198.51.100.7:50000",
+	})
+	assert.Empty(t, sharedOrigin.Account)
 }

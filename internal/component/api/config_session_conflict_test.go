@@ -404,7 +404,7 @@ func TestConfigSessionManagerDeltaMergeAndConflict(t *testing.T) {
 				require.NoError(t, mgr.Commit(&ConfigCommitRequest{Username: "alice", SessionID: idA}))
 
 				for _, force := range []bool{false, true} {
-					origin := sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceREST, "198.51.100.7:50000", false, false).
+					origin := sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceREST, "bob", "198.51.100.7:50000", false, false).
 						WithForce(force)
 					commitErr := mgr.Commit(&ConfigCommitRequest{
 						Username: "bob", SessionID: idB, Origin: origin,
@@ -534,7 +534,7 @@ func TestConfigSessionManagerDeltaMergeAndConflict(t *testing.T) {
 			Username: "bob", SessionID: idB,
 			Path: []string{"environment", "api-server", "rest", "allow-from"}, Value: "198.51.100.0/24",
 		}))
-		bobOrigin := sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceREST, "198.51.100.7:50001", false, false).
+		bobOrigin := sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceREST, "bob", "198.51.100.7:50001", false, false).
 			WithForce(true)
 		commitErr := mgr.Commit(&ConfigCommitRequest{
 			Username: "bob", SessionID: idB, Origin: bobOrigin,
@@ -577,7 +577,7 @@ func TestConfigSessionManagerDeltaMergeAndConflict(t *testing.T) {
 				Path: []string{"bgp", "router-id"}, Value: "10.0.0.2",
 			}))
 
-			wantOrigin := sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceGRPC, "198.51.100.9:40000", false, false)
+			wantOrigin := sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceGRPC, "admin", "198.51.100.9:40000", false, false)
 			commitErr := mgr.Commit(&ConfigCommitRequest{Username: "admin", SessionID: id, Origin: wantOrigin})
 			require.Error(t, commitErr)
 			assert.Contains(t, commitErr.Error(), "commit runtime reload failed")

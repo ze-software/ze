@@ -26,7 +26,7 @@ func (a fakeInstanceAddr) NetworkInstance() string { return a.instance }
 // PREVENTS: guessing a session's network instance from its IP address when two
 // instances hold the same address.
 func TestCommitOriginCarriesNetworkInstance(t *testing.T) {
-	base := RemoteCommitOrigin(SurfaceSSH, "198.51.100.7:50000", false, true).WithLocalAddr("192.0.2.1:22")
+	base := RemoteCommitOrigin(SurfaceSSH, "alice", "198.51.100.7:50000", false, true).WithLocalAddr("192.0.2.1:22")
 	assert.Empty(t, base.NetworkInstance)
 	assert.Empty(t, base.ToVerifyOrigin().NetworkInstance)
 

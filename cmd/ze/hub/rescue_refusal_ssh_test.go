@@ -79,7 +79,7 @@ func TestRescueRefusesUploadLockoutCandidate(t *testing.T) {
 		t.Fatalf("owner.bind: %v", err)
 	}
 	lockoutCtx := sourceaccess.WithCommitOrigin(context.Background(),
-		sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceSSH, "198.51.100.7:54321", false, false))
+		sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceSSH, "alice", "198.51.100.7:54321", false, false))
 	lockoutCfg := []byte("environment {\n\tssh {\n\t\tallow-from [ 192.0.2.1 ];\n\t}\n}\n")
 	err = owner.Upload(lockoutCtx, lockoutCfg)
 	if err == nil || !strings.Contains(err.Error(), "earlier configuration") || strings.Contains(err.Error(), "198.51.100.7") {

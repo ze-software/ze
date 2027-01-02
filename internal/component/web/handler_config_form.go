@@ -13,6 +13,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/aaa"
 	"github.com/ze-software/ze/internal/component/config"
+	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
 
@@ -55,7 +56,7 @@ func HandleConfigSetWithAuthorizer(mgr *EditorManager, schema *config.Schema, re
 
 		path := parsed.Path
 
-		r.Body = http.MaxBytesReader(w, r.Body, 65536)
+		r.Body = http.MaxBytesReader(w, r.Body, formBodyLimitForPath(schema, path, false))
 
 		if err := r.ParseForm(); err != nil {
 			http.Error(w, fmt.Sprintf("parse form: %v", err), http.StatusBadRequest)
@@ -111,6 +112,9 @@ func HandleConfigSetWithAuthorizer(mgr *EditorManager, schema *config.Schema, re
 			// what keeps a credential out of the three messages below: each
 			// reaches the browser as an error fragment and as a toast.
 			leafNode := findLeafNode(schema, path, leaf)
+			if leafNode != nil && leafNode.ConfigTemplate {
+				value = normalizeTemplateBrowserText(value)
+			}
 
 			// Validate YANG type for the leaf.
 			if leafNode != nil {
@@ -120,7 +124,12 @@ func HandleConfigSetWithAuthorizer(mgr *EditorManager, schema *config.Schema, re
 					if renderer != nil {
 						WriteOOBError(w, renderer, errPath, message, http.StatusBadRequest)
 					} else {
-						http.Error(w, message, http.StatusBadRequest)
+						opErr := opererr.New(
+							message,
+							"the submitted value for "+leaf+" does not match the YANG type",
+							"enter a valid value for "+leaf+" and save again",
+						)
+						http.Error(w, opErr.Error(), http.StatusBadRequest)
 					}
 					return
 				}
@@ -137,7 +146,12 @@ func HandleConfigSetWithAuthorizer(mgr *EditorManager, schema *config.Schema, re
 				if renderer != nil {
 					WriteOOBError(w, renderer, errPath, message, http.StatusConflict)
 				} else {
-					http.Error(w, message, http.StatusConflict)
+					opErr := opererr.New(
+						message,
+						"the submitted value for "+leaf+" conflicts with another entry",
+						"choose a distinct value for "+leaf+" and save again",
+					)
+					http.Error(w, opErr.Error(), http.StatusConflict)
 				}
 				return
 			}
@@ -151,7 +165,12 @@ func HandleConfigSetWithAuthorizer(mgr *EditorManager, schema *config.Schema, re
 					WriteOOBError(w, renderer, errPath, message, http.StatusBadRequest)
 				} else {
 					var setMsg textbuf.Buffer
-					http.Error(w, setMsg.Str("set value: ").Str(message).String(), http.StatusBadRequest)
+					opErr := opererr.New(
+						setMsg.Str("set value: ").Str(message).String(),
+						"the submitted change to "+leaf+" was refused",
+						"correct the value for "+leaf+" and save again",
+					)
+					http.Error(w, opErr.Error(), http.StatusBadRequest)
 				}
 				return
 			}
@@ -169,7 +188,14 @@ func HandleConfigSetWithAuthorizer(mgr *EditorManager, schema *config.Schema, re
 				}
 				leafNode := findLeafNode(schema, path, leaf)
 				if leafNode != nil {
-					field := buildFieldMetaFromLeaf(leaf, leafNode, effectiveValue, encodeConfigPath(path))
+					if leafNode.ConfigTemplate && value != "__default__" {
+						mgr.ReadTree(username, func(tree *config.Tree) {
+							if subtree := walkTree(tree, schema, path); subtree != nil {
+								effectiveValue, _ = subtree.Get(leaf)
+							}
+						})
+					}
+					field := buildFieldMetaWithSchemaFromLeaf(schema, leaf, leafNode, effectiveValue, encodeConfigPath(path))
 					fieldHTML := renderer.RenderField(field)
 					if _, writeErr := w.Write([]byte(fieldHTML)); writeErr != nil {
 						return
@@ -221,7 +247,7 @@ func HandleConfigFormWithAuthorizer(mgr *EditorManager, schema *config.Schema, r
 			return
 		}
 
-		r.Body = http.MaxBytesReader(w, r.Body, 65536)
+		r.Body = http.MaxBytesReader(w, r.Body, formBodyLimitForPath(schema, parsed.Path, true))
 		if err := r.ParseForm(); err != nil {
 			http.Error(w, fmt.Sprintf("parse form: %v", err), http.StatusBadRequest)
 			return
@@ -243,10 +269,12 @@ func HandleConfigFormWithAuthorizer(mgr *EditorManager, schema *config.Schema, r
 		// through findLeafNode, so f.leaf is provably a leaf.
 		if refused, setErr := mgr.ApplyFormEdits(username, fields); setErr != nil {
 			errPath := textbuf.Join(append(refused.path, refused.leaf), "/")
+			refusedLeaf := findLeafNode(schema, refused.path, refused.leaf)
+			message := maskSecretInMessage(refusedLeaf, refusalMessage(setErr), refused.value)
 			if renderer != nil {
-				WriteOOBError(w, renderer, errPath, refusalMessage(setErr), http.StatusBadRequest)
+				WriteOOBError(w, renderer, errPath, message, http.StatusBadRequest)
 			} else {
-				http.Error(w, refusalMessage(setErr), http.StatusBadRequest)
+				http.Error(w, message, http.StatusBadRequest)
 			}
 			return
 		}
@@ -277,24 +305,34 @@ func parseConfigFormFields(form map[string][]string, basePath []string, schema *
 		}
 		fullPath := append(append([]string{}, path...), leaf)
 
-		value := strings.TrimSpace(lastFormValue(values))
-		// A secret input is prefilled with the display placeholder. Two
-		// producers write it: maskSecretLeaf (secret.go), where the schema node
-		// is in hand, and the masked tree renderPageContent
-		// (workbench_pages.go) hands a purpose-built page. Posting it back
-		// means the operator did not touch the field. It is neither an edit nor
-		// a delete. Without this the stored secret would be overwritten with
-		// the placeholder text. EditorManager.untouchedSecret guards the same
-		// value again where the edit is applied, and the two must stay in step.
-		if value == config.SecretDataPlaceholder {
-			continue
-		}
-		// A blank value unsets the leaf, a boolean one included: it is the
-		// "not set" choice of the form (formFieldBlankLabel), and reading it as
-		// false would configure a setting the operator did not choose.
-		if value == "" {
-			fields = append(fields, configFormField{path: path, leaf: leaf, delete: true})
-			continue
+		raw := lastFormValue(values)
+		var value string
+		if leafNode.ConfigTemplate {
+			value = normalizeTemplateBrowserText(raw)
+			if strings.TrimSpace(value) == "" {
+				fields = append(fields, configFormField{path: path, leaf: leaf, delete: true})
+				continue
+			}
+		} else {
+			value = strings.TrimSpace(raw)
+			// A secret input is prefilled with the display placeholder. Two
+			// producers write it: maskSecretLeaf (secret.go), where the schema node
+			// is in hand, and the masked tree renderPageContent
+			// (workbench_pages.go) hands a purpose-built page. Posting it back
+			// means the operator did not touch the field. It is neither an edit nor
+			// a delete. Without this the stored secret would be overwritten with
+			// the placeholder text. EditorManager.untouchedSecret guards the same
+			// value again where the edit is applied, and the two must stay in step.
+			if value == config.SecretDataPlaceholder {
+				continue
+			}
+			// A blank value unsets the leaf, a boolean one included: it is the
+			// "not set" choice of the form (formFieldBlankLabel), and reading it as
+			// false would configure a setting the operator did not choose.
+			if value == "" {
+				fields = append(fields, configFormField{path: path, leaf: leaf, delete: true})
+				continue
+			}
 		}
 		if leafNode.Type == config.TypeBool {
 			value = normalizeBoolFormValue(value)
@@ -468,7 +506,11 @@ func HandleConfigDeleteWithAuthorizer(mgr *EditorManager, authorizer aaa.Authori
 
 		path := parsed.Path
 
-		r.Body = http.MaxBytesReader(w, r.Body, 65536)
+		var deleteSchema *config.Schema
+		if mgr != nil {
+			deleteSchema = mgr.schema
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, formBodyLimitForPath(deleteSchema, path, false))
 
 		if err := r.ParseForm(); err != nil {
 			http.Error(w, fmt.Sprintf("parse form: %v", err), http.StatusBadRequest)

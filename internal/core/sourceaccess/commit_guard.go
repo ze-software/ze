@@ -98,6 +98,7 @@ func SurfaceFromAudit(surface string) CommitSurface {
 // editor session's original creator.
 type CommitOrigin struct {
 	Surface    CommitSurface
+	Account    string
 	RemoteAddr netip.Addr
 	// LocalAddr is the address of this router that the session is connected to. It is
 	// invalid when the transport cannot tell it.
@@ -133,12 +134,14 @@ func LocalCommitOrigin() CommitOrigin {
 }
 
 // RemoteCommitOrigin builds a CommitOrigin for a network management surface
-// from the committing connection's peer address. Missing or malformed peer
+// from the authenticated account (or empty when no user account authenticated)
+// and the committing connection's peer address. Missing or malformed peer
 // addresses leave RemoteAddr invalid so the guard fails closed rather than
 // bypassing lockout checks.
-func RemoteCommitOrigin(surface CommitSurface, remoteAddr string, confirmed, supportsConfirm bool) CommitOrigin {
+func RemoteCommitOrigin(surface CommitSurface, account, remoteAddr string, confirmed, supportsConfirm bool) CommitOrigin {
 	return CommitOrigin{
 		Surface:         surface,
+		Account:         account,
 		RemoteAddr:      parseRemoteAddr(remoteAddr),
 		RemotePort:      parsePort(remoteAddr),
 		Confirmed:       confirmed,

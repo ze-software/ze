@@ -32,6 +32,7 @@ import (
 	"google.golang.org/grpc/status"
 
 	zepb "github.com/ze-software/ze/api/proto"
+	"github.com/ze-software/ze/internal/component/aaa"
 	"github.com/ze-software/ze/internal/component/api"
 	"github.com/ze-software/ze/internal/component/api/rpcguard"
 	"github.com/ze-software/ze/internal/component/plugin"
@@ -1244,7 +1245,11 @@ func (s *zeConfigServiceImpl) VerifySession(ctx context.Context, req *zepb.Sessi
 	caller := callerIdentityFromContext(ctx)
 	remoteAddr := grpcPeerAddr(ctx, caller.RemoteAddr)
 	verifyReq := fromProtoVerifyRequest(req, caller.Username)
-	verifyReq.Origin = sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceGRPC, remoteAddr, false, false).
+	account := caller.Username
+	if aaa.IsReservedName(account) {
+		account = ""
+	}
+	verifyReq.Origin = sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceGRPC, account, remoteAddr, false, false).
 		WithLocalAddr(grpcLocalAddr(ctx)).
 		WithNetworkInstance(grpcNetworkInstance(ctx))
 	res, err := s.sessions.Verify(verifyReq)
@@ -1272,7 +1277,11 @@ func (s *zeConfigServiceImpl) CommitSession(ctx context.Context, req *zepb.Commi
 	remoteAddr := grpcPeerAddr(ctx, caller.RemoteAddr)
 	detail, _ := s.sessions.Diff(fromProtoSessionRequest(&zepb.SessionRequest{SessionId: req.GetSessionId()}, caller.Username))
 	commitReq := fromProtoCommitRequest(req, caller.Username)
-	commitReq.Origin = sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceGRPC, remoteAddr, false, false).
+	account := caller.Username
+	if aaa.IsReservedName(account) {
+		account = ""
+	}
+	commitReq.Origin = sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceGRPC, account, remoteAddr, false, false).
 		WithLocalAddr(grpcLocalAddr(ctx)).
 		WithNetworkInstance(grpcNetworkInstance(ctx)).
 		WithForce(req.GetForce())

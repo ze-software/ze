@@ -214,7 +214,7 @@ func TestConfigDownloadUsesExplicitSource(t *testing.T) {
 	require.NoError(t, os.WriteFile(mgr.configPath, content, 0o600))
 	mgr.SetConfigSource(func() ([]byte, error) {
 		return os.ReadFile(mgr.configPath)
-	}, func(_, _ []byte) error {
+	}, func(_ context.Context, _, _ []byte) error {
 		return errors.New("unexpected upload")
 	})
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/config/download", http.NoBody)
@@ -235,7 +235,7 @@ func TestConfigUploadSourceConflictPreservesStoredConfig(t *testing.T) {
 	require.NoError(t, err)
 	mgr.SetConfigSource(func() ([]byte, error) {
 		return os.ReadFile(mgr.configPath)
-	}, func(_, _ []byte) error {
+	}, func(_ context.Context, _, _ []byte) error {
 		return errors.New("configuration changed externally")
 	})
 	handler := HandleConfigUpload(mgr, func(_, _ string) error { return nil }, mgr.configPath, adminWebAuthorizer(), nil)

@@ -11,6 +11,7 @@ import (
 	"errors"
 	"strings"
 
+	"github.com/ze-software/ze/internal/component/aaa"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/sourceaccess"
@@ -205,10 +206,15 @@ func (e *APIEngine) Execute(ctx context.Context, req *ExecuteRequest) (*ExecResu
 		}, errors.New("command executor not configured")
 	}
 
+	account := req.Caller.Username
+	if aaa.IsReservedName(account) {
+		account = ""
+	}
 	execCtx := sourceaccess.WithCommitOrigin(
 		ctx,
 		sourceaccess.RemoteCommitOrigin(
 			sourceaccess.SurfaceFromAudit(req.Caller.Surface),
+			account,
 			req.Caller.RemoteAddr,
 			false,
 			false,

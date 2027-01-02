@@ -239,7 +239,7 @@ func TestWaysOutRankBeforeTheFirstPeer(t *testing.T) {
 // sessionPassedBefore accepts the bypass for 443.
 func TestSessionCheckReadsThePorts(t *testing.T) {
 	port := func(n uint16) ipsec.PortSelector { return ipsec.PortSelector{Form: ipsec.PortSingle, Port: n} }
-	session := sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceSSH, "10.1.0.9:50000", false, true).WithLocalAddr("10.2.0.1:22")
+	session := sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceSSH, "alice", "10.1.0.9:50000", false, true).WithLocalAddr("10.2.0.1:22")
 	portless := session
 	portless.LocalPort, portless.RemotePort = 0, 0
 	for _, tc := range []struct {
@@ -399,7 +399,7 @@ func TestRunningTunnelForOnePortHasNoSession(t *testing.T) {
 		holdNode(t, root, append(path, "local")...)["port"] = ports
 		return root
 	}
-	session := sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceSSH, "10.1.0.9:50000", false, true).WithLocalAddr("10.2.0.1:22")
+	session := sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceSSH, "alice", "10.1.0.9:50000", false, true).WithLocalAddr("10.2.0.1:22")
 	portless := session
 	portless.LocalPort, portless.RemotePort = 0, 0
 	for _, tc := range []struct {

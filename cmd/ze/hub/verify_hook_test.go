@@ -33,14 +33,14 @@ func TestVerifyHookAdaptersHandleNilAndPreserveOrigin(t *testing.T) {
 		assert.Equal(t, "cand", candidate)
 		return []rpc.VerifyWarning{{Code: "w1", Severity: rpc.VerifyWarningSeverityRisk, Message: "m1"}}, nil
 	}
-	origin := sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceWeb, "198.51.100.7:1234", false, true).WithForce(true)
+	origin := sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceWeb, "alice", "198.51.100.7:1234", false, true).WithForce(true)
 	webWarnings, err := newWebLiveVerifyHook(base)(origin, "cand")
 	require.NoError(t, err)
 	require.Len(t, webWarnings, 1)
 	assert.True(t, gotOrigin.Force)
 	assert.Equal(t, sourceaccess.SurfaceWeb, gotOrigin.Surface)
 
-	apiOrigin := sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceREST, "198.51.100.8:5678", true, false)
+	apiOrigin := sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceREST, "alice", "198.51.100.8:5678", true, false)
 	apiWarnings, err := newAPILiveVerifyHook(base)(apiOrigin, "prev", "cand")
 	require.NoError(t, err)
 	require.Len(t, apiWarnings, 1)

@@ -69,6 +69,7 @@ func TestSSHCommitOriginCarriesLocalAddr(t *testing.T) {
 			origin, known := sourceaccess.CommitOriginFromContext(ctx)
 			require.True(t, known)
 			assert.Equal(t, sourceaccess.SurfaceSSH, origin.Surface)
+			assert.Equal(t, "operator", origin.Account)
 			assert.Equal(t, netip.MustParseAddr("127.0.0.1"), origin.LocalAddr)
 		})
 	}

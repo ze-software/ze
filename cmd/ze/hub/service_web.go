@@ -635,8 +635,8 @@ func startWebServer(store storage.Storage, configPath string, listenAddrs []stri
 		editorMgr.SetConfirmWindow(daemonConfirmWindow.Load)
 		editorMgr.SetConfigSource(func() ([]byte, error) {
 			return storage.ReadConfigSource(store, configPath)
-		}, func(expected, content []byte) error {
-			return configOwner.Commit(context.Background(), expected, content)
+		}, func(ctx context.Context, expected, content []byte) error {
+			return configOwner.Commit(ctx, expected, content)
 		})
 	}
 	if extra.liveVerify != nil {

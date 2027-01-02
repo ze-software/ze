@@ -247,7 +247,7 @@ func TestEditorDeltaLockoutOnMergedCandidate(t *testing.T) {
 	// Session B (opened from R1 where @ops still allowed 198.51.100.0/24)
 	// sets environment ssh allow-from @ops: safe against R1, lockout in merged R3!
 	require.NoError(t, edB.SetValue([]string{"environment", "ssh"}, "allow-from", "@ops"))
-	remoteOrigin := sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceSSH, "198.51.100.7:54321", false, true)
+	remoteOrigin := sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceSSH, "alice", "198.51.100.7:54321", false, true)
 
 	_, _, _, stageErr := edB.StageDeltaCandidate(time.Now(), remoteOrigin, nil)
 	require.Error(t, stageErr)

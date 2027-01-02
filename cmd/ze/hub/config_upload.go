@@ -155,7 +155,7 @@ func (o *configMutationOwner) Upload(ctx context.Context, content []byte) error 
 		}
 		origin, ok := sourceaccess.CommitOriginFromContext(ctx)
 		if !ok {
-			origin = sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceUnspecified, "", false, false)
+			origin = sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceUnspecified, "", "", false, false)
 		}
 		if lockErr := zeconfig.CheckCommitLockoutContent(origin, nil, string(running), string(content)); lockErr != nil {
 			refusalErr = lockErr

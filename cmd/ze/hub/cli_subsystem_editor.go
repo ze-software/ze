@@ -104,7 +104,7 @@ func (e *cliSubsystemEditor) Enter(_ context.Context, req protocol.ConfigEnterRe
 
 	model.SetAuditRecorder(e.backend.recorder, audit.SSH, e.backend.sessCtx.User, e.backend.sessCtx.RemoteAddr)
 	if daemonOwn {
-		origin := sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceSSH, e.backend.sessCtx.RemoteAddr, false, e.backend.sessCtx.SupportsConfirm)
+		origin := sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceSSH, e.backend.sessCtx.User, e.backend.sessCtx.RemoteAddr, false, e.backend.sessCtx.SupportsConfirm)
 		origin.LocalAddr = e.backend.sessCtx.LocalAddr
 		origin.LocalPort = e.backend.sessCtx.LocalPort
 		origin.NetworkInstance = e.backend.sessCtx.NetworkInstance

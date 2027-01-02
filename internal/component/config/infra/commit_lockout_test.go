@@ -58,7 +58,7 @@ const (
 // MUTATION: remove the PruneInactive call of config.LockoutMap.
 func TestCommitCheckSeesAnActivatedInstance(t *testing.T) {
 	judged := recordNetworkCheck(t)
-	origin := sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceWeb, "198.51.100.7:50000", false, true)
+	origin := sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceWeb, "alice", "198.51.100.7:50000", false, true)
 
 	require.ErrorIs(t, config.CheckCommitLockoutContent(origin, nil, inactiveRed, activeRed), errNetworkJudged)
 	assert.Empty(t, instancesOf(judged.previous))
@@ -106,7 +106,7 @@ func TestCommitCheckBlockMissingFromTheCallersSchema(t *testing.T) {
 	for _, root := range []string{"environment", "policy"} {
 		partial.Define(root, full.Get(root))
 	}
-	origin := sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceWeb, "198.51.100.7:50000", false, true)
+	origin := sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceWeb, "alice", "198.51.100.7:50000", false, true)
 
 	require.ErrorIs(t, config.CheckCommitLockoutContent(origin, partial, "", activeRed), errNetworkJudged)
 	assert.Equal(t, []string{"red"}, instancesOf(judged.candidate))

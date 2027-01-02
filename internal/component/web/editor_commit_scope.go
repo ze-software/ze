@@ -131,12 +131,13 @@ func (m *EditorManager) claimFile(prefix, file string) {
 // A file that this server does not run cannot lock the operator out of this
 // server, whatever its access lists say, so its commits have the origin of a
 // local session. The hub's own configuration takes the address of the request.
-func (m *EditorManager) commitOrigin(req contract.CommitRequest, window *confirm.Window, remoteAddr, localAddr, networkInstance string) sourceaccess.CommitOrigin {
+func (m *EditorManager) commitOrigin(username string, req contract.CommitRequest, window *confirm.Window, remoteAddr, localAddr, networkInstance string) sourceaccess.CommitOrigin {
 	if m.file != "" {
 		return sourceaccess.LocalCommitOrigin().WithForce(req.Force)
 	}
 	return sourceaccess.RemoteCommitOrigin(
 		sourceaccess.SurfaceWeb,
+		username,
 		remoteAddr,
 		req.Action == contract.CommitConfirmed,
 		window != nil && m.store != nil,

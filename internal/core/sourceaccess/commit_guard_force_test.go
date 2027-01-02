@@ -35,7 +35,7 @@ func TestForceDoesNotBypassCheckCommitLockout(t *testing.T) {
 		NextHop:         "192.0.2.254",
 	}
 
-	forcedOrigin := RemoteCommitOrigin(SurfaceSSH, "198.51.100.7:52000", false, true).
+	forcedOrigin := RemoteCommitOrigin(SurfaceSSH, "alice", "198.51.100.7:52000", false, true).
 		WithForce(true).
 		WithSessionRoute(route)
 
@@ -67,7 +67,7 @@ func TestForceDoesNotBypassCheckCommitLockout(t *testing.T) {
 
 	// Confirmed without SupportsConfirm (no automatic rollback window) MUST NOT
 	// bypass CheckCommitLockout and MUST project Confirmed=false to plugins.
-	unsupportedConfirm := RemoteCommitOrigin(SurfaceSSH, "198.51.100.7:44000", true, false)
+	unsupportedConfirm := RemoteCommitOrigin(SurfaceSSH, "alice", "198.51.100.7:44000", true, false)
 	err = CheckCommitLockout(unsupportedConfirm, nil, cand)
 	require.Error(t, err, "confirmed without SupportsConfirm MUST NOT bypass CheckCommitLockout")
 	assert.Contains(t, err.Error(), "198.51.100.7")

@@ -6,6 +6,7 @@ package cli
 import (
 	"io"
 
+	"github.com/ze-software/ze/internal/component/aaa"
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/config/artifact"
 	"github.com/ze-software/ze/internal/component/config/storage"
@@ -20,9 +21,13 @@ func artifactRestoreConfig(ctx *plugindispatch.CommandContext, owner *artifact.O
 	id := artifactValue(args, "artifact")
 	restoreCtx := ctx.Context()
 	if _, hasOrigin := sourceaccess.CommitOriginFromContext(restoreCtx); !hasOrigin {
+		account := ctx.Username
+		if aaa.IsReservedName(account) {
+			account = ""
+		}
 		restoreCtx = sourceaccess.WithCommitOrigin(
 			restoreCtx,
-			sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceFromAudit(ctx.Surface), ctx.RemoteAddr, false, false).
+			sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceFromAudit(ctx.Surface), account, ctx.RemoteAddr, false, false).
 				WithLocalAddr(sourceaccess.HTTPLocalAddr(restoreCtx)).
 				WithNetworkInstance(sourceaccess.HTTPNetworkInstance(restoreCtx)),
 		)

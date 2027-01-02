@@ -1,0 +1,29 @@
+// Design: docs/architecture/web-interface.md -- web configuration input component
+
+package web
+
+// inputConfigText edits a leaf marked ze:config-template as a multi-line
+// textarea. Enter inserts a newline and saves nothing; the field saves on
+// change or blur. One leading newline is prepended because HTML strips the
+// first newline inside a textarea element.
+templ inputConfigText(f FieldMeta) {
+	<textarea
+		id={ fieldInputID(f.Path, f.Leaf) }
+		class={ fieldInputClass(f.Value) }
+		name="value"
+		rows="10"
+		spellcheck="false"
+		hx-post={ pageAddress(ctx, configSetURL(f.Path)) }
+		hx-trigger="change, blur changed"
+		hx-sync={ fieldSaveSync }
+		hx-target="closest .ze-field"
+		hx-swap="outerHTML settle:0"
+		hx-vals={ fieldHxVals(f.Leaf) }
+		if fieldDescribedBy(f) != "" {
+			aria-describedby={ fieldDescribedBy(f) }
+		}
+		if fieldPlaceholder(f) != "" {
+			placeholder={ fieldPlaceholder(f) }
+		}
+	>{ "\n" + f.Value }</textarea>@fieldValueTag(f)
+}

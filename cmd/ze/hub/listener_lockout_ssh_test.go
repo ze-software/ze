@@ -26,7 +26,7 @@ import (
 // cases of TestCommitKeepsSessionListener build their trees by hand.
 func TestCommitKeepsSessionListenerDeactivatedEntry(t *testing.T) {
 	sshSession := func(localAddr, instance string) sourceaccess.CommitOrigin {
-		return sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceSSH, "198.51.100.7:50000", false, true).
+		return sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceSSH, "alice", "198.51.100.7:50000", false, true).
 			WithLocalAddr(localAddr).
 			WithNetworkInstance(instance)
 	}

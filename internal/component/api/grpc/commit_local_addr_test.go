@@ -3,6 +3,7 @@
 package grpc
 
 import (
+	"context"
 	"net"
 	"net/netip"
 	"testing"
@@ -13,7 +14,9 @@ import (
 	"google.golang.org/grpc/peer"
 
 	zepb "github.com/ze-software/ze/api/proto"
+	"github.com/ze-software/ze/internal/component/aaa"
 	"github.com/ze-software/ze/internal/component/api"
+	"github.com/ze-software/ze/internal/core/audit"
 	"github.com/ze-software/ze/internal/core/sourceaccess"
 )
 
@@ -33,13 +36,26 @@ func TestGRPCCommitOriginCarriesLocalAddr(t *testing.T) {
 
 	sessions := api.NewConfigSessionManager(func() (api.ConfigEditor, error) { return &grpcLockoutEditor{}, nil })
 	svc := &zeConfigServiceImpl{sessions: sessions}
-	ctx := peer.NewContext(grpcCommitContext(t.Context(), remote.String()), &peer.Peer{Addr: remote, LocalAddr: local})
+	ctx := metadata.NewIncomingContext(
+		peer.NewContext(grpcCommitContext(t.Context(), remote.String()), &peer.Peer{Addr: remote, LocalAddr: local}),
+		metadata.Pairs("x-forwarded-user", "mallory"),
+	)
 	entered, err := svc.EnterSession(ctx, &zepb.Empty{})
 	require.NoError(t, err)
 	_, err = svc.CommitSession(ctx, &zepb.CommitRequest{SessionId: entered.GetSessionId()})
 	require.NoError(t, err)
+	assert.Equal(t, "admin", got.Account)
 	assert.Equal(t, netip.MustParseAddr("198.51.100.7"), got.RemoteAddr)
 	assert.Equal(t, netip.MustParseAddr("10.255.0.1"), got.LocalAddr)
+
+	sharedCtx := peer.NewContext(context.WithValue(t.Context(), callerKey, api.CallerIdentity{
+		Username: aaa.ReservedSharedAPIUsername, Surface: audit.GRPC, RemoteAddr: remote.String(),
+	}), &peer.Peer{Addr: remote, LocalAddr: local})
+	sharedEntered, err := svc.EnterSession(sharedCtx, &zepb.Empty{})
+	require.NoError(t, err)
+	_, err = svc.CommitSession(sharedCtx, &zepb.CommitRequest{SessionId: sharedEntered.GetSessionId()})
+	require.NoError(t, err)
+	assert.Empty(t, got.Account)
 
 	srv, err := NewGRPCServer(GRPCConfig{
 		ListenAddrs: []string{"127.0.0.1:0"}, Authentication: testAuthentication("right", nil, nil),

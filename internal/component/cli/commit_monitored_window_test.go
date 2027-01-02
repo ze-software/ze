@@ -149,7 +149,7 @@ func TestMonitoredOriginPassesRiskNotLockout(t *testing.T) {
 	f := newWindowFixture(t)
 	alice := f.model(t, "alice")
 	alice.editor.SetMonitoredSession(&reachableSession{})
-	alice.SetCommitOrigin(sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceSSH, "203.0.113.2:40000", false, true))
+	alice.SetCommitOrigin(sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceSSH, "alice", "203.0.113.2:40000", false, true))
 	var origins []sourceaccess.CommitOrigin
 	alice.editor.SetReloadWithOriginNotifier(func(origin sourceaccess.CommitOrigin) error {
 		origins = append(origins, origin)

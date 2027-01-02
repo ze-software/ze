@@ -213,10 +213,13 @@ func buildSessionModelFactoryWithHooks(
 					// listener; editing another stored or managed client config
 					// cannot lock out this hub's SSH session.
 					if daemonOwnConfig {
-						origin := sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceSSH, remoteAddr, false, true)
+						origin := sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceSSH, username, remoteAddr, false, true)
 						// Only the SSH server has the socket, so the address and network
 						// instance this session is connected to come from its origin.
 						if carried, ok := sourceaccess.CommitOriginFromContext(sessionCtx); ok {
+							if carried.Account != "" {
+								origin.Account = carried.Account
+							}
 							origin.LocalAddr = carried.LocalAddr
 							origin.LocalPort = carried.LocalPort
 							origin.NetworkInstance = carried.NetworkInstance

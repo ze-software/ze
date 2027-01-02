@@ -74,10 +74,11 @@ type notificationErrorData struct {
 // addFormField is one field of the add-entry overlay. Category is what the
 // YANG list said about it: required, suggest or unique.
 type addFormField struct {
-	Path        string
-	Placeholder string
-	Category    string
-	Inherited   string
+	Path           string
+	Placeholder    string
+	Category       string
+	Inherited      string
+	ConfigTemplate bool
 }
 
 // addFormData is what addFormOverlay renders.

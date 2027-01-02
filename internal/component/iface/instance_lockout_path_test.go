@@ -68,7 +68,7 @@ func TestLockoutChecksTheLocalAddress(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			b := loadLockoutBackend(t)
 			b.addrs = map[string][]string{"eth0": {"192.0.2.1/24"}, "eth1": {"10.255.0.1/32", "fe80::1/64"}}
-			origin := sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceSSH, "198.51.100.7:50000", false, true)
+			origin := sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceSSH, "alice", "198.51.100.7:50000", false, true)
 			err := lockoutError(origin.WithLocalAddr(tc.local), "eth1")
 			if tc.refusal == "" {
 				require.NoError(t, err)
@@ -137,7 +137,7 @@ func TestLockoutChecksTheOuterInterfaceOfATunnel(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			b := loadTunnelLockoutBackend(t, tc.route, tc.links...)
 			tc.setup(b)
-			origin := sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceSSH, "198.51.100.7:50000", false, true)
+			origin := sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceSSH, "alice", "198.51.100.7:50000", false, true)
 			err := lockoutError(origin, tc.moves)
 			require.Error(t, err)
 			assert.Contains(t, err.Error(), `interface "`+tc.moves+`", which carries your own session`)
@@ -187,7 +187,7 @@ func TestLockoutRefusesWhenTheOuterInterfaceIsUnknown(t *testing.T) {
 			if tc.setup != nil {
 				tc.setup(b)
 			}
-			origin := sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceSSH, "198.51.100.7:50000", false, true)
+			origin := sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceSSH, "alice", "198.51.100.7:50000", false, true)
 			err := lockoutError(origin, "eth1")
 			require.Error(t, err)
 			assert.Contains(t, err.Error(), tc.cause)
@@ -213,7 +213,7 @@ func TestLockoutLoadsABackendWhenNoneIsLoaded(t *testing.T) {
 	}
 	t.Cleanup(func() { ensureLockoutBackend = EnsureBackend })
 
-	origin := sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceSSH, "198.51.100.7:50000", false, true)
+	origin := sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceSSH, "alice", "198.51.100.7:50000", false, true)
 	require.NoError(t, lockoutError(origin))
 	assert.Zero(t, loads)
 

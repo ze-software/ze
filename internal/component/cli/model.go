@@ -1646,7 +1646,7 @@ func (m *Model) SetAuditRecorder(recorder audit.Recorder, surface, username, rem
 	m.auditRemoteAddr = remoteAddr
 	if !m.commitOriginSet {
 		if surface != "" || remoteAddr != "" {
-			m.commitOrigin = sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceFromAudit(surface), remoteAddr, false, true)
+			m.commitOrigin = sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceFromAudit(surface), username, remoteAddr, false, true)
 		}
 	}
 }

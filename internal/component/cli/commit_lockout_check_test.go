@@ -38,7 +38,7 @@ func TestCommitCheckSeesAnActivatedBlock(t *testing.T) {
 	}
 	prepared := strings.Replace(testValidBGPConfigSimplePeer, "peer peer1 {", "inactive: peer peer1 {", 1)
 	require.NotEqual(t, testValidBGPConfigSimplePeer, prepared)
-	origin := sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceSSH, "198.51.100.7:54321", false, true)
+	origin := sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceSSH, "alice", "198.51.100.7:54321", false, true)
 
 	for name, commit := range map[string]func(*Editor) error{
 		"commit": func(e *Editor) error {

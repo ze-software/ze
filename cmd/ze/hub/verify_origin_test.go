@@ -19,7 +19,7 @@ func TestHubResolvesRouteInSessionInstance(t *testing.T) {
 			asked = in
 			return rpc.SessionRoute{VRF: in, EgressInterface: "uplink"}
 		}
-		origin := sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceSSH, "198.51.100.10:54321", false, true).
+		origin := sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceSSH, "alice", "198.51.100.10:54321", false, true).
 			WithNetworkInstance(instance)
 		resolved := resolveVerifyOriginWith(origin, resolver)
 		if asked != instance {
@@ -56,7 +56,7 @@ func TestHubSessionRouteBestEffort(t *testing.T) {
 			}
 		}
 
-		origin := sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceSSH, "198.51.100.10:54321", false, true)
+		origin := sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceSSH, "alice", "198.51.100.10:54321", false, true)
 		vo := resolveVerifyOriginWith(origin, resolver)
 		if vo == nil || vo.SessionRoute == nil {
 			t.Fatalf("expected resolved SessionRoute, got %#v", vo)
@@ -83,7 +83,7 @@ func TestHubSessionRouteBestEffort(t *testing.T) {
 		resolver := func(string, netip.Addr) rpc.SessionRoute {
 			return rpc.SessionRoute{}
 		}
-		origin := sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceSSH, "203.0.113.5:2222", false, true)
+		origin := sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceSSH, "alice", "203.0.113.5:2222", false, true)
 		vo := resolveVerifyOriginWith(origin, resolver)
 		if vo == nil {
 			t.Fatal("expected non-nil VerifyOrigin")

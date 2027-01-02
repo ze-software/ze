@@ -11,17 +11,32 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/a-h/templ"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"golang.org/x/net/html"
 
 	"github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/test/golden"
 	"github.com/ze-software/ze/internal/test/yangtest"
 )
+
+func init() {
+	setMeta := webFieldMeta("string", "system {\n    host-name edge-01;\n}")
+	setMeta.ConfigTemplate = true
+	bareMeta := webFieldMetaBare("string")
+	bareMeta.ConfigTemplate = true
+	webTemplGoldenSpec["input_config_text.templ"] = []golden.Unit{
+		{Name: "inputConfigText", Fixture: "input/input_config_text", Variants: []golden.Variant{
+			{Name: "set", Data: inputConfigText(setMeta)},
+			{Name: "bare", Data: inputConfigText(bareMeta)},
+		}},
+	}
+}
 
 // storedSecret is the value an operator configured. No response body carries
 // it. It is spelled so a substring search cannot match anything else.
@@ -682,4 +697,326 @@ func TestNoRenderPathEmitsATemplateSecret(t *testing.T) {
 	got, set := current.GetContainer("web-tmpl").Get("source")
 	require.True(t, set)
 	assert.Equal(t, tmplBody, got, "posting back the placeholder on a template leaf must leave it untouched")
+}
+
+// TestWebTemplateMultiLine verifies multi-line template editing across the
+// detail panel, configuration view, and add form, including CRLF->LF
+// normalization, first empty line preservation, the 256 KiB form body limit for
+// 64 KiB sources, untouched masked submit preservation, and refusal of edited
+// or add-form masked sources containing a display placeholder.
+//
+// VALIDATES: AC-20, AC-25 (web), and AC-30 of spec-fleet-2-config-templates.
+// PREVENTS: browser single-line inputs stripping newlines from templates,
+// HTML textarea stripping a leading empty line, 64 KiB sources failing the
+// 64 KiB body cap, or masked submits silently overwriting/storing placeholders.
+func TestWebTemplateMultiLine(t *testing.T) {
+	// Notice `body` carries ze:config-template while `source` is an ordinary
+	// string leaf: selection MUST read the schema mark, never the leaf name.
+	const tmplMultiYANG = `module ze-web-tmpl-multiline-conf {
+  yang-version 1.1;
+  namespace "urn:ze:web-tmpl-multiline";
+  prefix wtm;
+  import ze-extensions { prefix ze; }
+  container web-tmpl-multi {
+    list template {
+      key "name";
+      ze:required "body";
+      ze:suggest "source";
+      leaf name { type string; }
+      leaf body { type string; ze:config-template; }
+      leaf source { type string; }
+    }
+    container box {
+      leaf host { type string; }
+      leaf token { type string; ze:sensitive; }
+    }
+  }
+}`
+	t.Cleanup(yangtest.UseModule(t, "ze-web-tmpl-multiline-conf.yang", tmplMultiYANG))
+	schema, err := config.YANGSchema()
+	require.NoError(t, err)
+
+	const tmplSecret = "edge-api-secret-42aa91"
+	storedSource := "\nweb-tmpl-multi {\n    box {\n        host edge-01;\n        token \"" + tmplSecret + "\";\n    }\n}\n"
+	maskedSource := config.MaskTemplateSource(storedSource, schema, config.DisplayStrip)
+	require.Contains(t, maskedSource, "host edge-01;")
+	require.Contains(t, maskedSource, config.SecretDataPlaceholder)
+	require.NotContains(t, maskedSource, tmplSecret)
+
+	dir := t.TempDir()
+	configPath := filepath.Join(dir, "tmpl-multi.conf")
+	require.NoError(t, os.WriteFile(configPath, []byte(""), 0o600))
+
+	mgr := NewEditorManager(testConfigStore(t, configPath), configPath, schema,
+		testEditorFactory(), testEditSessionFactory())
+	t.Cleanup(func() { require.NoError(t, mgr.Close()) })
+	require.NoError(t, mgr.CreateEntry(secretUser, []string{"web-tmpl-multi", "template", "edge"}))
+	require.NoError(t, mgr.SetValue(secretUser, []string{"web-tmpl-multi", "template", "edge"}, "body", storedSource))
+	require.NoError(t, mgr.SetValue(secretUser, []string{"web-tmpl-multi", "template", "edge"}, "source", "plain-leaf"))
+
+	renderer, err := newHubRenderer()
+	require.NoError(t, err)
+
+	tree := mgr.snapshotTree(secretUser)
+	require.NotNil(t, tree)
+	entryPath := []string{"web-tmpl-multi", "template", "edge"}
+	listPath := []string{"web-tmpl-multi", "template"}
+
+	readLeaf := func(path []string, leaf string) string {
+		sub := walkTree(mgr.snapshotTree(secretUser), schema, path)
+		if sub == nil {
+			return ""
+		}
+		v, _ := sub.Get(leaf)
+		return v
+	}
+
+	t.Run("detail-panel", func(t *testing.T) {
+		frag := buildFragmentData(schema, tree, entryPath)
+		markup := renderComponentString(t, fullContent(frag))
+		assert.NotContains(t, markup, tmplSecret, "detail panel must mask secret inside template")
+		assert.Contains(t, markup, "host edge-01;")
+
+		bodyID := fieldInputID("web-tmpl-multi/template/edge", "body")
+		bodyTextarea, bodyAttrs, ok := findHTMLControl(t, markup, "textarea", "id", bodyID)
+		require.True(t, ok, "ze:config-template leaf must render as textarea in detail panel")
+		assert.Equal(t, "\n"+maskedSource, bodyTextarea, "textarea must prepend one leading LF to preserve an initial empty line")
+		assert.NotContains(t, bodyAttrs["hx-trigger"], "ze-enter", "Enter must insert a newline, not submit")
+		assert.Contains(t, bodyAttrs["hx-trigger"], "change")
+		assert.Contains(t, bodyAttrs["hx-trigger"], "blur")
+		assert.Contains(t, markup, `for="`+bodyID+`"`, "label must bind to textarea id")
+
+		// Non-template leaf named "source" stays a single-line text input.
+		sourceID := fieldInputID("web-tmpl-multi/template/edge", "source")
+		_, sourceAttrs, hasSourceInput := findHTMLControl(t, markup, "input", "id", sourceID)
+		require.True(t, hasSourceInput, "unmarked leaf named source must remain a text input")
+		assert.Equal(t, "text", sourceAttrs["type"])
+
+		// Label/aria contract on fieldWrapper + inputConfigText.
+		tmplMeta := FieldMeta{
+			Leaf: "body", Path: "web-tmpl-multi/template/edge", Type: "string",
+			ShortHelp: "Template text", ConfigTemplate: true, Value: maskedSource,
+		}
+		wrapped := string(renderer.renderComponent("field_wrapper", fieldWrapper(tmplMeta, fieldInputFor(tmplMeta))))
+		assert.Contains(t, wrapped, `for="`+bodyID+`"`)
+		assert.Contains(t, wrapped, `id="`+bodyID+`"`)
+		describe := fieldDescriptionID(tmplMeta.Path, tmplMeta.Leaf)
+		assert.Contains(t, wrapped, `aria-describedby="`+describe+`"`)
+		assert.Contains(t, wrapped, `id="`+describe+`"`)
+	})
+
+	t.Run("config-view", func(t *testing.T) {
+		bodyView, viewErr := buildConfigViewData(schema, tree, append(slices.Clone(entryPath), "body"))
+		require.NoError(t, viewErr)
+		bodyMarkup := string(renderConfigContent(renderer, bodyView))
+		assert.NotContains(t, bodyMarkup, tmplSecret, "config view must mask secret inside template")
+		assert.Contains(t, bodyMarkup, "host edge-01;")
+
+		bodyText, _, ok := findHTMLControl(t, bodyMarkup, "textarea", "name", "body")
+		require.True(t, ok, "ze:config-template leaf must render as textarea in config view")
+		assert.Equal(t, "\n"+maskedSource, bodyText)
+
+		sourceView, srcErr := buildConfigViewData(schema, tree, append(slices.Clone(entryPath), "source"))
+		require.NoError(t, srcErr)
+		sourceMarkup := string(renderConfigContent(renderer, sourceView))
+		_, sourceAttrs, hasSourceInput := findHTMLControl(t, sourceMarkup, "input", "name", "source")
+		require.True(t, hasSourceInput, "unmarked leaf named source must remain a text input in config view")
+		assert.Equal(t, "text", sourceAttrs["type"])
+	})
+
+	t.Run("add-form", func(t *testing.T) {
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/config/add-form/web-tmpl-multi/template/", http.NoBody)
+		req = req.WithContext(context.WithValue(req.Context(), ctxKeyUsername, secretUser))
+		rec := httptest.NewRecorder()
+		HandleConfigAddForm(mgr, schema, renderer).ServeHTTP(rec, req)
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+
+		markup := rec.Body.String()
+		bodyText, _, ok := findHTMLControl(t, markup, "textarea", "name", "field:body")
+		require.True(t, ok, "ze:config-template leaf must render as textarea in add form")
+		assert.Equal(t, "\n", bodyText, "empty template textarea must still emit one leading LF")
+
+		_, sourceAttrs, hasSourceInput := findHTMLControl(t, markup, "input", "name", "field:source")
+		require.True(t, hasSourceInput, "unmarked leaf named source must remain a text input in add form")
+		assert.Equal(t, "text", sourceAttrs["type"])
+	})
+
+	setHandler := HandleConfigSetWithAuthorizer(mgr, schema, renderer, nil)
+	formHandler := HandleConfigFormWithAuthorizer(mgr, schema, renderer, nil)
+	addHandler := HandleConfigAddWithAuthorizer(mgr, schema, renderer, nil)
+
+	t.Run("untouched-masked-submit-keeps-stored-bytes", func(t *testing.T) {
+		crlfMasked := "  \r\n" + strings.ReplaceAll(maskedSource, "\n", "\r\n") + "  "
+
+		setReq := postConfigRequest(t, "/config/set/web-tmpl-multi/template/edge/", url.Values{
+			"leaf":  {"body"},
+			"value": {crlfMasked},
+		}, secretUser)
+		setRec := httptest.NewRecorder()
+		setHandler.ServeHTTP(setRec, setReq)
+		require.Equal(t, http.StatusSeeOther, setRec.Code, setRec.Body.String())
+		assert.Equal(t, storedSource, readLeaf(entryPath, "body"))
+
+		formReq := postConfigRequest(t, "/config/form/web-tmpl-multi/template/edge/", url.Values{
+			"field:body": {crlfMasked},
+		}, secretUser)
+		formRec := httptest.NewRecorder()
+		formHandler.ServeHTTP(formRec, formReq)
+		require.Equal(t, http.StatusSeeOther, formRec.Code, formRec.Body.String())
+		assert.Equal(t, storedSource, readLeaf(entryPath, "body"))
+	})
+
+	t.Run("edited-masked-submit-with-placeholder-refused", func(t *testing.T) {
+		editedMasked := strings.Replace(maskedSource, "host edge-01;", "host edge-02;", 1)
+
+		setReq := postConfigRequest(t, "/config/set/web-tmpl-multi/template/edge/", url.Values{
+			"leaf":  {"body"},
+			"value": {editedMasked},
+		}, secretUser)
+		setRec := httptest.NewRecorder()
+		setHandler.ServeHTTP(setRec, setReq)
+		assert.Equal(t, http.StatusBadRequest, setRec.Code, setRec.Body.String())
+		assert.Contains(t, setRec.Body.String(), "a template holds the text that Ze prints in place of a secret")
+		assert.NotContains(t, setRec.Body.String(), tmplSecret)
+		assert.Equal(t, storedSource, readLeaf(entryPath, "body"))
+
+		formReq := postConfigRequest(t, "/config/form/web-tmpl-multi/template/edge/", url.Values{
+			"field:body": {editedMasked},
+		}, secretUser)
+		formRec := httptest.NewRecorder()
+		formHandler.ServeHTTP(formRec, formReq)
+		assert.Equal(t, http.StatusBadRequest, formRec.Code, formRec.Body.String())
+		assert.Contains(t, formRec.Body.String(), "a template holds the text that Ze prints in place of a secret")
+		assert.NotContains(t, formRec.Body.String(), tmplSecret)
+		assert.Equal(t, storedSource, readLeaf(entryPath, "body"))
+	})
+
+	t.Run("add-form-placeholder-refused", func(t *testing.T) {
+		for name, submitted := range map[string]string{
+			"bare-placeholder":   config.SecretDataPlaceholder,
+			"masked-source-body": maskedSource,
+		} {
+			t.Run(name, func(t *testing.T) {
+				req := postConfigRequest(t, "/config/add/web-tmpl-multi/template/", url.Values{
+					"name":       {"rejected-" + name},
+					"field:body": {strings.ReplaceAll(submitted, "\n", "\r\n")},
+				}, secretUser)
+				rec := httptest.NewRecorder()
+				addHandler.ServeHTTP(rec, req)
+				assert.Equal(t, http.StatusConflict, rec.Code, rec.Body.String())
+				assert.Contains(t, rec.Body.String(), "a template holds the text that Ze prints in place of a secret")
+				assert.NotContains(t, rec.Body.String(), tmplSecret)
+				assert.NotContains(t, collectListKeys(mgr.snapshotTree(secretUser), schema, listPath), "rejected-"+name,
+					"refused add form must not create the list entry")
+			})
+		}
+	})
+
+	t.Run("crlf-normalized-and-first-empty-line-preserved", func(t *testing.T) {
+		want := "\nweb-tmpl-multi {\n    box {\n        host edge-02;\n    }\n}\n"
+		crlf := strings.ReplaceAll(want, "\n", "\r\n")
+
+		setReq := postConfigRequest(t, "/config/set/web-tmpl-multi/template/edge/", url.Values{
+			"leaf":  {"body"},
+			"value": {crlf},
+		}, secretUser)
+		setRec := httptest.NewRecorder()
+		setHandler.ServeHTTP(setRec, setReq)
+		require.Equal(t, http.StatusSeeOther, setRec.Code, setRec.Body.String())
+		assert.Equal(t, want, readLeaf(entryPath, "body"))
+
+		wantForm := "\nweb-tmpl-multi {\n    box {\n        host edge-03;\n    }\n}\n"
+		formReq := postConfigRequest(t, "/config/form/web-tmpl-multi/template/edge/", url.Values{
+			"field:body": {strings.ReplaceAll(wantForm, "\n", "\r\n")},
+		}, secretUser)
+		formRec := httptest.NewRecorder()
+		formHandler.ServeHTTP(formRec, formReq)
+		require.Equal(t, http.StatusSeeOther, formRec.Code, formRec.Body.String())
+		assert.Equal(t, wantForm, readLeaf(entryPath, "body"))
+
+		addReq := postConfigRequest(t, "/config/add/web-tmpl-multi/template/", url.Values{
+			"name":       {"added-crlf"},
+			"field:body": {crlf},
+		}, secretUser)
+		addRec := httptest.NewRecorder()
+		addHandler.ServeHTTP(addRec, addReq)
+		require.Equal(t, http.StatusOK, addRec.Code, addRec.Body.String())
+		assert.Equal(t, want, readLeaf([]string{"web-tmpl-multi", "template", "added-crlf"}, "body"))
+	})
+
+	t.Run("64kib-source-accepted-within-256kib-body-bound", func(t *testing.T) {
+		// Build an exact 64 KiB source full of spaces/newlines so URL encoding
+		// pushes the HTTP request body well past the standard 64 KiB limit.
+		prefix := "web-tmpl-multi { box { host edge-64k; } }\n"
+		pad := strings.Repeat("# {}\n", (config.TemplateSourceOctetsMax-len(prefix))/5)
+		source64K := prefix + pad
+		source64K += strings.Repeat(" ", config.TemplateSourceOctetsMax-len(source64K))
+		require.Len(t, source64K, config.TemplateSourceOctetsMax)
+
+		encoded := url.Values{"leaf": {"body"}, "value": {source64K}}.Encode()
+		require.Greater(t, len(encoded), 65536, "encoded body must exceed 64 KiB to test the expanded bound")
+
+		setReq := postConfigRequest(t, "/config/set/web-tmpl-multi/template/edge/", url.Values{
+			"leaf":  {"body"},
+			"value": {source64K},
+		}, secretUser)
+		setRec := httptest.NewRecorder()
+		setHandler.ServeHTTP(setRec, setReq)
+		require.Equal(t, http.StatusSeeOther, setRec.Code, setRec.Body.String())
+		assert.Equal(t, source64K, readLeaf(entryPath, "body"))
+
+		formReq := postConfigRequest(t, "/config/form/web-tmpl-multi/template/edge/", url.Values{
+			"field:body": {source64K},
+		}, secretUser)
+		formRec := httptest.NewRecorder()
+		formHandler.ServeHTTP(formRec, formReq)
+		require.Equal(t, http.StatusSeeOther, formRec.Code, formRec.Body.String())
+		assert.Equal(t, source64K, readLeaf(entryPath, "body"))
+
+		addReq := postConfigRequest(t, "/config/add/web-tmpl-multi/template/", url.Values{
+			"name":       {"edge-64k"},
+			"field:body": {source64K},
+		}, secretUser)
+		addRec := httptest.NewRecorder()
+		addHandler.ServeHTTP(addRec, addReq)
+		require.Equal(t, http.StatusOK, addRec.Code, addRec.Body.String())
+		assert.Equal(t, source64K, readLeaf([]string{"web-tmpl-multi", "template", "edge-64k"}, "body"))
+
+		// Non-template containers keep the standard 64 KiB body limit.
+		nonTmplReq := postConfigRequest(t, "/config/set/web-tmpl-multi/box/", url.Values{
+			"leaf":  {"host"},
+			"value": {strings.Repeat("x", 70000)},
+		}, secretUser)
+		nonTmplRec := httptest.NewRecorder()
+		setHandler.ServeHTTP(nonTmplRec, nonTmplReq)
+		assert.Equal(t, http.StatusBadRequest, nonTmplRec.Code)
+	})
+}
+
+func findHTMLControl(t *testing.T, markup, tag, attrKey, attrVal string) (text string, attrs map[string]string, found bool) {
+	t.Helper()
+	tokens := html.NewTokenizer(strings.NewReader(markup))
+	for tokens.Next() != html.ErrorToken {
+		tok := tokens.Token()
+		if tok.Data != tag {
+			continue
+		}
+		if tok.Type != html.StartTagToken && tok.Type != html.SelfClosingTagToken {
+			continue
+		}
+		m := make(map[string]string, len(tok.Attr))
+		for _, a := range tok.Attr {
+			m[a.Key] = a.Val
+		}
+		if m[attrKey] != attrVal {
+			continue
+		}
+		if tag == "textarea" && tok.Type == html.StartTagToken {
+			if tokens.Next() == html.TextToken {
+				text = tokens.Token().Data
+			}
+		}
+		return text, m, true
+	}
+	return "", nil, false
 }

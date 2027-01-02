@@ -117,7 +117,7 @@ func HandleConfigUpload(mgr *EditorManager, validate func(content, path string) 
 			http.Error(w, readRefusal.Error(), http.StatusInternalServerError)
 			return
 		}
-		origin := sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceWeb, r.RemoteAddr, false, false).
+		origin := sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceWeb, username, r.RemoteAddr, false, false).
 			WithLocalAddr(sourceaccess.HTTPLocalAddr(r.Context())).
 			WithNetworkInstance(sourceaccess.HTTPNetworkInstance(r.Context()))
 		if lockErr := config.CheckCommitLockoutContent(origin, mgr.schema, string(previous), content); lockErr != nil {
@@ -134,7 +134,7 @@ func HandleConfigUpload(mgr *EditorManager, validate func(content, path string) 
 			return
 		}
 
-		if applyErr := mgr.applyCommittedContent(content); applyErr != nil {
+		if applyErr := mgr.applyCommittedContent(sourceaccess.WithCommitOrigin(r.Context(), origin), content); applyErr != nil {
 			var tb textbuf.Buffer
 			http.Error(w, tb.Str("applying config: ").Err(applyErr).String(), http.StatusInternalServerError)
 			return

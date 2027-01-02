@@ -35,7 +35,7 @@ func TestSessionEditorCommitCarriesLocalAddr(t *testing.T) {
 	require.NoError(t, err)
 	factory := buildSessionModelFactory(server, infra.HookParams{ConfigPath: "router.conf", Store: store}, nil)
 	ctx := sourceaccess.WithCommitOrigin(t.Context(),
-		sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceSSH, "198.51.100.7:54321", false, true).WithLocalAddr("10.255.0.1:22"))
+		sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceSSH, "operator", "198.51.100.7:54321", false, true).WithLocalAddr("10.255.0.1:22"))
 	created, err := factory(ctx, "operator", "198.51.100.7:54321",
 		&infraBootAuthorizer{allow: true}, zessh.SessionRequest{Mode: "edit"})
 	require.NoError(t, err)
@@ -48,4 +48,5 @@ func TestSessionEditorCommitCarriesLocalAddr(t *testing.T) {
 
 	assert.Equal(t, netip.MustParseAddr("198.51.100.7"), got.RemoteAddr)
 	assert.Equal(t, netip.MustParseAddr("10.255.0.1"), got.LocalAddr)
+	assert.Equal(t, "operator", got.Account)
 }

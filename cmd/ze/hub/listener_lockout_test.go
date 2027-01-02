@@ -56,7 +56,7 @@ func TestCommitKeepsSessionListener(t *testing.T) {
 	assert.Contains(t, sourceaccess.CommitCheckRoots(), "environment")
 
 	sshSession := func(localAddr, instance string) sourceaccess.CommitOrigin {
-		return sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceSSH, "198.51.100.7:50000", false, true).
+		return sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceSSH, "alice", "198.51.100.7:50000", false, true).
 			WithLocalAddr(localAddr).
 			WithNetworkInstance(instance)
 	}
@@ -236,7 +236,7 @@ func TestCommitKeepsSessionListener(t *testing.T) {
 		setLockoutInputsForTest(t, listenerResolveInputs{})
 		setTestEnv(t, "ze.web.listen", "192.0.2.10:3443")
 
-		webOrigin := sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceWeb, "198.51.100.7:50000", false, true).
+		webOrigin := sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceWeb, "alice", "198.51.100.7:50000", false, true).
 			WithLocalAddr("192.0.2.10:3443")
 
 		prev := makeServiceBlockTree(blockPathWeb, "true", []vrfnet.Endpoint{
@@ -268,12 +268,12 @@ func TestCommitKeepsSessionListener(t *testing.T) {
 		})
 
 		webPrev := makeServiceBlockTree(blockPathWeb, "true", nil)
-		webOrigin := sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceWeb, "127.0.0.1:50000", false, true).
+		webOrigin := sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceWeb, "alice", "127.0.0.1:50000", false, true).
 			WithLocalAddr("127.0.0.1:3443")
 		assert.NoError(t, sourceaccess.CheckCommitLockout(webOrigin, lockoutMapFromTree(webPrev), map[string]any{}))
 
 		mcpPrev := makeServiceBlockTree(blockPathMCP, "true", nil)
-		mcpOrigin := sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceMCP, "127.0.0.1:50000", false, false).
+		mcpOrigin := sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceMCP, "alice", "127.0.0.1:50000", false, false).
 			WithLocalAddr("127.0.0.1:8080")
 		assert.NoError(t, sourceaccess.CheckCommitLockout(mcpOrigin, lockoutMapFromTree(mcpPrev), map[string]any{}))
 	})
@@ -340,7 +340,7 @@ func TestCommitKeepsSessionListener(t *testing.T) {
 
 		for _, tool := range tools {
 			t.Run(tool.name, func(t *testing.T) {
-				origin := sourceaccess.RemoteCommitOrigin(tool.surface, "127.0.0.1:50000", false, false).
+				origin := sourceaccess.RemoteCommitOrigin(tool.surface, "alice", "127.0.0.1:50000", false, false).
 					WithLocalAddr(tool.addr)
 				prev := makeServiceBlockTree(tool.blockPath, "true", []vrfnet.Endpoint{
 					testEndpoint(t, "", tool.addr),
@@ -375,7 +375,7 @@ func TestCommitKeepsSessionListener(t *testing.T) {
 		setLockoutInputsForTest(t, listenerResolveInputs{})
 
 		gnmiOrigin := func(localAddr, instance string) sourceaccess.CommitOrigin {
-			return sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceGNMI, "198.51.100.7:50000", false, false).
+			return sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceGNMI, "alice", "198.51.100.7:50000", false, false).
 				WithLocalAddr(localAddr).
 				WithNetworkInstance(instance)
 		}

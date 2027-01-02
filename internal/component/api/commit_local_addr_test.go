@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/ze-software/ze/internal/component/aaa"
 	"github.com/ze-software/ze/internal/component/plugin"
 	"github.com/ze-software/ze/internal/core/audit"
 	"github.com/ze-software/ze/internal/core/sourceaccess"
@@ -35,6 +36,16 @@ func TestExecuteCarriesLocalAddr(t *testing.T) {
 		Command: "show version",
 	})
 	require.NoError(t, err)
+	assert.Equal(t, "admin", got.Account)
 	assert.Equal(t, netip.MustParseAddr("198.51.100.7"), got.RemoteAddr)
 	assert.Equal(t, netip.MustParseAddr("10.255.0.1"), got.LocalAddr)
+
+	_, err = NewAPIEngine(executor, commands, nil, nil).Execute(t.Context(), &ExecuteRequest{
+		Caller: CallerIdentity{
+			Username: aaa.ReservedSharedAPIUsername, Surface: audit.REST, RemoteAddr: "198.51.100.7:50000", LocalAddr: "10.255.0.1:443",
+		},
+		Command: "show version",
+	})
+	require.NoError(t, err)
+	assert.Empty(t, got.Account)
 }

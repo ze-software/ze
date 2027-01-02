@@ -17,6 +17,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/ze-software/ze/internal/component/aaa"
 	"github.com/ze-software/ze/internal/component/command"
 	zeconfig "github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/config/confirm"
@@ -632,13 +633,23 @@ func removeKeyError(key string, err error) *opererr.Error {
 // command bridge RPC. None of these RPCs support confirmed commits, so the
 // returned origin always has Confirmed and SupportsConfirm set to false unless
 // the caller is a positively verified local console.
+func commandCommitAccount(username string) string {
+	if aaa.IsReservedName(username) {
+		return ""
+	}
+	return username
+}
+
 func commandCommitOrigin(ctx *plugindispatch.CommandContext) sourceaccess.CommitOrigin {
 	if ctx == nil {
-		return sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceUnspecified, "", false, false)
+		return sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceUnspecified, "", "", false, false)
 	}
 	if origin, ok := sourceaccess.CommitOriginFromContext(ctx.Context()); ok {
 		if origin.LocalVerified {
 			return origin
+		}
+		if origin.Account == "" {
+			origin.Account = commandCommitAccount(ctx.Username)
 		}
 		if origin.Surface != sourceaccess.SurfaceUnspecified {
 			return origin.WithConfirmed(false).WithSupportsConfirm(false)
@@ -647,7 +658,7 @@ func commandCommitOrigin(ctx *plugindispatch.CommandContext) sourceaccess.Commit
 			return origin.WithConfirmed(false).WithSupportsConfirm(false)
 		}
 	}
-	return sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceFromAudit(ctx.Surface), ctx.RemoteAddr, false, false).
+	return sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceFromAudit(ctx.Surface), commandCommitAccount(ctx.Username), ctx.RemoteAddr, false, false).
 		WithLocalAddr(sourceaccess.HTTPLocalAddr(ctx.Context())).
 		WithNetworkInstance(sourceaccess.HTTPNetworkInstance(ctx.Context()))
 }
@@ -693,7 +704,7 @@ func checkDaemonConfigNotFrozen(target *DataRPCTarget) *opererr.Error {
 func checkDaemonConfigLockout(ctx context.Context, target *DataRPCTarget, candidate []byte, problem, candidateFix string) error {
 	origin, ok := sourceaccess.CommitOriginFromContext(ctx)
 	if !ok {
-		origin = sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceUnspecified, "", false, false)
+		origin = sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceUnspecified, "", "", false, false)
 	}
 	if origin.LocalVerified {
 		return nil

@@ -16,6 +16,7 @@ import (
 
 	gpb "github.com/openconfig/gnmi/proto/gnmi"
 
+	"github.com/ze-software/ze/internal/component/aaa"
 	"github.com/ze-software/ze/internal/component/api"
 	zeconfig "github.com/ze-software/ze/internal/component/config"
 	"github.com/ze-software/ze/internal/component/plugin"
@@ -191,10 +192,14 @@ func (s *Server) Set(ctx context.Context, req *gpb.SetRequest) (*gpb.SetResponse
 	if remoteAddr == "" {
 		remoteAddr = caller.RemoteAddr
 	}
+	account := caller.Username
+	if s.config.AuthMode == zeconfig.GNMIAuthModeSecret || aaa.IsReservedName(account) {
+		account = ""
+	}
 	commitErr := s.sessions.Commit(&api.ConfigCommitRequest{
 		Username:  caller.Username,
 		SessionID: sessionID,
-		Origin: sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceGNMI, remoteAddr, false, false).
+		Origin: sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceGNMI, account, remoteAddr, false, false).
 			WithLocalAddr(peerLocalAddr(ctx)).
 			WithNetworkInstance(peerNetworkInstance(ctx)).
 			WithForce(force),

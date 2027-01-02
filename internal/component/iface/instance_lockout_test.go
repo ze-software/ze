@@ -129,7 +129,7 @@ func TestLockoutChecksInterfaceOfSession(t *testing.T) {
 			if remote == "" {
 				remote = session
 			}
-			ssh := sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceSSH, remote, false, true)
+			ssh := sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceSSH, "alice", remote, false, true)
 			err := sourceaccess.CheckCommitLockout(ssh, tc.previous, tc.candidate)
 			if tc.moved == "" {
 				require.NoError(t, err)
@@ -141,7 +141,7 @@ func TestLockoutChecksInterfaceOfSession(t *testing.T) {
 			assert.Contains(t, refusal.Problem(), "network instance red")
 			assert.Equal(t, "run commit confirmed <seconds> to apply with automatic rollback", refusal.Fix())
 
-			rest := sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceREST, remote, false, false)
+			rest := sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceREST, "alice", remote, false, false)
 			refusal, isRefusal = errors.AsType[*opererr.Error](sourceaccess.CheckCommitLockout(rest, tc.previous, tc.candidate))
 			require.True(t, isRefusal)
 			assert.Equal(t, "apply this change with commit confirmed <seconds> from an SSH or web session", refusal.Fix())
@@ -179,7 +179,7 @@ func TestLockoutRefusesWhenTheInterfaceIsUnknown(t *testing.T) {
 			if tc.setup != nil {
 				tc.setup(b)
 			}
-			origin := sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceSSH, tc.remote, false, true)
+			origin := sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceSSH, "alice", tc.remote, false, true)
 			// eth1 does not carry the session, so only the missing answer refuses.
 			err := sourceaccess.CheckCommitLockout(origin, lockoutConfig(plainCards()), lockoutConfig(plainCards(), "eth1"))
 			require.Error(t, err)
@@ -196,7 +196,7 @@ func TestLockoutRefusesAnUnreadableInstance(t *testing.T) {
 	loadLockoutBackend(t)
 	candidate := lockoutConfig(plainCards(), "eth1")
 	candidate["network"] = map[string]any{"instance": map[string]any{"red": map[string]any{"interface": "eth1"}}}
-	origin := sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceSSH, "198.51.100.7:50000", false, true)
+	origin := sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceSSH, "alice", "198.51.100.7:50000", false, true)
 
 	err := sourceaccess.CheckCommitLockout(origin, lockoutConfig(plainCards()), candidate)
 	refusal, isRefusal := errors.AsType[*opererr.Error](err)
@@ -225,7 +225,7 @@ func TestLockoutAsksNothingWithoutAChange(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			b := loadLockoutBackend(t)
-			origin := sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceSSH, "", false, true)
+			origin := sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceSSH, "alice", "", false, true)
 			require.NoError(t, sourceaccess.CheckCommitLockout(origin, commit.previous, commit.candidate))
 			assert.Zero(t, b.listings)
 			assert.Zero(t, b.lookups)

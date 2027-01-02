@@ -54,7 +54,7 @@ func HandleConfigAddWithAuthorizer(mgr *EditorManager, schema *config.Schema, re
 			return
 		}
 
-		r.Body = http.MaxBytesReader(w, r.Body, 65536)
+		r.Body = http.MaxBytesReader(w, r.Body, formBodyLimitForPath(schema, parsed.Path, true))
 		if parseErr := r.ParseForm(); parseErr != nil {
 			http.Error(w, "bad form data", http.StatusBadRequest)
 			return
@@ -153,6 +153,7 @@ func HandleConfigAddWithAuthorizer(mgr *EditorManager, schema *config.Schema, re
 		// Collect and validate field values before any mutation.
 		type fieldSet struct {
 			fieldPath, leaf, parentSuffix, value string
+			leafNode                             *config.LeafNode
 		}
 		var fields []fieldSet
 		for formKey, values := range r.PostForm {
@@ -160,9 +161,22 @@ func HandleConfigAddWithAuthorizer(mgr *EditorManager, schema *config.Schema, re
 				continue
 			}
 			fieldPath := strings.TrimPrefix(formKey, "field:")
-			value := strings.TrimSpace(values[0])
-			if value == "" {
-				continue
+			var fieldLeaf *config.LeafNode
+			if ln, ok := listNode.(*config.ListNode); ok {
+				fieldLeaf = resolveListLeaf(ln, fieldPath)
+			}
+			isTemplate := fieldLeaf != nil && fieldLeaf.ConfigTemplate
+			var value string
+			if isTemplate {
+				value = normalizeTemplateBrowserText(values[0])
+				if strings.TrimSpace(value) == "" {
+					continue
+				}
+			} else {
+				value = strings.TrimSpace(values[0])
+				if value == "" {
+					continue
+				}
 			}
 			// A non-first key leaf is part of the address, which already
 			// validated it and writes it on the entry it creates.
@@ -172,7 +186,9 @@ func HandleConfigAddWithAuthorizer(mgr *EditorManager, schema *config.Schema, re
 			// The overlay prefills a secret field with the display placeholder
 			// (inheritedFieldValue). Posting it back means the operator supplied
 			// no value, so the placeholder text must not become one.
-			if value == config.SecretDataPlaceholder {
+			// For a ze:config-template leaf, any placeholder in the submitted
+			// source MUST be refused before creating the entry.
+			if !isTemplate && value == config.SecretDataPlaceholder {
 				continue
 			}
 
@@ -196,7 +212,14 @@ func HandleConfigAddWithAuthorizer(mgr *EditorManager, schema *config.Schema, re
 			}
 
 			leaf, parentSuffix := splitFieldPath(fieldPath)
-			fields = append(fields, fieldSet{fieldPath, leaf, parentSuffix, value})
+			if isTemplate {
+				if maskErr := rejectMaskedTemplateValue(schema, addFieldSetPath(path, parentSuffix), leaf, value); maskErr != nil {
+					returnAddError(w, r, renderer, schema, mgr, username, listPath,
+						maskSecretInMessage(fieldLeaf, refusalMessage(maskErr), value))
+					return
+				}
+			}
+			fields = append(fields, fieldSet{fieldPath, leaf, parentSuffix, value, fieldLeaf})
 		}
 
 		// All validation passed. Create entry and set fields. The entry key is
@@ -211,7 +234,8 @@ func HandleConfigAddWithAuthorizer(mgr *EditorManager, schema *config.Schema, re
 		// after the entry was created (Q-6).
 		for _, f := range fields {
 			if valErr := mgr.judgeValue(addFieldSetPath(path, f.parentSuffix), f.leaf, f.value); valErr != nil {
-				returnAddError(w, r, renderer, schema, mgr, username, listPath, refusalMessage(valErr))
+				returnAddError(w, r, renderer, schema, mgr, username, listPath,
+					maskSecretInMessage(f.leafNode, refusalMessage(valErr), f.value))
 				return
 			}
 		}
@@ -505,11 +529,13 @@ func HandleConfigAddForm(mgr *EditorManager, schema *config.Schema, renderer *Re
 
 		for _, field := range collectRequiredFields(listNode) {
 			seen[field] = true
+			fieldLeaf := resolveListLeaf(listNode, field)
 			data.Fields = append(data.Fields, addFormField{
-				Path:        field,
-				Placeholder: resolveLeafDescription(listNode, field),
-				Category:    "required",
-				Inherited:   inheritedFieldValue(listNode, parentTree, field),
+				Path:           field,
+				Placeholder:    resolveLeafDescription(listNode, field),
+				Category:       "required",
+				Inherited:      inheritedFieldValue(schema, listNode, parentTree, field),
+				ConfigTemplate: fieldLeaf != nil && fieldLeaf.ConfigTemplate,
 			})
 		}
 
@@ -518,11 +544,13 @@ func HandleConfigAddForm(mgr *EditorManager, schema *config.Schema, renderer *Re
 				continue
 			}
 			seen[field] = true
+			fieldLeaf := resolveListLeaf(listNode, field)
 			data.Fields = append(data.Fields, addFormField{
-				Path:        field,
-				Placeholder: resolveLeafDescription(listNode, field),
-				Category:    "suggest",
-				Inherited:   inheritedFieldValue(listNode, parentTree, field),
+				Path:           field,
+				Placeholder:    resolveLeafDescription(listNode, field),
+				Category:       "suggest",
+				Inherited:      inheritedFieldValue(schema, listNode, parentTree, field),
+				ConfigTemplate: fieldLeaf != nil && fieldLeaf.ConfigTemplate,
 			})
 		}
 
@@ -530,10 +558,12 @@ func HandleConfigAddForm(mgr *EditorManager, schema *config.Schema, renderer *Re
 			if seen[field] {
 				continue
 			}
+			fieldLeaf := resolveListLeaf(listNode, field)
 			data.Fields = append(data.Fields, addFormField{
-				Path:        field,
-				Placeholder: resolveLeafDescription(listNode, field),
-				Category:    "unique",
+				Path:           field,
+				Placeholder:    resolveLeafDescription(listNode, field),
+				Category:       "unique",
+				ConfigTemplate: fieldLeaf != nil && fieldLeaf.ConfigTemplate,
 			})
 		}
 
@@ -564,8 +594,8 @@ func resolveParentDefaults(tree *config.Tree, schema *config.Schema, listPath []
 // A secret is masked (secret.go). The overlay posts what it holds.
 // parseConfigFormFields (handler_config_form.go) reads the placeholder back as
 // "not touched". The new entry then inherits nothing rather than the mask text.
-func inheritedFieldValue(listNode *config.ListNode, parentTree *config.Tree, field string) string {
-	return maskSecretLeaf(resolveListLeaf(listNode, field), resolveInheritedValue(parentTree, field))
+func inheritedFieldValue(schema *config.Schema, listNode *config.ListNode, parentTree *config.Tree, field string) string {
+	return maskLeafValue(schema, resolveListLeaf(listNode, field), resolveInheritedValue(parentTree, field))
 }
 
 // resolveInheritedValue looks up a slash-separated field path in a config tree.

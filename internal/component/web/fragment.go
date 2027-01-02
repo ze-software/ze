@@ -23,19 +23,20 @@ import (
 // FieldMeta carries YANG metadata for a single field, rendered as data-* attributes
 // so the browser JS can construct type-appropriate inputs without server round-trips.
 type FieldMeta struct {
-	Leaf          string // YANG leaf name
-	Path          string // Parent YANG path for POST target
-	Type          string // bool, string, enum, uint16, uint32, int, ip, prefix, duration
-	Value         string // Current configured value
-	Default       string // YANG default
-	ShortHelp     string // One-line summary from the ze:help extension
-	Description   string // Long explanation from the YANG description statement
-	Options       string // Comma-separated enum values
-	Min           string // Numeric min
-	Max           string // Numeric max
-	Pattern       string // Validation regex
-	DecoratorName string // ze:decorate extension argument (decorator name)
-	Decoration    string // Resolved display-time annotation (e.g., AS org name)
+	Leaf           string // YANG leaf name
+	Path           string // Parent YANG path for POST target
+	Type           string // bool, string, enum, uint16, uint32, int, ip, prefix, duration
+	Value          string // Current configured value
+	Default        string // YANG default
+	ShortHelp      string // One-line summary from the ze:help extension
+	Description    string // Long explanation from the YANG description statement
+	Options        string // Comma-separated enum values
+	Min            string // Numeric min
+	Max            string // Numeric max
+	Pattern        string // Validation regex
+	DecoratorName  string // ze:decorate extension argument (decorator name)
+	Decoration     string // Resolved display-time annotation (e.g., AS org name)
+	ConfigTemplate bool   // ze:config-template leaf; renders as multi-line textarea
 }
 
 // GetType returns the field type string for template dispatch.
@@ -373,7 +374,7 @@ func buildFragmentData(schema *config.Schema, tree *config.Tree, path []string) 
 	switch n := schemaNode.(type) {
 	case *config.ContainerNode:
 		subtree := walkTree(tree, schema, path)
-		populateFragmentFields(data, n, subtree, prefix)
+		populateFragmentFieldsWithSchema(data, schema, n, subtree, prefix)
 
 	case *config.ListNode:
 		// Distinguish list view (bgp/peer) from entry view (bgp/peer/thomas).
@@ -384,7 +385,7 @@ func buildFragmentData(schema *config.Schema, tree *config.Tree, path []string) 
 			// Entry view: show the entry's fields (same as container).
 			subtree := walkTree(tree, schema, path)
 			if subtree != nil {
-				populateFragmentFields(data, n, subtree, prefix)
+				populateFragmentFieldsWithSchema(data, schema, n, subtree, prefix)
 			}
 		} else {
 			// List view: render table for lists with unique constraints.
@@ -399,7 +400,7 @@ func buildFragmentData(schema *config.Schema, tree *config.Tree, path []string) 
 
 	case *config.FlexNode:
 		subtree := walkTree(tree, schema, path)
-		populateFragmentFields(data, n, subtree, prefix)
+		populateFragmentFieldsWithSchema(data, schema, n, subtree, prefix)
 
 	case *config.LeafNode:
 		parentPath := encodeConfigPath(path[:len(path)-1])
@@ -409,7 +410,7 @@ func buildFragmentData(schema *config.Schema, tree *config.Tree, path []string) 
 		if parent != nil {
 			value, configured = parent.Get(path[len(path)-1])
 		}
-		data.Fields = []FieldMeta{buildFieldMeta(path[len(path)-1], n, value, configured, parentPath)}
+		data.Fields = []FieldMeta{buildFieldMetaWithSchema(schema, path[len(path)-1], n, value, configured, parentPath)}
 
 	case *config.InlineListNode:
 		populateInlineList(data, schema, tree, n)
@@ -423,6 +424,12 @@ func buildFragmentData(schema *config.Schema, tree *config.Tree, path []string) 
 
 // populateFragmentFields fills Children and Fields from a container-like node.
 func populateFragmentFields(data *FragmentData, provider childLister, subtree *config.Tree, prefix string) {
+	populateFragmentFieldsWithSchema(data, nil, provider, subtree, prefix)
+}
+
+// populateFragmentFieldsWithSchema fills Children and Fields from a container-like
+// node while passing schema to template masking.
+func populateFragmentFieldsWithSchema(data *FragmentData, schema *config.Schema, provider childLister, subtree *config.Tree, prefix string) {
 	for _, name := range provider.Children() {
 		child := provider.Get(name)
 
@@ -432,7 +439,7 @@ func populateFragmentFields(data *FragmentData, provider childLister, subtree *c
 			if subtree != nil {
 				value, configured = subtree.Get(name)
 			}
-			data.Fields = append(data.Fields, buildFieldMeta(name, leaf, value, configured, data.CurrentPath))
+			data.Fields = append(data.Fields, buildFieldMetaWithSchema(schema, name, leaf, value, configured, data.CurrentPath))
 			continue
 		}
 		switch child.(type) {
@@ -453,17 +460,24 @@ func populateFragmentFields(data *FragmentData, provider childLister, subtree *c
 }
 
 // buildFieldMeta creates a FieldMeta from a LeafNode with full YANG metadata.
-func buildFieldMeta(name string, leaf *config.LeafNode, value string, _ bool, parentPath string) FieldMeta {
+func buildFieldMeta(name string, leaf *config.LeafNode, value string, configured bool, parentPath string) FieldMeta {
+	return buildFieldMetaWithSchema(nil, name, leaf, value, configured, parentPath)
+}
+
+// buildFieldMetaWithSchema creates a FieldMeta from a LeafNode, using schema
+// to mask secrets inside ze:config-template leaves.
+func buildFieldMetaWithSchema(schema *config.Schema, name string, leaf *config.LeafNode, value string, _ bool, parentPath string) FieldMeta {
 	meta := FieldMeta{
 		Leaf: name,
 		Path: parentPath,
 		// Never prefill the input with a stored secret (secret.go). A
 		// resubmitted placeholder is filtered on the write path.
-		Value:         maskSecretLeaf(leaf, value),
-		Default:       leaf.Default,
-		ShortHelp:     leaf.ShortHelp,
-		Description:   leaf.Description,
-		DecoratorName: leaf.Decorate,
+		Value:          maskLeafValue(schema, leaf, value),
+		Default:        leaf.Default,
+		ShortHelp:      leaf.ShortHelp,
+		Description:    leaf.Description,
+		DecoratorName:  leaf.Decorate,
+		ConfigTemplate: leaf.ConfigTemplate,
 	}
 
 	meta.Type = valueTypeToFieldType(leaf.Type)
@@ -874,7 +888,7 @@ func buildListTable(tree *config.Tree, schema *config.Schema, prefix []string, l
 			row.Cells = append(row.Cells, ListTableCell{
 				// A unique column can name a secret leaf. The cell is an
 				// editable input, so it carries the value (secret.go).
-				Value:       maskSecretLeaf(resolveListLeaf(listNode, field), resolveNestedValue(entryTree, field)),
+				Value:       maskLeafValue(schema, resolveListLeaf(listNode, field), resolveNestedValue(entryTree, field)),
 				Leaf:        leaf,
 				Path:        cellPath,
 				Placeholder: resolveLeafDescription(listNode, field),

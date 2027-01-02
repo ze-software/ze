@@ -37,8 +37,9 @@ const leafInputSelect = "select"
 // are HTML input types, so the browser picks the keyboard and the validation
 // from them.
 const (
-	leafInputText   = "text"
-	leafInputNumber = "number"
+	leafInputText       = "text"
+	leafInputNumber     = "number"
+	leafInputConfigText = "config-text"
 )
 
 // buildLeafField maps a LeafNode to an HTML input field description.
@@ -54,7 +55,9 @@ func buildLeafField(name string, leaf *config.LeafNode, value string, configured
 	info.IsConfigured = configured
 	info.ShortHelp = leaf.ShortHelp
 	info.Description = leaf.Description
-	if len(leaf.Enums) > 0 {
+	if leaf.ConfigTemplate {
+		info.InputType = leafInputConfigText
+	} else if len(leaf.Enums) > 0 {
 		info.InputType = leafInputSelect
 		info.Options = leaf.Enums
 	}
@@ -224,4 +227,10 @@ func findLeafNode(schema *config.Schema, path []string, leaf string) *config.Lea
 // buildFieldMetaFromLeaf creates a FieldMeta from a leaf name, YANG node, value, and parent path.
 func buildFieldMetaFromLeaf(name string, leaf *config.LeafNode, value, parentPath string) FieldMeta {
 	return buildFieldMeta(name, leaf, value, value != "", parentPath)
+}
+
+// buildFieldMetaWithSchemaFromLeaf creates a FieldMeta with an explicit schema
+// for masking secrets inside ze:config-template leaves.
+func buildFieldMetaWithSchemaFromLeaf(schema *config.Schema, name string, leaf *config.LeafNode, value, parentPath string) FieldMeta {
+	return buildFieldMetaWithSchema(schema, name, leaf, value, value != "", parentPath)
 }

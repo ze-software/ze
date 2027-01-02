@@ -201,6 +201,7 @@ input_bool.templ                 -- inputBool: tristate toggle
 input_enum.templ                 -- inputEnum: select dropdown
 input_number.templ               -- inputNumber
 input_text.templ                 -- inputText, fieldValueTag
+input_config_text.templ          -- inputConfigText: multi-line template textarea (ze:config-template)
 component_graphical_values.templ -- graphicalValues, graphicalInlineList: collection rows and inline-list entry navigation
 
 config_container.templ, config_list.templ, config_inline_list.templ,

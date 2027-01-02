@@ -6,6 +6,7 @@
 package web
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"slices"
@@ -86,7 +87,7 @@ type EditorManager struct {
 	commitOriginHook func(origin sourceaccess.CommitOrigin) error
 	liveVerifyHook   func(origin sourceaccess.CommitOrigin, candidate string) ([]rpc.VerifyWarning, error)
 	readSource       func() ([]byte, error)
-	commitSource     func(expected, content []byte) error
+	commitSource     func(ctx context.Context, expected, content []byte) error
 	confirmWindow    func() *confirm.Window // The daemon's window; SetConfirmWindow.
 	watchMu          sync.Mutex
 	windowWatches    map[string]*cli.WindowWatch // Per user, what WindowNotices saw of the window.
@@ -166,7 +167,7 @@ func (m *EditorManager) SetLiveVerifyHook(hook func(origin sourceaccess.CommitOr
 // The caller MUST install both callbacks before serving requests. The commit
 // callback MUST check expected bytes and publish history and the source through
 // the owning daemon, including reload; the manager does not reload it twice.
-func (m *EditorManager) SetConfigSource(read func() ([]byte, error), commit func(expected, content []byte) error) {
+func (m *EditorManager) SetConfigSource(read func() ([]byte, error), commit func(ctx context.Context, expected, content []byte) error) {
 	m.mu.Lock()
 	m.readSource = read
 	m.commitSource = commit
@@ -281,6 +282,23 @@ func (m *EditorManager) SetValue(username string, path []string, key, value stri
 	if m.untouchedSecret(path, key, value) {
 		return nil
 	}
+	if m.isConfigTemplateLeaf(path, key) {
+		value = normalizeTemplateBrowserText(value)
+		us, err := m.GetOrCreate(username)
+		if err != nil {
+			return err
+		}
+		us.mu.Lock()
+		defer us.mu.Unlock()
+		tree, _ := us.editor.Tree().(*config.Tree)
+		if m.untouchedTemplate(tree, path, key, value) {
+			return nil
+		}
+		if err := m.judgeValue(path, key, value); err != nil {
+			return err
+		}
+		return us.editor.SetValue(path, key, value)
+	}
 	if err := m.judgeValue(path, key, value); err != nil {
 		return err
 	}
@@ -305,13 +323,32 @@ func (m *EditorManager) SetValue(username string, path []string, key, value stri
 // (framedWebSetRefusal). A path the schema does not resolve is not judged
 // here: the editor refuses it in its own words.
 func (m *EditorManager) judgeValue(path []string, key, value string) error {
+	if m.schema == nil {
+		return nil
+	}
 	leafPath := slices.Concat(path, []string{key})
 	node := m.schema.LookupTokenPath(leafPath)
 	if node == nil {
 		// refuse-by-default: guards SetValue -- the editor refuses a path the schema does not resolve, in its own words
 		return nil
 	}
-	return config.ValidateNodeValue(node, leafPath, value)
+	if err := config.ValidateNodeValue(node, leafPath, value); err != nil {
+		return err
+	}
+	if leaf, ok := node.(*config.LeafNode); ok && leaf.ConfigTemplate {
+		return rejectMaskedTemplateValue(m.schema, path, key, value)
+	}
+	return nil
+}
+
+// isConfigTemplateLeaf reports whether path+key resolves to a leaf marked
+// ze:config-template in m.schema.
+func (m *EditorManager) isConfigTemplateLeaf(path []string, key string) bool {
+	if m.schema == nil {
+		return false
+	}
+	leaf := findLeafNode(m.schema, path, key)
+	return leaf != nil && leaf.ConfigTemplate
 }
 
 // untouchedSecret reports whether value is the display placeholder posted back
@@ -323,7 +360,31 @@ func (m *EditorManager) untouchedSecret(path []string, key, value string) bool {
 	if m.schema == nil {
 		return false
 	}
-	return webMasksLeaf(findLeafNode(m.schema, path, key))
+	return config.LeafHoldsSecret(findLeafNode(m.schema, path, key))
+}
+
+// untouchedTemplate reports whether value for a ze:config-template leaf at
+// path+key equals the masked display form of the currently stored source
+// (ignoring leading/trailing whitespace after CRLF->LF normalization).
+func (m *EditorManager) untouchedTemplate(tree *config.Tree, path []string, key, value string) bool {
+	if tree == nil {
+		return false
+	}
+	if !m.isConfigTemplateLeaf(path, key) {
+		return false
+	}
+	subtree := walkTree(tree, m.schema, path)
+	if subtree == nil {
+		return false
+	}
+	stored, present := subtree.Get(key)
+	if !present {
+		return false
+	}
+	if stored == "" {
+		return false
+	}
+	return templateMatchesMaskedSource(m.schema, stored, value)
 }
 
 // ApplyFormEdits applies one form save to the user's working tree as one edit.
@@ -367,6 +428,9 @@ func (m *EditorManager) ApplyFormEdits(username string, edits []configFormField)
 			editErr = us.editor.DeleteValue(f.path, f.leaf)
 		} else {
 			if m.untouchedSecret(f.path, f.leaf, f.value) {
+				continue
+			}
+			if m.untouchedTemplate(tree, f.path, f.leaf, f.value) {
 				continue
 			}
 			editErr = m.judgeValue(f.path, f.leaf, f.value)
@@ -554,6 +618,7 @@ func commitDirectly(ed contract.Editor, force bool, origin sourceaccess.CommitOr
 
 // commitApplied reports whether an editor's answer says it wrote the change.
 func commitApplied(result *contract.CommitResult, err error) bool {
+	// refuse-by-default: guards commitWithOrigin -- caller returns result and err immediately when commitApplied returns false
 	if err != nil {
 		return false
 	}
@@ -590,9 +655,10 @@ func (m *EditorManager) committedConfig() ([]byte, error) {
 // applyCommittedContent publishes a complete, already-validated configuration.
 // A daemon owns source publication and reload through commitSource. Standalone
 // managers stage a candidate so rejection leaves the active config untouched.
-func (m *EditorManager) applyCommittedContent(content string) error {
+func (m *EditorManager) applyCommittedContent(ctx context.Context, content string) error {
 	m.mu.RLock()
 	commit := m.commitSource
+	originHook := m.commitOriginHook
 	hook := m.commitHook
 	m.mu.RUnlock()
 
@@ -601,10 +667,21 @@ func (m *EditorManager) applyCommittedContent(content string) error {
 		if err != nil {
 			return err
 		}
-		return commit(expected, []byte(content))
+		return commit(ctx, expected, []byte(content))
 	}
 	if _, err := storage.WriteCandidateVersion(m.store, m.configPath, []byte(content), time.Now()); err != nil {
 		return fmt.Errorf("staging config %s: %w", m.configPath, err)
+	}
+	if originHook != nil {
+		if origin, ok := sourceaccess.CommitOriginFromContext(ctx); ok {
+			if err := originHook(origin); err != nil {
+				if clearErr := storage.ClearCandidate(m.store, m.configPath); clearErr != nil {
+					return fmt.Errorf("reloading config after upload: %w; clearing candidate: %w", err, clearErr)
+				}
+				return fmt.Errorf("reloading config after upload: %w", err)
+			}
+			return nil
+		}
 	}
 	if hook == nil {
 		return storage.PromoteCandidate(m.store, m.configPath)
@@ -893,6 +970,7 @@ func (m *EditorManager) pendingChangePaths(username string) []string {
 	us, ok := m.sessions[username]
 	m.mu.RUnlock()
 
+	// refuse-by-default: guards GetOrCreate -- nil reports that no cached editing session exists yet for username
 	if !ok {
 		return nil
 	}
@@ -979,6 +1057,7 @@ func (m *EditorManager) snapshotTree(username string) *config.Tree {
 	us, ok := m.sessions[username]
 	m.mu.RUnlock()
 
+	// refuse-by-default: guards GetOrCreate -- nil reports that no cached editing session exists yet for username
 	if !ok {
 		return nil
 	}

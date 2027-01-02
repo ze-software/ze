@@ -38,7 +38,7 @@ const apiVerifyConfig = `bgp {
 // PREVENTS: `"valid": true` for a session whose commit is refused, because the
 // verify judged the configuration as it was when the session opened.
 func TestAPIVerifyAnswersWhatTheCommitAnswers(t *testing.T) {
-	remote := sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceSSH, "198.51.100.7:54321", false, false)
+	remote := sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceSSH, "alice", "198.51.100.7:54321", false, false)
 	for _, test := range []struct {
 		name    string
 		path    []string

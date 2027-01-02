@@ -37,7 +37,7 @@ func TestCommitVerifyCallsLiveVerifyOnly(t *testing.T) {
 
 	id, err := mgr.Enter("admin")
 	require.NoError(t, err)
-	origin := sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceREST, "198.51.100.7:40000", false, false)
+	origin := sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceREST, "admin", "198.51.100.7:40000", false, false)
 	res, err := mgr.Verify(&ConfigVerifyRequest{Username: "admin", SessionID: id, Origin: origin})
 	require.NoError(t, err)
 	assert.True(t, res.Valid)
@@ -58,7 +58,7 @@ func TestCommitVerifyCallsLiveVerifyOnly(t *testing.T) {
 // VALIDATES: AC-5 -- Force stays distinct from Confirmed in API sessions.
 // PREVENTS: Force disabling sourceaccess.CheckCommitLockout.
 func TestForceDoesNotBypassCheckCommitLockout(t *testing.T) {
-	origin := sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceREST, "198.51.100.7:40000", false, false).WithForce(true)
+	origin := sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceREST, "admin", "198.51.100.7:40000", false, false).WithForce(true)
 	candidate := map[string]any{
 		"environment": map[string]any{
 			"api-server": map[string]any{

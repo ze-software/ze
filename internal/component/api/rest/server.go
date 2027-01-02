@@ -25,6 +25,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/ze-software/ze/internal/component/aaa"
 	"github.com/ze-software/ze/internal/component/api"
 	"github.com/ze-software/ze/internal/component/command"
 	"github.com/ze-software/ze/internal/component/plugin"
@@ -1105,7 +1106,11 @@ func (s *RESTServer) handleConfigCommit(w http.ResponseWriter, r *http.Request) 
 	}
 	detail, _ := s.sessions.Diff(fromRESTConfigDiffRequest(caller.Username, id))
 	commitReq := fromRESTConfigCommitRequest(caller.Username, id)
-	commitReq.Origin = sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceREST, r.RemoteAddr, false, false).
+	account := caller.Username
+	if aaa.IsReservedName(account) {
+		account = ""
+	}
+	commitReq.Origin = sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceREST, account, r.RemoteAddr, false, false).
 		WithLocalAddr(sourceaccess.HTTPLocalAddr(r.Context())).
 		WithNetworkInstance(sourceaccess.HTTPNetworkInstance(r.Context())).
 		WithForce(body.Force)
@@ -1139,7 +1144,11 @@ func (s *RESTServer) handleConfigVerify(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 	verifyReq := fromRESTConfigVerifyRequest(caller.Username, id)
-	verifyReq.Origin = sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceREST, r.RemoteAddr, false, false).
+	account := caller.Username
+	if aaa.IsReservedName(account) {
+		account = ""
+	}
+	verifyReq.Origin = sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceREST, account, r.RemoteAddr, false, false).
 		WithLocalAddr(sourceaccess.HTTPLocalAddr(r.Context())).
 		WithNetworkInstance(sourceaccess.HTTPNetworkInstance(r.Context()))
 	res, err := s.sessions.Verify(verifyReq)

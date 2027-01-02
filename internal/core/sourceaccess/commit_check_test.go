@@ -44,9 +44,9 @@ func TestRegisteredCheckJudgesAPermittedCommit(t *testing.T) {
 		name   string
 		origin CommitOrigin
 	}{
-		{"known surface", RemoteCommitOrigin(SurfaceSSH, "198.51.100.7:50000", false, true)},
-		{"known surface with no address", RemoteCommitOrigin(SurfaceREST, "", false, false)},
-		{"unknown surface", RemoteCommitOrigin(SurfaceUnspecified, "", false, false)},
+		{"known surface", RemoteCommitOrigin(SurfaceSSH, "alice", "198.51.100.7:50000", false, true)},
+		{"known surface with no address", RemoteCommitOrigin(SurfaceREST, "", "", false, false)},
+		{"unknown surface", RemoteCommitOrigin(SurfaceUnspecified, "", "", false, false)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var check recordingCheck
@@ -73,19 +73,19 @@ func TestSourceListRefusalComesBeforeTheChecks(t *testing.T) {
 	var check recordingCheck
 	check.register(t)
 
-	err := CheckCommitLockout(RemoteCommitOrigin(SurfaceSSH, "198.51.100.7:50000", false, true), nil, candidate)
+	err := CheckCommitLockout(RemoteCommitOrigin(SurfaceSSH, "alice", "198.51.100.7:50000", false, true), nil, candidate)
 	require.Error(t, err)
 	require.NotErrorIs(t, err, errCheckRefused)
 	assert.Contains(t, err.Error(), "this commit would refuse your own address 198.51.100.7 on ssh")
 
-	err = CheckCommitLockout(RemoteCommitOrigin(SurfaceSSH, "[fe80::7%eth0]:50000", false, true), nil, candidate)
+	err = CheckCommitLockout(RemoteCommitOrigin(SurfaceSSH, "alice", "[fe80::7%eth0]:50000", false, true), nil, candidate)
 	require.Error(t, err)
 	require.NotErrorIs(t, err, errCheckRefused)
 	assert.Contains(t, err.Error(), "this commit would refuse your own address fe80::7 on ssh")
 	assert.Zero(t, check.calls)
 
 	candidate["environment"] = map[string]any{"ssh": map[string]any{"allow-from": []any{"fe80::7"}}}
-	err = CheckCommitLockout(RemoteCommitOrigin(SurfaceSSH, "[fe80::7%eth0]:50000", false, true), nil, candidate)
+	err = CheckCommitLockout(RemoteCommitOrigin(SurfaceSSH, "alice", "[fe80::7%eth0]:50000", false, true), nil, candidate)
 	require.ErrorIs(t, err, errCheckRefused, "the source list permits the address, whatever its zone")
 }
 
@@ -95,7 +95,7 @@ func TestSourceListRefusalComesBeforeTheChecks(t *testing.T) {
 func TestConfirmedAndLocalCommitsAreNotJudged(t *testing.T) {
 	var check recordingCheck
 	check.register(t)
-	remote := RemoteCommitOrigin(SurfaceSSH, "198.51.100.7:50000", false, true)
+	remote := RemoteCommitOrigin(SurfaceSSH, "alice", "198.51.100.7:50000", false, true)
 
 	require.NoError(t, CheckCommitLockout(remote.WithConfirmed(true), nil, map[string]any{}))
 	require.NoError(t, CheckCommitLockout(LocalCommitOrigin(), nil, map[string]any{}))

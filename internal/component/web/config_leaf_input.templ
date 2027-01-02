@@ -69,6 +69,21 @@ templ leafInput(f LeafField) {
 					}
 					title={ f.ShortHelp }
 				>
+			case leafInputConfigText:
+				<textarea
+					class={ leafInputClass(f.IsConfigured) }
+					id={ "field-" + f.Name }
+					name={ f.Name }
+					rows="10"
+					spellcheck="false"
+					if !f.IsConfigured && f.Default != "" {
+						placeholder={ f.Default }
+					}
+					if f.Placeholder != "" {
+						placeholder={ f.Placeholder }
+					}
+					title={ f.ShortHelp }
+				>{ "\n" + f.Value }</textarea>
 			default:
 				<input
 					type="text"

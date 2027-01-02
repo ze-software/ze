@@ -178,7 +178,7 @@ func TestAdHocSessionCommandsAreTheOperators(t *testing.T) {
 		require.NoError(t, s.dispatcher.RegisterWithOptions(change, handlerMarking(&ranChange), "", dispatch.RegisterOptions{}))
 		require.NoError(t, s.dispatcher.RegisterWithOptions(undeclared, handlerMarking(&ranUndeclared), "", readOnly))
 
-		stated := sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceSSH, operatorTestRemote, false, false)
+		stated := sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceSSH, "alice", operatorTestRemote, false, false)
 		caller := operatorTestCaller(daemon.BindProfiles([]string{operatorDoorProfile}))
 		client, engine := net.Pipe()
 		sessionDone := make(chan error, 1)

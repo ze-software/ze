@@ -67,7 +67,7 @@ func TestCommitOriginContextRoundTrip(t *testing.T) {
 	_, ok := CommitOriginFromContext(t.Context())
 	assert.False(t, ok)
 
-	origin := RemoteCommitOrigin(SurfaceSSH, "198.51.100.7:50000", false, true)
+	origin := RemoteCommitOrigin(SurfaceSSH, "alice", "198.51.100.7:50000", false, true)
 	ctx := WithCommitOrigin(t.Context(), origin)
 	got, ok := CommitOriginFromContext(ctx)
 	require.True(t, ok)
@@ -83,8 +83,8 @@ func TestCommitOriginContextRoundTrip(t *testing.T) {
 // permitting confirmed commits and positively verified local console commits.
 // PREVENTS: an operator locking out their own management session on plain commit.
 func TestCheckCommitLockoutKnownRemoteSurface(t *testing.T) {
-	sshOrigin := RemoteCommitOrigin(SurfaceSSH, "198.51.100.7:52000", false, true)
-	sshMappedOrigin := RemoteCommitOrigin(SurfaceSSH, "[::ffff:198.51.100.7]:52000", false, true)
+	sshOrigin := RemoteCommitOrigin(SurfaceSSH, "alice", "198.51.100.7:52000", false, true)
+	sshMappedOrigin := RemoteCommitOrigin(SurfaceSSH, "alice", "[::ffff:198.51.100.7]:52000", false, true)
 
 	t.Run("direct allow-from excluding own source refuses", func(t *testing.T) {
 		cand := map[string]any{
@@ -210,7 +210,7 @@ func TestCheckCommitLockoutKnownRemoteSurface(t *testing.T) {
 				"web": map[string]any{"allow-from": []any{"@not-ops"}},
 			},
 		}
-		webOrigin := RemoteCommitOrigin(SurfaceWeb, "198.51.100.7:44300", false, true)
+		webOrigin := RemoteCommitOrigin(SurfaceWeb, "alice", "198.51.100.7:44300", false, true)
 		err := CheckCommitLockout(webOrigin, nil, cand)
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "web")
@@ -218,7 +218,7 @@ func TestCheckCommitLockoutKnownRemoteSurface(t *testing.T) {
 	})
 
 	t.Run("surface without confirmation points to SSH or web confirmed commit", func(t *testing.T) {
-		restOrigin := RemoteCommitOrigin(SurfaceREST, "198.51.100.7:44000", false, false)
+		restOrigin := RemoteCommitOrigin(SurfaceREST, "alice", "198.51.100.7:44000", false, false)
 		cand := map[string]any{
 			"environment": map[string]any{
 				"api-server": map[string]any{
@@ -259,8 +259,8 @@ func TestCheckCommitLockoutKnownRemoteSurface(t *testing.T) {
 // edits remain allowed.
 // PREVENTS: empty or unparseable RemoteAddr silently disabling lockout checks.
 func TestCheckCommitLockoutMissingOrMalformedIdentity(t *testing.T) {
-	sshMissing := RemoteCommitOrigin(SurfaceSSH, "", false, true)
-	sshMalformed := RemoteCommitOrigin(SurfaceSSH, "not-an-ip", false, true)
+	sshMissing := RemoteCommitOrigin(SurfaceSSH, "alice", "", false, true)
+	sshMalformed := RemoteCommitOrigin(SurfaceSSH, "alice", "not-an-ip", false, true)
 	unknownMissing := CommitOrigin{Surface: SurfaceUnspecified, SupportsConfirm: false}
 
 	unrelatedCand := map[string]any{
@@ -343,4 +343,52 @@ func TestCheckCommitLockoutMissingOrMalformedIdentity(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "gnmi")
 	assert.Contains(t, err.Error(), "from an SSH or web session")
+}
+
+// VALIDATES: spec-fleet-2-config-templates AC-4 of umbrella -- RemoteCommitOrigin carries
+// the authenticated account across every With helper, omits it from ToVerifyOrigin, and
+// produces the same CheckCommitLockout verdict with and without it.
+// PREVENTS: a With helper clearing Account, or CheckCommitLockout granting or denying by Account.
+func TestRemoteCommitOriginAccount(t *testing.T) {
+	t.Parallel()
+
+	origin := RemoteCommitOrigin(SurfaceSSH, "alice", "198.51.100.7:50000", false, true)
+	assert.Equal(t, "alice", origin.Account)
+	assert.Empty(t, LocalCommitOrigin().Account)
+
+	withoutAccount := RemoteCommitOrigin(SurfaceSSH, "", "198.51.100.7:50000", false, true)
+	assert.Empty(t, withoutAccount.Account)
+
+	preserved := origin.
+		WithConfirmed(true).
+		WithSupportsConfirm(false).
+		WithForce(true).
+		WithLocalAddr("10.255.0.1:22").
+		WithNetworkInstance("mgmt").
+		WithSessionRoute(nil)
+	assert.Equal(t, "alice", preserved.Account)
+
+	assert.Equal(t,
+		withoutAccount.WithLocalAddr("10.255.0.1:22").WithNetworkInstance("mgmt").ToVerifyOrigin(),
+		origin.WithLocalAddr("10.255.0.1:22").WithNetworkInstance("mgmt").ToVerifyOrigin(),
+	)
+
+	lockoutCand := map[string]any{
+		"environment": map[string]any{
+			"ssh": map[string]any{"allow-from": []any{"192.0.2.1"}},
+		},
+	}
+	errWith := CheckCommitLockout(origin, nil, lockoutCand)
+	errWithout := CheckCommitLockout(withoutAccount, nil, lockoutCand)
+	require.Error(t, errWith)
+	require.Error(t, errWithout)
+	assert.Equal(t, errWithout.Error(), errWith.Error())
+
+	allowedCand := map[string]any{
+		"environment": map[string]any{
+			"ssh": map[string]any{"allow-from": []any{"198.51.100.0/24"}},
+		},
+	}
+	assert.NoError(t, CheckCommitLockout(origin, nil, allowedCand))
+	assert.NoError(t, CheckCommitLockout(withoutAccount, nil, allowedCand))
 }

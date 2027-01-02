@@ -4,6 +4,7 @@ package rest
 
 import (
 	"context"
+	"encoding/json"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -41,10 +42,49 @@ func TestRESTCommitOriginCarriesLocalAddr(t *testing.T) {
 	answer := httptest.NewRecorder()
 	srv.srv.Handler.ServeHTTP(answer, newRequest(configSessionsPrefix+sessionID+"/commit"))
 	require.Equal(t, http.StatusOK, answer.Code, answer.Body.String())
+	assert.Empty(t, got.Account)
 	assert.Equal(t, netip.MustParseAddr("198.51.100.7"), got.RemoteAddr)
 	assert.Equal(t, netip.MustParseAddr("10.255.0.1"), got.LocalAddr)
 
 	var caller api.CallerIdentity
 	srv.withAuth(func(_ http.ResponseWriter, r *http.Request) { caller = srv.callerIdentity(r) })(httptest.NewRecorder(), newRequest("/"))
 	assert.Equal(t, "10.255.0.1:443", caller.LocalAddr)
+
+	t.Run("authenticated user carries session account and ignores headers", func(t *testing.T) {
+		got = sourceaccess.CommitOrigin{}
+		engine := testEngine()
+		openAPI, err := api.OpenAPISchema(listCommandsForTest(t, engine))
+		require.NoError(t, err)
+		sessions := api.NewConfigSessionManager(func() (api.ConfigEditor, error) {
+			return &mapLockoutEditor{}, nil
+		})
+		userSrv, err := NewRESTServer(RESTConfig{
+			ListenAddrs: []string{"127.0.0.1:0"},
+			Authentication: testAuthentication("", func(header string) (string, bool) {
+				return "alice", header == "Bearer alice-token"
+			}, nil),
+		}, engine, sessions, func() []byte { return openAPI })
+		require.NoError(t, err)
+
+		enterReq := httptest.NewRequestWithContext(ctx, http.MethodPost, "/api/v1/config/sessions", http.NoBody)
+		enterReq.RemoteAddr = "198.51.100.7:50002"
+		enterReq.Header.Set("Authorization", "Bearer alice-token")
+		enterRec := httptest.NewRecorder()
+		userSrv.srv.Handler.ServeHTTP(enterRec, enterReq)
+		require.Equal(t, http.StatusCreated, enterRec.Code, enterRec.Body.String())
+		var enterBody struct {
+			SessionID string `json:"session-id"`
+		}
+		require.NoError(t, json.Unmarshal(enterRec.Body.Bytes(), &enterBody))
+		require.NotEmpty(t, enterBody.SessionID)
+
+		commitReq := httptest.NewRequestWithContext(ctx, http.MethodPost, configSessionsPrefix+enterBody.SessionID+"/commit", http.NoBody)
+		commitReq.RemoteAddr = "198.51.100.7:50003"
+		commitReq.Header.Set("Authorization", "Bearer alice-token")
+		commitReq.Header.Set("X-Forwarded-User", "mallory")
+		commitRec := httptest.NewRecorder()
+		userSrv.srv.Handler.ServeHTTP(commitRec, commitReq)
+		require.Equal(t, http.StatusOK, commitRec.Code, commitRec.Body.String())
+		assert.Equal(t, "alice", got.Account)
+	})
 }

@@ -38,19 +38,33 @@ templ addFormOverlay(v addFormData) {
 								<span class="add-entry-req-mark">*</span>
 							}
 						</label>
-						<input
-							type="text"
-							class="add-entry-input"
-							id={ "field-" + formFieldID(f.Path) }
-							name={ "field:" + f.Path }
-							if f.Inherited != "" {
-								value={ f.Inherited }
-							}
-							placeholder={ f.Placeholder }
-							if f.Category == addFieldRequired {
-								data-required="true"
-							}
-						>
+						if f.ConfigTemplate {
+							<textarea
+								class="add-entry-input"
+								id={ "field-" + formFieldID(f.Path) }
+								name={ "field:" + f.Path }
+								rows="10"
+								spellcheck="false"
+								placeholder={ f.Placeholder }
+								if f.Category == addFieldRequired {
+									data-required="true"
+								}
+							>{ "\n" + f.Inherited }</textarea>
+						} else {
+							<input
+								type="text"
+								class="add-entry-input"
+								id={ "field-" + formFieldID(f.Path) }
+								name={ "field:" + f.Path }
+								if f.Inherited != "" {
+									value={ f.Inherited }
+								}
+								placeholder={ f.Placeholder }
+								if f.Category == addFieldRequired {
+									data-required="true"
+								}
+							>
+						}
 					</div>
 				}
 				<div class="add-entry-actions">

@@ -76,7 +76,7 @@ func TestCommitVerifyRefusesALockout(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			f := newLockoutWindowFixture(t, testValidBGPConfigSimplePeer)
 			alice, bob := f.model(t, "alice"), f.model(t, "bob")
-			alice.SetCommitOrigin(sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceSSH, "198.51.100.7:54321", false, true))
+			alice.SetCommitOrigin(sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceSSH, "alice", "198.51.100.7:54321", false, true))
 			alice.editor.SetLiveVerifyHook(func(context.Context, sourceaccess.CommitOrigin, string) ([]rpc.VerifyWarning, error) {
 				t.Error("the daemon was asked about a commit that is refused")
 				return nil, nil
@@ -123,7 +123,7 @@ func TestLockoutMapsHaveTheCommitOfAColleague(t *testing.T) {
 	assert.NotContains(t, fmt.Sprint(previous["bgp"]), "9.9.9.9", "the change of the session is not committed")
 	assert.Contains(t, fmt.Sprint(candidate["bgp"]), "9.9.9.9", "the commit publishes the change of the session")
 
-	origin := sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceSSH, "198.51.100.7:54321", false, true)
+	origin := sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceSSH, "alice", "198.51.100.7:54321", false, true)
 	guarded := sourceaccess.CheckCommitLockout(origin, previous, candidate)
 	require.ErrorContains(t, guarded, "198.51.100.7")
 	_, err = alice.editor.CommitSessionWithOrigin(origin)

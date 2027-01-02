@@ -495,7 +495,7 @@ func executeTerminalOperationalResult(ctx context.Context, dispatch CommandDispa
 	}
 	dispatchCtx := sourceaccess.WithCommitOrigin(
 		ctx,
-		sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceWeb, remoteAddr, false, false).
+		sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceWeb, username, remoteAddr, false, false).
 			WithLocalAddr(sourceaccess.HTTPLocalAddr(ctx)).
 			WithNetworkInstance(sourceaccess.HTTPNetworkInstance(ctx)),
 	)

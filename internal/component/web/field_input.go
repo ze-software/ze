@@ -39,9 +39,10 @@ var fieldInputs = map[string]fieldInputBuilder{
 	"int":    inputNumber,
 }
 
-// fieldInputFor resolves a leaf's editor. A type with no editor of its own
-// gets the text editor. Four types reach it: string, ip, prefix and duration.
-// None of them has a range to show.
+// fieldInputFor resolves a leaf's editor. A leaf marked ze:config-template
+// selects the multi-line template editor. Any other type with no editor of its
+// own gets the text editor. Four types reach it: string, ip, prefix and
+// duration. None of them has a range to show.
 //
 // The three integer types reach inputNumber. It renders the min and the max
 // buildFieldMeta computes from the YANG range.
@@ -52,6 +53,9 @@ var fieldInputs = map[string]fieldInputBuilder{
 // port kept the behavior rather than the intent. Recorded in
 // plan/journal/unwired-feature.md.
 func fieldInputFor(f FieldMeta) templ.Component {
+	if f.ConfigTemplate {
+		return inputConfigText(f)
+	}
 	if build, ok := fieldInputs[f.GetType()]; ok {
 		return build(f)
 	}

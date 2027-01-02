@@ -22,7 +22,7 @@ import (
 // PREVENTS: config-text commit surfaces bypassing the guard via format or
 // partial-schema blind spots.
 func TestCheckCommitLockoutContent(t *testing.T) {
-	origin := sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceSSH, "198.51.100.7:50123", false, true)
+	origin := sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceSSH, "alice", "198.51.100.7:50123", false, true)
 
 	t.Run("hierarchical direct lockout refused", func(t *testing.T) {
 		cand := "environment {\n\tssh {\n\t\tallow-from [ 192.0.2.1 ];\n\t}\n}\n"
@@ -56,7 +56,7 @@ func TestCheckCommitLockoutContent(t *testing.T) {
 	})
 
 	t.Run("unparseable running config with missing remote identity fails closed", func(t *testing.T) {
-		missing := sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceSSH, "", false, true)
+		missing := sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceSSH, "alice", "", false, true)
 		err := config.CheckCommitLockoutContent(missing, nil, "environment { ssh {", "")
 		require.Error(t, err)
 		assert.True(t, errors.Is(err, config.ErrLockoutConfigParse))
@@ -89,8 +89,8 @@ func TestSourceListsReadTheLoweredEnvironment(t *testing.T) {
 		return tree
 	}
 
-	origin := sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceSSH, "198.51.100.7:50123", false, true)
-	allowedOrigin := sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceSSH, "192.0.2.10:50123", false, true)
+	origin := sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceSSH, "alice", "198.51.100.7:50123", false, true)
+	allowedOrigin := sourceaccess.RemoteCommitOrigin(sourceaccess.SurfaceSSH, "alice", "192.0.2.10:50123", false, true)
 
 	cases := []struct {
 		name         string
