@@ -133,9 +133,10 @@ func startRelayFleet(
 	return relayFleet{store: store, server: server}
 }
 
-func (f relayFleet) caller(username string) *plugindispatch.CommandContext {
+// caller is the context of the account that may run and see everything.
+func (f relayFleet) caller() *plugindispatch.CommandContext {
 	return &plugindispatch.CommandContext{
-		Server: f.server, Surface: command.SurfaceCLI.String(), Username: username,
+		Server: f.server, Surface: command.SurfaceCLI.String(), Username: relayFleetAll,
 	}
 }
 
@@ -154,7 +155,7 @@ func (f relayFleet) targets(t *testing.T, taskID string) (managedhub.FleetTask, 
 // runLabel runs relayFleetCommand on the whole fleet and answers its rows.
 func (f relayFleet) runLabel(t *testing.T) *RelayGroupResult {
 	t.Helper()
-	resp, err := startRelayedLabelTask(f.caller(relayFleetAll), relayFleetLabel, relayFleetCommand)
+	resp, err := startRelayedLabelTask(f.caller(), relayFleetLabel, relayFleetCommand)
 	require.NoError(t, err)
 	require.Equal(t, plugin.StatusDone, resp.Status, resp.Error)
 	result, ok := resp.Data.(*RelayGroupResult)
@@ -305,7 +306,7 @@ func TestCancelBeforeTheWorkStartsIsKept(t *testing.T) {
 	require.Equal(t, plugin.StatusDone, resp.Status, resp.Error)
 
 	startRelayTaskExecution(f.store, task.ID, pathFleetToolRun, "system-version", "show version",
-		managedhub.ResolveFleetDeviceScope(f.caller(relayFleetAll)), relayFleetAll, command.SurfaceCLI.String(), devices)
+		managedhub.ResolveFleetDeviceScope(f.caller()), relayFleetAll, command.SurfaceCLI.String(), devices)
 	waitActiveRelayTask(task.ID)
 
 	_, targets := f.targets(t, task.ID)
@@ -330,7 +331,7 @@ func TestLabelTaskIsCancelableWhileItRuns(t *testing.T) {
 	}
 	answered := make(chan outcome, 1)
 	go func() {
-		resp, err := startRelayedLabelTask(f.caller(relayFleetAll), relayFleetLabel, relayFleetCommand)
+		resp, err := startRelayedLabelTask(f.caller(), relayFleetLabel, relayFleetCommand)
 		answered <- outcome{resp: resp, err: err}
 	}()
 	nextDevice(t, entered, "started")
@@ -376,7 +377,7 @@ func TestLabelCommandNeedsATaskSlot(t *testing.T) {
 		require.NoError(t, err)
 	}
 
-	resp, err := startRelayedLabelTask(f.caller(relayFleetAll), relayFleetLabel, relayFleetCommand)
+	resp, err := startRelayedLabelTask(f.caller(), relayFleetLabel, relayFleetCommand)
 	require.NoError(t, err)
 	assert.Equal(t, plugin.StatusError, resp.Status)
 	assert.Contains(t, resp.Error, "active operator tasks reached bound 24")
@@ -459,11 +460,11 @@ func TestCutDeviceAnswerIsNotDone(t *testing.T) {
 	assert.Equal(t, managedhub.TaskTargetSucceeded, targets["edge-02"].State)
 }
 
-// VALIDATES: a retry that the request authorizer refuses for a device opens no
-// task.
+// VALIDATES: a retry that the request authorizer refuses for one of its devices
+// opens no task, also when it allowed another one first.
 // PREVENTS: a canceled task in the list for a retry that never ran.
 func TestRefusedRetryOpensNoTask(t *testing.T) {
-	f := startRelayFleet(t, []string{"edge-01"},
+	f := startRelayFleet(t, []string{"edge-01", "edge-02"},
 		func(context.Context, string) (*plugin.Response, error) {
 			return plugin.NewResponse(plugin.StatusDone, plugin.Map{}), nil
 		})
@@ -476,21 +477,26 @@ func TestRefusedRetryOpensNoTask(t *testing.T) {
 	accounts.AssignProfiles(relayFleetAll, []string{"relay-fleet-all"})
 	f.server.Dispatcher().SetAuthorizer(&toolSpyAuthorizer{
 		inner:     authz.StoreAuthorizer{Store: accounts},
-		denyExact: map[string]bool{"request fleet command device edge-01 run show version": true},
+		denyExact: map[string]bool{"request fleet command device edge-02 run show version": true},
 	})
 
 	failed, err := f.store.StartOperatorTask(managedhub.FleetTaskStartSpec{
 		Kind: managedhub.TaskKindDiagnosticRun, Actor: relayFleetAll, ToolID: "system-version",
-		Targets: []managedhub.FleetTaskTargetInput{{Device: "edge-01", State: managedhub.TaskTargetRunning}},
+		Targets: []managedhub.FleetTaskTargetInput{
+			{Device: "edge-01", State: managedhub.TaskTargetRunning},
+			{Device: "edge-02", State: managedhub.TaskTargetRunning},
+		},
 	})
 	require.NoError(t, err)
-	require.NoError(t, f.store.UpdateTarget(failed.ID, "edge-01", managedhub.FleetTaskTargetUpdate{
-		State: managedhub.TaskTargetFailed, Reason: "offline",
-	}))
+	for _, device := range []string{"edge-01", "edge-02"} {
+		require.NoError(t, f.store.UpdateTarget(failed.ID, device, managedhub.FleetTaskTargetUpdate{
+			State: managedhub.TaskTargetFailed, Reason: "offline",
+		}))
+	}
 
 	resp := dispatchTaskCommand(t, f.server, relayFleetAll, "request fleet task id "+failed.ID+" retry")
 	require.Equal(t, plugin.StatusError, resp.Status)
-	assert.Contains(t, resp.Error, "retry refused for device edge-01")
+	assert.Contains(t, resp.Error, "retry refused for device edge-02")
 	assert.Equal(t, failed.ID, f.onlyTask(t).ID)
 }
 

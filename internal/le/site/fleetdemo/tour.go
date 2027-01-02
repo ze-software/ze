@@ -74,6 +74,9 @@ const (
 	// row (fleetui.PanelLink).
 	sidePanelPrefix = fragmentPrefix + fleetui.SidePanelFragment + "/"
 	actionPrefix    = fleetPrefix + "action/"
+	// notificationsPrefix is the fragment the shell script fetches for the
+	// notifications of a page.
+	notificationsPrefix = fragmentPrefix + "notifications/"
 	// consolePrefix is where the terminal posts a command:
 	// /fleet/console/<device>.
 	consolePrefix = fleetPrefix + "console/"

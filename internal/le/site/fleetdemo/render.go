@@ -420,10 +420,12 @@ func requestKey(request sitelgreplay.Request) string {
 	return sitelgreplay.ExchangeKey(request.Method, request.Path, request.Query, request.Form, request.HTMX)
 }
 
-// demoFallbacks answers what the player shows for a post the recording does
+// demoFallbacks answers what the player shows for a request the recording does
 // not hold: a command the console does not suggest answers as the terminal
 // answers one, and any action answers the fleet package's own informational
-// toast, so the view it was posted from stays as it was.
+// toast, so the view it was posted from stays as it was. Every page asks for its
+// notifications when its stream opens. The recorded estate does not change, so
+// the one answer for all of them is that there is none.
 func demoFallbacks(ctx context.Context) ([]sitelgreplay.Fallback, error) {
 	var refusal bytes.Buffer
 	if err := fleetui.TerminalEntry(fleetui.TerminalEntryView{Output: consoleNotSent}).Render(ctx, &refusal); err != nil {
@@ -433,16 +435,18 @@ func demoFallbacks(ctx context.Context) ([]sitelgreplay.Fallback, error) {
 	if err := fleetui.ToastOOB(fleetui.ToastView{Level: fleetui.ToastInformational, Message: actionNotSent}).Render(ctx, &toast); err != nil {
 		return nil, err
 	}
-	fallback := func(prefix, body string, htmx bool) sitelgreplay.Fallback {
-		return sitelgreplay.Fallback{Method: http.MethodPost, PathPrefix: prefix, Exchange: sitelgreplay.Exchange{
-			Key:    sitelgreplay.ExchangeKey(http.MethodPost, prefix, nil, nil, htmx),
-			Method: http.MethodPost, Path: prefix, HTMX: htmx, Via: viaFallback,
+	fallback := func(method, prefix, body string, htmx bool) sitelgreplay.Fallback {
+		return sitelgreplay.Fallback{Method: method, PathPrefix: prefix, Exchange: sitelgreplay.Exchange{
+			Key:    sitelgreplay.ExchangeKey(method, prefix, nil, nil, htmx),
+			Method: method, Path: prefix, HTMX: htmx, Via: viaFallback,
 			Status: http.StatusOK, ContentType: htmlContentType, Body: body,
 		}}
 	}
-	// The terminal posts with fetch, and every action form through htmx.
+	// The terminal posts with fetch, every action form through htmx, and the
+	// shell script fetches the notifications.
 	return []sitelgreplay.Fallback{
-		fallback(consolePrefix, refusal.String(), false),
-		fallback(actionPrefix, toast.String(), true),
+		fallback(http.MethodPost, consolePrefix, refusal.String(), false),
+		fallback(http.MethodPost, actionPrefix, toast.String(), true),
+		fallback(http.MethodGet, notificationsPrefix, "", false),
 	}, nil
 }

@@ -48,7 +48,10 @@ func TestMergedHubEventReachesALimitedViewer(t *testing.T) {
 	assert.Equal(t, frameHeartbeat, live.frame(t), "nothing tells him of the hub or of a device he may not read")
 
 	src.feed.Publish(Event{Kind: EventAlarmOpened, At: testNow, HubScope: true, Devices: []string{coreAms01, edgeLon01}})
-	live.tick()
+	// Enough ticks for a heartbeat, so a stream that dropped the event answers that.
+	for range eventHeartbeatTicks {
+		live.tick()
+	}
 	assert.Equal(t, frameTreeContentNotify, live.frame(t))
 }
 
@@ -253,7 +256,9 @@ func TestClearedDefaultFilterStaysCleared(t *testing.T) {
 	assert.Contains(t, bodyOver(t, parts, "/fleet/estate/devices/?prev_q=site%3Alon&q="),
 		`data-fleet-address="/fleet/estate/devices/?q="`, "a reload and a live update ask for the cleared table")
 
-	cards := bodyOver(t, parts, "/fleet/fragment/content/estate/dashboard/")
+	dashboard := partsOf(newDashboardSource())
+	dashboard.ViewsPart = source
+	cards := bodyOver(t, dashboard, "/fleet/fragment/content/estate/dashboard/")
 	assert.NotContains(t, cards, `href="/fleet/estate/devices/"`)
 	assert.NotContains(t, cards, `href="/fleet/estate/devices/?sort=`)
 	require.Contains(t, cards, `href="/fleet/estate/devices/?q="`)

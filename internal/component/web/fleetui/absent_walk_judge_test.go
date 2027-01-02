@@ -60,6 +60,9 @@ func (walk *absentWalk) judge(part, run string, second, got *walkAnswer) (findin
 			continue
 		}
 
+		if at != name && walk.excusesUndrawn(part, first.places[name].kind, name) {
+			continue
+		}
 		kind, words := first.places[name].kind, []string{}
 		for _, held := range without[at] {
 			words = append(words, got.places[held].words...)
@@ -156,6 +159,9 @@ func (walk *absentWalk) excuses(part string, kind walkKind, name string, words [
 		if row.part != part || row.gone {
 			continue
 		}
+		if row.undrawn {
+			continue
+		}
 		if row.kind != "" && row.kind != kind {
 			continue
 		}
@@ -173,6 +179,30 @@ func (walk *absentWalk) excuses(part string, kind walkKind, name string, words [
 			continue
 		}
 		if len(row.says) > 0 && !walkSameWords(row.says, words) {
+			continue
+		}
+		walk.use(index)
+
+		return true
+	}
+
+	return false
+}
+
+// excusesUndrawn reports whether an undrawn row of the exemption table excuses a
+// place that the answer without part does not draw, and marks the row as used.
+func (walk *absentWalk) excusesUndrawn(part string, kind walkKind, name string) bool {
+	for index, row := range walk.exempt {
+		if !row.undrawn {
+			continue
+		}
+		if row.part != part {
+			continue
+		}
+		if row.kind != kind {
+			continue
+		}
+		if !strings.Contains(name, row.within) {
 			continue
 		}
 		walk.use(index)

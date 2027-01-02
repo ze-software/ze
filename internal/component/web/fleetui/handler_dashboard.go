@@ -177,12 +177,19 @@ type dashboardScope struct {
 }
 
 // hasDefaultFilter reports whether the devices table of the object the request
-// shows applies a default saved filter of the account.
+// shows can apply a default saved filter of the account. It can also when the saved
+// filters cannot be read: a link that clears a filter nobody has changes nothing,
+// and one that leaves a default filter on shows fewer devices than the card counts.
 func hasDefaultFilter(ctx context.Context, request *PageRequest) bool {
 	if request.Address.Kind != ObjectEstate {
 		return false
 	}
-	_, held := defaultSavedFilter(partFact(ctx, request.Source.ViewsPart, partViews, ViewsPart.SavedFilters))
+	saved := partFact(ctx, request.Source.ViewsPart, partViews, ViewsPart.SavedFilters)
+	// refuse-by-default: guards dashboardScope -- a link that clears a filter is right with and without one
+	if _, given := saved.Value(); !given {
+		return true
+	}
+	_, held := defaultSavedFilter(saved)
 
 	return held
 }

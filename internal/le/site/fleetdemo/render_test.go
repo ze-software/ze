@@ -168,7 +168,7 @@ func TestFleetDemoRenderWritesTheDemonstration(t *testing.T) {
 	assert.Contains(t, held, "/fleet/assets/fleet.js", "the page's own scripts are in the recording")
 	require.NotNil(t, recording.Player)
 	assert.Equal(t, playerTitle, recording.Player.Title)
-	assert.Len(t, recording.Fallbacks, 2, "the console and the actions have their fallback answers")
+	assert.Len(t, recording.Fallbacks, 3, "the console, the actions and the notifications have their fallback answers")
 
 	host, err := os.ReadFile(filepath.Join(demo.output, filepath.FromSlash(demoDirectory), hostFile))
 	require.NoError(t, err)

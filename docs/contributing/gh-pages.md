@@ -1074,7 +1074,8 @@ file, frame and tests do not change:
   for the same chunk waits on the same load, and a chunk that fails to load
   answers with the notice naming it.
 - `fallbacks` answer, in order, a request nothing recorded: the fleet answers
-  every posted action with one recorded toast.
+  every posted action with one recorded toast, and the notifications each page
+  asks for with none.
 
 `Crawler` in `internal/le/site/lgreplay/replay` is the recorder's walk for a server
 other than the looking glass, with the asset prefixes and the bounds given;

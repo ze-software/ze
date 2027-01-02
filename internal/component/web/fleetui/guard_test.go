@@ -29,9 +29,9 @@ const (
 	sharedComponentCount = 86
 	// pageComponentCount is every page_*.templ: page_devices.templ (1),
 	// page_dashboard.templ (13), page_device.templ (5), page_activity.templ
-	// (5), page_config.templ (6), page_rollouts.templ (4) and
+	// (5), page_config.templ (7), page_rollouts.templ (4) and
 	// page_admin.templ (2).
-	pageComponentCount = 36
+	pageComponentCount = 37
 
 	fleetComponentCount = shellComponentCount + sharedComponentCount + pageComponentCount
 )

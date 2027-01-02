@@ -127,15 +127,15 @@ func TestRelayMonitorJoinsItsWrite(t *testing.T) {
 				return srv.relay.total == 0
 			}, 5*time.Second, 5*time.Millisecond, "the monitor keeps its slot while its consumer takes nothing")
 			select {
-			case <-returned:
-				t.Fatal("RelayMonitor returned while a write to its consumer still ran")
+			case err := <-returned:
+				t.Fatalf("RelayMonitor returned while a write to its consumer still ran: %v", err)
 			case <-time.After(200 * time.Millisecond):
 				// The write cannot end before release closes, so neither may the monitor.
 			}
 
 			released = true
 			close(consumer.release)
-			awaitRelay(t, returned, "RelayMonitor to return after its write")
+			t.Logf("RelayMonitor answered %v", awaitRelay(t, returned, "RelayMonitor to return after its write"))
 			require.Error(t, awaitRelay(t, sent, "the event of the device to end"))
 
 			require.NoError(t, srv.Audit().Flush(t.Context()))

@@ -428,6 +428,9 @@ func TestBulkActionOnAbsentPartFilterRefused(t *testing.T) {
 		posted := bulkFilterPosted.FindStringSubmatch(page)
 		require.Len(t, posted, 2, "the bulk form posts a filter")
 		form.Set(paramFilter, html.UnescapeString(posted[1]))
+		if drawn := drawnPosted.FindStringSubmatch(page); drawn != nil {
+			form.Set("drawn", drawn[1])
+		}
 
 		return postActionOver(t, parts, "/fleet/action/devices/estate/devices/", form)
 	}

@@ -4,7 +4,6 @@ import (
 	"context"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 
@@ -92,8 +91,15 @@ func TestRunFleetWebBuildsSampleAndRealAndRunsBoth(t *testing.T) {
 		t.Fatalf("real-hub-go args unexpected: stage=%s args=%v", realGoRun.Stage, realGoRun.Arguments)
 	}
 	// PREVENTS: go refusing the stage before any test runs, because -race needs cgo.
-	if !slices.Contains(realGoRun.Environment, "CGO_ENABLED=1") || slices.Contains(realGoRun.Environment, "CGO_ENABLED=0") {
-		t.Fatalf("real-hub-go runs -race without CGO_ENABLED=1: env=%v", realGoRun.Environment)
+	// A process reads the last value of a name, and the caller's own may come first.
+	cgo := ""
+	for _, variable := range realGoRun.Environment {
+		if value, found := strings.CutPrefix(variable, "CGO_ENABLED="); found {
+			cgo = value
+		}
+	}
+	if cgo != "1" {
+		t.Fatalf("real-hub-go runs -race with CGO_ENABLED=%q, want 1: env=%v", cgo, realGoRun.Environment)
 	}
 	if strings.Contains(realGoArgs, fleetUISampleTag) {
 		t.Fatalf("real-hub-go args unexpectedly included %s: %v", fleetUISampleTag, realGoRun.Arguments)

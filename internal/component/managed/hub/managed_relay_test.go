@@ -900,8 +900,8 @@ func TestRelayMonitorEvents(t *testing.T) {
 		// The device and the session are free, but the write still runs, and the
 		// consumer's stream may be closed as soon as RelayMonitor returns.
 		select {
-		case <-monErr:
-			t.Fatal("RelayMonitor returned while its write to the stalled consumer still ran")
+		case err := <-monErr:
+			t.Fatalf("RelayMonitor returned while its write to the stalled consumer still ran: %v", err)
 		case <-time.After(200 * time.Millisecond):
 			// The write ends only with releaseWrite, so the monitor must still wait.
 		}

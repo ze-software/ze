@@ -9,7 +9,7 @@
 # tree? Only a browser decides it: which rows are open is fleet.js state.
 # Method: under the default view the devices of a site and role are on the third
 # level, so they load when the row is opened. The sample script is held. The test
-# opens the site lon, then its role cpe, whose devices arrive. Step takes cpe-lon-03
+# opens the site lon, then its role customer-premises, whose devices arrive. Step takes cpe-lon-03
 # offline, and the tree must show it offline in the branch that is still open. That
 # no loading row shows between the two is not asserted here, because only a time
 # could tell: TestTreeFragmentHoldsTheOpenRows checks that the one answer holds the
@@ -28,11 +28,12 @@ expect=html:id=fleet-tree:not-contains=data-fleet-key="device/cpe-lon-03"
 
 action=click:text=button "Expand or collapse lon"
 expect=attribute:selector=li[data-fleet-key="group/site=lon/dashboard/"]:name=aria-expanded:value=true
-action=click:text=button "Expand or collapse cpe"
+action=click:text=button "Expand or collapse customer-premises"
 expect=html:id=fleet-tree:contains=data-fleet-key="device/cpe-lon-03"
+expect=html:id=fleet-tree:not-contains=Offline
 
 action=click:id=fleet-proto-step
 expect=html:id=fleet-toasts:contains=cpe-lon-03
-expect=attribute:selector=li[data-fleet-key="device/cpe-lon-03"] [title="Offline"]:name=title:value=Offline
-expect=attribute:selector=li[data-fleet-key="group/site=lon/role=cpe/dashboard/"]:name=aria-expanded:value=true
+expect=html:id=fleet-tree:contains=<span class="fleet-visually-hidden">Offline</span>
+expect=attribute:selector=li[data-fleet-key="group/site=lon/role=customer-premises/dashboard/"]:name=aria-expanded:value=true
 expect=html:id=fleet-tree:contains=data-fleet-key="device/cpe-lon-03"

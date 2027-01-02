@@ -171,6 +171,32 @@ func TestAbsentPartWalkJudgesTheWholePlace(t *testing.T) {
 		}
 	})
 
+	t.Run("a control that is not drawn without the part", func(t *testing.T) {
+		page := func(without string) fleetui.Page {
+			return walkTestMarkup(func(actor, state string, _ int) string {
+				control := without
+				if actor != "" {
+					control = `<button type="button" data-confirm-action="Save it">Save ` + actor + `</button>`
+				}
+
+				return `<div class="fleet-terminal-head">` + actor + state + `</div>` + control
+			})
+		}
+		undrawn := []walkExemption{{part: walkTestPart, kind: walkConfirm, undrawn: true, reason: "the test page"}}
+
+		walk, _, _ := newTestWalk(t, page(""))
+		walk.exempt = undrawn
+		assert.Empty(t, walk.checkPart(t.Context(), walkTestPart))
+		assert.Empty(t, walk.unusedExemptions())
+
+		walk, _, _ = newTestWalk(t, page(`<button type="button" data-confirm-action="Save it">Save old</button>`))
+		walk.exempt = undrawn
+		findings := walk.checkPart(t.Context(), walkTestPart)
+		for _, run := range both {
+			assert.True(t, walkFound(findings, run, `confirm "Save it"`), "%s: %v", run, findings)
+		}
+	})
+
 	t.Run("a control that opens the confirm dialog", func(t *testing.T) {
 		page := func(marked bool) fleetui.Page {
 			return walkTestMarkup(func(actor, state string, _ int) string {

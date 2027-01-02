@@ -101,9 +101,9 @@ func TestDeviceRemovalEndsEveryTaskThatWaitsForAVersion(t *testing.T) {
 	require.Equal(t, TaskTargetRunning, got.Targets[0].State)
 }
 
-func requireBoundedTaskReason(t *testing.T, reason, prefix string) {
+func requireBoundedTaskReason(t *testing.T, reason string) {
 	t.Helper()
-	require.True(t, strings.HasPrefix(reason, prefix), "the reason keeps its beginning")
+	require.True(t, strings.HasPrefix(reason, "xé"), "the reason keeps its beginning")
 	require.LessOrEqual(t, len(reason), FleetTaskReasonJSONMax)
 	require.True(t, utf8.ValidString(reason))
 }
@@ -130,10 +130,10 @@ func TestDeviceRefusalTextIsBounded(t *testing.T) {
 
 	_, target := findOnlyPushTarget(t, srv.tasks, testClientName)
 	require.Equal(t, TaskTargetFailed, target.State)
-	requireBoundedTaskReason(t, target.Reason, "xé")
+	requireBoundedTaskReason(t, target.Reason)
 	fact := srv.readDevicePushFact(testClientName)
 	require.NotNil(t, fact.LastAnswer)
-	requireBoundedTaskReason(t, fact.LastAnswer.reason, "xé")
+	requireBoundedTaskReason(t, fact.LastAnswer.reason)
 
 	// An identifier is refused and not cut: a cut one would name another version.
 	tooLong := strings.Repeat("a", 65)
@@ -157,7 +157,7 @@ func TestEveryTaskReasonIsBounded(t *testing.T) {
 	require.NoError(t, s.UpdateTarget(relayed.ID, "edge-01", FleetTaskTargetUpdate{State: TaskTargetFailed, Reason: long}))
 	got, err := s.GetTask(relayed.ID)
 	require.NoError(t, err)
-	requireBoundedTaskReason(t, got.Targets[0].Reason, "xé")
+	requireBoundedTaskReason(t, got.Targets[0].Reason)
 
 	require.NoError(t, s.ApplyPushWrite(PushWriteEvent{
 		Device: "edge-02", Version: "v1", VersionKnown: true, Connected: true, WriteAt: clk.Now(),
@@ -165,5 +165,5 @@ func TestEveryTaskReasonIsBounded(t *testing.T) {
 	require.NoError(t, s.ApplyPushNoticeOutcome(PushNoticeOutcomeEvent{Device: "edge-02", TakenAt: clk.Now(), SendErr: long}))
 	_, target := findOnlyPushTarget(t, s, "edge-02")
 	require.Equal(t, TaskTargetFailed, target.State)
-	requireBoundedTaskReason(t, target.Reason, "xé")
+	requireBoundedTaskReason(t, target.Reason)
 }

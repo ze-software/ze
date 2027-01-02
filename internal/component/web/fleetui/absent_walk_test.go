@@ -76,8 +76,11 @@ type walkExemption struct {
 	silent bool
 	// gone says that the places are marks, whose absence is their state: one
 	// that is drawn without the part is refused, whatever it says.
-	gone   bool
-	reason string
+	gone bool
+	// undrawn says that the places are not drawn at all without the part. One that
+	// is still drawn is not excused, whatever it says.
+	undrawn bool
+	reason  string
 }
 
 // walkStateWords answers the word of every display state of a device.
@@ -135,6 +138,7 @@ var walkExemptions = []walkExemption{
 	{part: "views", kind: walkFilter, within: `page > card "Devices" > filter`, reason: "without views, no default saved filter fills the estate devices query box"},
 	{part: "views", kind: walkTable, within: `page > card "Devices" > table "Devices"`, reason: "without views, no default saved filter narrows the estate devices table rows"},
 	{part: "views", kind: walkSort, within: `page > card "Devices" > table "Devices" > sort`, reason: "without views, no default saved filter is carried in the estate devices sort links"},
+	{part: "views", kind: walkConfirm, within: `page > card "Devices" > filter > confirm "Save the filter"`, undrawn: true, reason: "without views, no default saved filter fills the estate devices query box, so Save has no filter to ask a name for"},
 	{part: "device-view", within: ` > card "Hardware" > card "Hardware"`, says: walkOfflineHardware, reason: "the hardware is the inventory part's, and only the answer of the device view part puts the offline state in its place"},
 	{part: "label-edit", kind: walkPendingBar, silent: true, reason: "without label-edit, the pending change bar is not drawn"},
 	{part: "events", reason: "the pages work without live updates, and only a sample script can be stepped"},

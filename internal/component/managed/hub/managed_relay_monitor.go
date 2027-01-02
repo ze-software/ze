@@ -118,7 +118,10 @@ func relayDeviceText(text string) string {
 }
 
 func relayDeviceTexts(texts []string) []string {
-	var clean []string
+	if len(texts) == 0 {
+		return nil
+	}
+	clean := make([]string, 0, len(texts))
 	for _, text := range texts {
 		clean = append(clean, relayDeviceText(text))
 	}
