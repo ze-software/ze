@@ -4038,6 +4038,11 @@ which Ze drops without answering and without changing the SA (RFC 7296 Section 2
 an out-of-window request on an established SA; and `held-successor-decrypt-failed` on a
 re-authenticated IKE SA held before adoption. A rising count means someone is sending
 datagrams under the SPIs of a live SA, or a path is damaging them.
+`sa-init-not-a-repeat` counts an IKE_SA_INIT that carries both SPIs of a handshake in
+progress and is not the message that opened it. Ze sends its first answer again only for
+the same message, octet for octet (RFC 7296 Section 2.1), so nobody can have that answer
+sent to an address of their choice.
+<!-- source: internal/component/ike/engine/responder.go -- resendResponderSAInit -->
 `ze doctor` warns under `ipsec-unauthenticated-input` for each peer whose handshake in
 progress dropped such a message, naming the peer, how many were dropped and the
 handshake state. The handshake keeps waiting for the peer's genuine answer, so the

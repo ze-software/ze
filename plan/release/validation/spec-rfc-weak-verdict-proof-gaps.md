@@ -254,6 +254,32 @@ say the same.
 - **RFC7296-2.11-2.** `TestRFC7296ReplyDoesNotGoToTheConfiguredEndpoint` could not see its own defect: the configured remote was not the socket it listened on. It is repaired and takes a new record, beside the new Linux test.
 - **RFC2865-4.1-3.** The case without authentication in `TestRFC2865SubscriberAccessRequestCarriesCredential` had the same blind spot as the negative row. It uses the same two fences, and both polarities of that test take a new record.
 
+What the later phases changed against the plan:
+
+- **RFC4760-3-3 and 3-4 (phases 15, 16, 21).** The named commit and the direct write of a session (`CommitService`, `SendRoutes`, `SendAnnounce`) have no production caller. Their two tests stay with honest claims and count for no production path. Tests of the splitter, of the relay of ORIGIN and AS_PATH, and of the stored replay came on top. The positive of 3-4 breaks `BuildPlugin`, because no session calls `BuildEVPN`. The stale case of 3-4 runs at stale level 2.
+- **RFC7947-x-1 (phase 16).** The positive for an unchanged policy pairs two other breaks than planned, both in `planBatchAttrs`.
+- **RFC4271-6.7-1 (phases 16, 19).** The tag for the OPEN refusals sits on the test of a pending OPEN. Two UPDATE errors and the second inbound connection took tests that the plan did not name.
+- **RFC7296 (phases 17, 19).** The forged repeat carries RFC7296-2.1-3 negative, not 2.4-12. Three records of 2.11-2 took new breaks, because a response no longer reads the stored endpoint.
+- **RFC1332-2.1-3 (phase 7).** The positive breaks another line than the table of the records names. The test planned as `TestRFC1332PPPUnitFragmentsToNegotiatedMRU` is `TestRFC1332LinuxFragmentsAboveNegotiatedMRU`.
+- **RFC1661-2-1 (phase 18b, added).** The PPPoE client on VPP has a reader and a writer of its own, which the row about RFC1661-2-1 did not count. They have tests now.
+- **RFC4456-x-2 (phase 9).** The two tags of `TestReactorForwardRRNonClientRule` named the wrong polarity. They are swapped.
+- **RFC7950 (phase 13).** The start tests live in `internal/component/config/archive`.
+- **RFC2205-3-40 (phase 12).** The test file took the name of its RFC, as the check asks.
+- **RFC9494-4.2-3 (phase 22, added).** The audit found a second timer, in `bgp-rib`. A test of it existed, and it carries the tag now.
+- **Packet sizes on VPP (phase 20, added).** A lab proves them in a guest. It is no evidence carrier.
+
+Defects that the work found, and that this spec fixes beside AC-13:
+
+- **EVPN route length (phase 8).** Ze checked the Length of one route type of five. A session resets now on each Length that RFC 7432 Section 7 or RFC 9136 Section 3.1 does not allow.
+- **Own next hop (phase 14).** A route of Ze with the address of an interface that no session uses came back into its source VRF. `bgp-rib` learns every address of the router now.
+- **A plugin that refuses an OPEN without an error code (phase 16).** Ze sent Error Code 0, which BGP does not define. It sends OPEN Message Error now.
+- **A half-open IKE SA (phase 19).** It answered any IKE_SA_INIT with its SPI. It answers only the same octets now (RFC 7296 Section 2.1).
+- **The answer to a message of an unknown IKE SA (phase 19).** The kernel chose its source address. It leaves now from the address the message came to (RFC 7296 Section 2.11).
+- **When Ze follows a peer to a new address (phase 19).** It does so now after a request that it refuses, and after the answer to its own request (RFC 7296 Section 2.23). So the stored endpoint changes in two more cases than AC-13 planned.
+
+Two defects have a spec of their own: `plan/release/fixes/spec-bgp-one-bad-route-drops-others.md` and
+`plan/release/fixes/spec-ipsec-vpp-decrypted-packet-outside-selectors.md`.
+
 ### Eight verdicts lowered by two audits of 2027-01-01 (AC-12)
 
 The independent audit that followed phases 1, 3 and 4 moved six verdicts from
