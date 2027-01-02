@@ -2,24 +2,13 @@
   {
     "rid": "DRAFT-WALTON-BGP-HOSTNAME-CAPABILITY-4-1",
     "polarity": "positive",
-    "unit": "internal/component/bgp/plugins/cmd/peer/draft_walton_bgp_hostname_capability_fqdn_test.go::TestPeerShowCommandsDisplayFQDN",
-    "unit-sha": "03c086a95b827d5a",
-    "claim-sha": "ba5f76abcf9951cb",
-    "route": "mutant",
-    "producer": "internal/component/bgp/plugins/cmd/peer/fields.go::addPeerFQDNRowFields",
-    "producer-sha": "8158e97f5202809c",
-    "break": "line 143: \"hostname != \\\"\\\"\" -\u003e \"hostname != \\\"\\\" \u0026\u0026 false\""
-  },
-  {
-    "rid": "DRAFT-WALTON-BGP-HOSTNAME-CAPABILITY-4-1",
-    "polarity": "positive",
     "unit": "internal/component/bgp/reactor/draft_walton_bgp_hostname_capability_fqdn_peer_status_test.go::TestReactorSessionPropagatesAndClearsPeerFQDN",
-    "unit-sha": "8383d75648c4232f",
-    "claim-sha": "4e773dff8a016034",
+    "unit-sha": "1ab5648c93ee5d4c",
+    "claim-sha": "d9064cd87e365a51",
     "route": "mutant",
-    "producer": "internal/component/bgp/reactor/reactor_api.go::peerSnapshotsFiltered",
-    "producer-sha": "1339a38e5e521657",
-    "break": "line 377: \"neg.PeerFQDN.Hostname\" -\u003e \"\\\"\\\"\""
+    "producer": "internal/core/bgp/capability/negotiated.go::Negotiate",
+    "producer-sha": "bf8ad8b92c72f5b7",
+    "break": "line 260: \"neg.PeerFQDN = sanitizeFQDN(cap)\" -\u003e \"neg.PeerFQDN = sanitizeFQDN(cap); remoteExtMsg = true\""
   },
   {
     "rid": "DRAFT-WALTON-BGP-HOSTNAME-CAPABILITY-4-1",

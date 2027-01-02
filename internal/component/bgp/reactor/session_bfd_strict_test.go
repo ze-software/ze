@@ -181,16 +181,6 @@ func newEstablishedSessionForPeer(t *testing.T, p *Peer) (*Session, <-chan []byt
 //
 // PREVENTS: The gate being wired only in the FSM while the session still sends
 // the KEEPALIVE, which would tell the peer to establish a session ze is holding.
-//
-// RFC requirement: DRAFT-IETF-IDR-BGP-BFD-STRICT-MODE-10-1 positive -- with
-// strict-mode enabled for this peer the BGP FSM IS enabled: it left Idle, took
-// the TCP connection, sent its OPEN, processed the peer's, and sits in OpenSent.
-// Only the last advance waits for BFD (internal/component/bgp/reactor/
-// session_bfd_strict.go, advanceAfterOpen).
-// RFC requirement: DRAFT-IETF-IDR-BGP-BFD-STRICT-MODE-10-2 positive -- the BFD
-// session being down does not prevent BGP from establishing a CONNECTION with
-// the remote speaker: the connection is up and the OPEN exchange completed while
-// bfd.SessionState is Down, which is the deadlock Section 10 forbids.
 func TestSessionBFDStrictWithholdsKeepalive(t *testing.T) {
 	session, client := newStrictSession(t, 90*time.Second, api.StateDown, true)
 	messages := drainMessages(t, client)
@@ -218,10 +208,10 @@ func TestSessionBFDStrictWithholdsKeepalive(t *testing.T) {
 // PREVENTS: A session that advances its state without telling the peer, which
 // would sit in OpenConfirm until its hold timer expired.
 //
-// RFC requirement: DRAFT-IETF-IDR-BGP-BFD-STRICT-MODE-10-1 negative -- the FSM
-// is not merely enabled, it RUNS to completion: the wait it was holding ends the
-// moment BFD reports Up, so no state ze can reach under strict mode is one it
-// cannot leave (internal/component/bgp/reactor/session_bfd_strict.go,
+// RFC requirement: DRAFT-IETF-IDR-BGP-BFD-STRICT-MODE-10-1 negative -- with no
+// hold-down configured, the wait that strict mode puts on an OpenSent session ends
+// when BFD reports Up: the session sends the withheld KEEPALIVE and is in
+// OpenConfirm (internal/component/bgp/reactor/session_bfd_strict.go,
 // handleBFDEvent).
 func TestSessionBFDStrictSendsKeepaliveOnBFDUp(t *testing.T) {
 	session, client := newStrictSession(t, 90*time.Second, api.StateDown, true)

@@ -2,13 +2,13 @@
   {
     "rid": "RFC7311-3.4.1-2",
     "polarity": "positive",
-    "unit": "internal/component/bgp/reactor/rfc7311_processing_test.go::TestAIGPOriginationControlsReachWire",
-    "unit-sha": "d55e4d21969a198d",
-    "claim-sha": "61819f3df8233fe2",
+    "unit": "internal/component/bgp/reactor/rfc7311_originate_default_test.go::TestRFC7311AbsentOriginateSettingRemovesTheMetric",
+    "unit-sha": "cfccf3a7816ae440",
+    "claim-sha": "52c4cc7fe3e24620",
     "route": "mutant",
-    "producer": "internal/component/bgp/reactor/session_aigp.go::aigpOriginAllowed",
-    "producer-sha": "a17dfda7e5a5daf6",
-    "break": "line 24: \"!s.settings.AIGPEnabled() || !s.settings.AIGPOriginate\" -\u003e \"!s.settings.AIGPEnabled()\""
+    "producer": "internal/component/bgp/reactor/config_aigp.go::applyAIGPSettings",
+    "producer-sha": "60307b9e2ad44398",
+    "break": "line 57: \"explicitEnabled := ps.AIGPSession != nil \u0026\u0026 *ps.AIGPSession\" -\u003e \"explicitEnabled := ps.AIGPSession != nil \u0026\u0026 *ps.AIGPSession; ps.AIGPOriginate = ps.AIGPOriginate || explicitEnabled\""
   },
   {
     "rid": "RFC7311-3.4.1-2",

@@ -1,13 +1,13 @@
 {
-  "note": "Forbidden: an EBGP (non-confederation) session defaulting AIGP_SESSION to enabled. TestAIGPSessionReceiveBoundary case external-default (peer AS 65002, local 65001, AIGPSession nil) asserts require.Equal(false, present) for AIGP after enforceRFC7606, which goes red on an enabled default; external-enabled shows the item is honoured when set; internal-default keeps AIGP, so the check is not a blanket strip.",
+  "note": "Independent rejudgment 2027-01-02 by reading the tree, no test and no break run by the auditor. RFC 7311 Section 3.3: for EBGP sessions the default value of AIGP_SESSION MUST be disabled. TestAIGPSessionReceiveBoundary, case external-default, leaves the setting nil on an external session and requires attribute-discard, no AIGP, and the route with its other attributes; external-enabled is the contrast. The records break PeerSettings.AIGPEnabled in config_aigp.go, which decides the default for every caller. The test changed since the last verdict: it now checks the action and the surviving attributes. KNOWN REST: none that decides the default.",
   "requirement_sha": "bf6f97ece0e68f9d",
   "tests": {
-    "internal/component/bgp/reactor/rfc7311_processing_test.go::TestAIGPSessionReceiveBoundary": "aed648c13dc9ea04",
-    "internal/component/bgp/reactor/rfc7311_processing_test.go::TestAIGPSessionReceiveBoundary#2": "aed648c13dc9ea04"
+    "internal/component/bgp/reactor/rfc7311_processing_test.go::TestAIGPSessionReceiveBoundary": "095fc270093aeb13",
+    "internal/component/bgp/reactor/rfc7311_processing_test.go::TestAIGPSessionReceiveBoundary#2": "095fc270093aeb13"
   },
   "units": {
-    "internal/component/bgp/reactor/rfc7311_processing_test.go::TestAIGPSessionReceiveBoundary": "5c6e71448aa83dd0",
-    "internal/component/bgp/reactor/rfc7311_processing_test.go::TestAIGPSessionReceiveBoundary#2": "5c6e71448aa83dd0"
+    "internal/component/bgp/reactor/rfc7311_processing_test.go::TestAIGPSessionReceiveBoundary": "bb56a21f3707176d",
+    "internal/component/bgp/reactor/rfc7311_processing_test.go::TestAIGPSessionReceiveBoundary#2": "bb56a21f3707176d"
   },
   "verdict": "enforced"
 }

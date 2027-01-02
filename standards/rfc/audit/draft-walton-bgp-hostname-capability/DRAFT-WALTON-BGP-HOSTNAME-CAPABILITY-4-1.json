@@ -1,0 +1,17 @@
+{
+  "note": "Independent judgment 2027-01-02 by reading the tree, no test and no break run by the auditor. Section 4: the capability 'SHOULD only be used for displaying the hostname and/or domain name'. TestReactorSessionPropagatesAndClearsPeerFQDN runs a session with code 73 beside a twin without it and requires the same FSM state, the same octets sent and the same negotiated values, while the name reaches the peer row and is cleared with the session. TestFQDNCapabilityDecidesNothing compares the whole negotiated result. The record makes Negotiate let the name change a session value. test/plugin/bgp-peer-fqdn-display.ci reads the display. Every reader of the name found in production is a display or a JSON format. KNOWN REST: NegotiatedCapabilities carries the name to the row and decides nothing. The discrimination file still holds a record for TestPeerShowCommandsDisplayFQDN, which has no tag now; this verdict does not rest on it.",
+  "requirement_sha": "a869f1f0bdeb4724",
+  "tests": {
+    "internal/component/bgp/reactor/draft_walton_bgp_hostname_capability_fqdn_peer_status_test.go::TestReactorSessionPropagatesAndClearsPeerFQDN": "c89bb93cedef7891",
+    "internal/core/bgp/capability/draft_walton_bgp_hostname_capability_test.go::TestFQDNCapabilityDecidesNothing": "348720fd842f3e31",
+    "internal/core/bgp/capability/draft_walton_bgp_hostname_capability_test.go::TestFQDNCapabilityUnilateralReceiveAndDisplay": "348720fd842f3e31",
+    "test/plugin/bgp-peer-fqdn-display.ci": "d1986c1cddbc6551"
+  },
+  "units": {
+    "internal/component/bgp/reactor/draft_walton_bgp_hostname_capability_fqdn_peer_status_test.go::TestReactorSessionPropagatesAndClearsPeerFQDN": "bd83b205b7e0ec11",
+    "internal/core/bgp/capability/draft_walton_bgp_hostname_capability_test.go::TestFQDNCapabilityDecidesNothing": "c677464aa286d8de",
+    "internal/core/bgp/capability/draft_walton_bgp_hostname_capability_test.go::TestFQDNCapabilityUnilateralReceiveAndDisplay": "95337859a1695e4c",
+    "test/plugin/bgp-peer-fqdn-display.ci": "d1986c1cddbc6551"
+  },
+  "verdict": "enforced"
+}

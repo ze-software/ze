@@ -22,7 +22,10 @@ func fqdnCapabilityTLV(hostname, domain string) []byte {
 // OPEN carrying FQDN capability (code 73) propagates through session negotiation,
 // format.NegotiatedToDecoded, and the NegotiationComplete, PeerHostname and
 // PeerDomainName fields of Reactor.API().Peers(), even when Ze itself did not
-// advertise code 73, and clears when the session tears down.
+// advertise code 73, and clears when the session tears down. The capability is
+// used for nothing else there: a session that gets the same OPEN without code 73
+// is in the same FSM state, has written the same octets, and has negotiated the
+// same identity, encoding, families, message sizes and session values.
 func TestReactorSessionPropagatesAndClearsPeerFQDN(t *testing.T) {
 	t.Parallel()
 
@@ -38,6 +41,24 @@ func TestReactorSessionPropagatesAndClearsPeerFQDN(t *testing.T) {
 	require.NotNil(t, neg.PeerFQDN)
 	assert.Equal(t, "spine-01", neg.PeerFQDN.Hostname)
 	assert.Equal(t, "dc1.example", neg.PeerFQDN.DomainName)
+
+	// The twin differs from s in one thing: its peer's OPEN has no code 73.
+	twin, twinConn, _ := newCapabilityOpenSession(t, []capability.Capability{capIPv4()}, nil)
+	require.NoError(t, twin.handleOpen(openBodyWithParameters([]byte{1, 4, 0, 1, 0, 1})))
+	assert.Equal(t, twin.State(), s.State(), "code 73 must not move the FSM")
+	assert.Equal(t, twinConn.written(), conn.written(), "code 73 must not change what Ze sends")
+	twinNeg := twin.Negotiated()
+	require.NotNil(t, twinNeg)
+	require.Nil(t, twinNeg.PeerFQDN)
+	assert.Equal(t, twinNeg.Identity, neg.Identity)
+	assert.Equal(t, twinNeg.Encoding, neg.Encoding)
+	assert.Equal(t, twinNeg.Families(), neg.Families())
+	assert.Equal(t, twinNeg.ExtendedMessageRecv, neg.ExtendedMessageRecv)
+	assert.Equal(t, twinNeg.ExtendedMessageSend, neg.ExtendedMessageSend)
+	sessionValues := *neg.Session
+	require.NotNil(t, sessionValues.PeerFQDN)
+	sessionValues.PeerFQDN = nil
+	assert.Equal(t, *twinNeg.Session, sessionValues, "code 73 must change no session value but the name itself")
 
 	decoded := format.NegotiatedToDecoded(neg)
 	require.NotNil(t, decoded.FQDN)

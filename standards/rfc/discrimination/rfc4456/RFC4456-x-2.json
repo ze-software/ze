@@ -3,8 +3,19 @@
     "rid": "RFC4456-x-2",
     "polarity": "positive",
     "unit": "internal/component/bgp/reactor/forward_rr_test.go::TestReactorForwardRRNonClientRule",
-    "unit-sha": "f6a7363310a9abf0",
-    "claim-sha": "49c929338c4409a8",
+    "unit-sha": "63d62a36f61ddb62",
+    "claim-sha": "e178a2d29593e8a7",
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/forward_rs.go::reactorForwardRSSectionResult",
+    "producer-sha": "b8639cbdfe16f7c8",
+    "break": "line 492: \"!srcIsRRClient \u0026\u0026 !facts.rrClient\" -\u003e \"!srcIsRRClient\""
+  },
+  {
+    "rid": "RFC4456-x-2",
+    "polarity": "negative",
+    "unit": "internal/component/bgp/reactor/forward_rr_test.go::TestReactorForwardRRNonClientRule",
+    "unit-sha": "63d62a36f61ddb62",
+    "claim-sha": "8b16fca14e3c85a7",
     "route": "mutant",
     "producer": "internal/component/bgp/reactor/forward_rs.go::reactorForwardRSSectionResult",
     "producer-sha": "b8639cbdfe16f7c8",
@@ -12,13 +23,24 @@
   },
   {
     "rid": "RFC4456-x-2",
-    "polarity": "negative",
-    "unit": "internal/component/bgp/reactor/forward_rr_test.go::TestReactorForwardRRNonClientRule",
-    "unit-sha": "f6a7363310a9abf0",
-    "claim-sha": "6ee31c70bf28dbf8",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/reactor/rfc4456_non_client_rails_test.go::TestRFC4456CachedRailReflectsNonClientRouteToClientsOnly",
+    "unit-sha": "bdef8a13e619a2f1",
+    "claim-sha": "6fa2abbe21f075cf",
     "route": "mutant",
-    "producer": "internal/component/bgp/reactor/forward_rs.go::reactorForwardRSSectionResult",
-    "producer-sha": "b8639cbdfe16f7c8",
-    "break": "line 492: \"!srcIsRRClient \u0026\u0026 !facts.rrClient\" -\u003e \"!srcIsRRClient\""
+    "producer": "internal/component/bgp/reactor/reactor_api_forward.go::forwardUpdateSection",
+    "producer-sha": "851c9c28c9797eb2",
+    "break": "line 1112: \"!srcInfo.isRRClient \u0026\u0026 !facts.rrClient\" -\u003e \"!srcInfo.isRRClient\""
+  },
+  {
+    "rid": "RFC4456-x-2",
+    "polarity": "negative",
+    "unit": "internal/component/bgp/reactor/rfc4456_non_client_rails_test.go::TestRFC4456CachedRailReflectsNonClientRouteToClientsOnly",
+    "unit-sha": "bdef8a13e619a2f1",
+    "claim-sha": "67958ea750136812",
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/reactor_api_forward.go::forwardUpdateSection",
+    "producer-sha": "851c9c28c9797eb2",
+    "break": "line 1112: \"!srcInfo.isRRClient \u0026\u0026 !facts.rrClient\" -\u003e \"!srcInfo.isRRClient \u0026\u0026 !facts.rrClient \u0026\u0026 false\""
   }
 ]

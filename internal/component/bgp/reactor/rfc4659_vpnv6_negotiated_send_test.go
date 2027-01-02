@@ -5,6 +5,8 @@
 package reactor
 
 import (
+	"bufio"
+	"bytes"
 	"encoding/hex"
 	"net/netip"
 	"strings"
@@ -13,9 +15,15 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/ze-software/ze/internal/component/bgp/message"
 	bgptypes "github.com/ze-software/ze/internal/component/bgp/types"
+	"github.com/ze-software/ze/internal/component/bgp/wireu"
+	"github.com/ze-software/ze/internal/core/bgp/attribute"
 	"github.com/ze-software/ze/internal/core/bgp/capability"
+	bgpctx "github.com/ze-software/ze/internal/core/bgp/context"
+	"github.com/ze-software/ze/internal/core/bgp/msgtype"
 	"github.com/ze-software/ze/internal/core/family"
+	"github.com/ze-software/ze/pkg/plugin/rpc"
 )
 
 // rfc4659VPNv6Family is AFI 2 (IPv6), SAFI 128 (MPLS-labeled VPN address),
@@ -123,13 +131,53 @@ func rfc4659SessionNegotiating(families ...family.Family) *Session {
 	return s
 }
 
+// rfc4659ReceiveVPNv6 hands a labeled IPv6 VPN UPDATE to the read path
+// (processMessage) of an Established internal session that negotiated IPv4
+// unicast and others. It returns the bodies the session delivered, what it wrote
+// to the peer, and its error. processMessage delivers before it returns, so an
+// empty delivered list is final.
+func rfc4659ReceiveVPNv6(t *testing.T, others ...family.Family) (delivered [][]byte, written []byte, err error) {
+	t.Helper()
+	s := prefixReceiveSession(t, family.IPv4Unicast, PrefixCountInstalled, 1000, false, others...)
+	conn := &recordingConn{}
+	s.conn = conn
+	s.bufWriter = bufio.NewWriterSize(conn, 4096)
+	t.Cleanup(s.stopSendHoldTimer)
+	t.Cleanup(s.closeConn)
+	s.onMessageReceived = func(_ *Session, _ netip.Addr, _ msgtype.MessageType, _ []byte,
+		wu *wireu.WireUpdate, _ bgpctx.ContextID, direction rpc.MessageDirection,
+		_ BufHandle, _ map[string]any, _ string, _ uint64) bool {
+		if direction == rpc.DirectionReceived && wu != nil {
+			delivered = append(delivered, bytes.Clone(wu.Payload()))
+		}
+		return false
+	}
+	attrs, decodeErr := hex.DecodeString("800e2f" + rfc4659VPNv6MPReach)
+	require.NoError(t, decodeErr)
+	attrs = append(attrs, 0x40, 1, 1, 0, 0x40, 2, 0, 0x40, 5, 4, 0, 0, 0, 100) // ORIGIN, empty AS_PATH, LOCAL_PREF.
+	body := makeUpdateBody(nil, attrs, nil)
+	header := message.Header{Type: msgtype.TypeUPDATE, Length: uint16(message.HeaderLen + len(body))} //nolint:gosec // The fixture fits in a BGP message.
+	err, _ = s.processMessage(&header, body, BufHandle{ID: noPoolBufID})
+	return delivered, conn.written(), err
+}
+
 // TestRFC4659VPNv6UpdateAcceptedWhenNegotiated receives a labeled IPv6 VPN
-// UPDATE on a session that negotiated AFI 2 / SAFI 128.
+// UPDATE on a session that negotiated AFI 2 / SAFI 128, through the session's read
+// path and then through the family check alone.
 //
 // RFC requirement: RFC4659-3.4-1 positive -- a received UPDATE whose MP_REACH_NLRI names AFI 2
-// / SAFI 128 passes the negotiated-family check on a session that negotiated that pair: no
-// error and no drop.
+// / SAFI 128 is delivered by the read path of a session that negotiated that pair, once, with
+// its MP_REACH_NLRI as received and nothing written to the peer, and the negotiated-family
+// check answers no error and no drop.
 func TestRFC4659VPNv6UpdateAcceptedWhenNegotiated(t *testing.T) {
+	delivered, written, receiveErr := rfc4659ReceiveVPNv6(t, rfc4659VPNv6Family)
+	require.NoError(t, receiveErr)
+	require.Len(t, delivered, 1, "the negotiated VPNv6 UPDATE reaches the consumers")
+	_, _, reach, found := attribute.AttrFind(attrSection(delivered[0]), attribute.AttrMPReachNLRI)
+	require.True(t, found, "the delivered UPDATE still announces the route")
+	assert.Equal(t, rfc4659VPNv6MPReach, hex.EncodeToString(reach))
+	assert.Empty(t, written, "an accepted UPDATE is answered with nothing")
+
 	s := rfc4659SessionNegotiating(family.IPv4Unicast, rfc4659VPNv6Family)
 
 	drop, err := s.validateUpdateFamilies(rfc4659ReceivedVPNv6Body(t))
@@ -138,12 +186,24 @@ func TestRFC4659VPNv6UpdateAcceptedWhenNegotiated(t *testing.T) {
 }
 
 // TestRFC4659VPNv6UpdateRefusedWhenNotNegotiated receives the same UPDATE on a
-// session that negotiated only IPv4 unicast.
+// session that negotiated only IPv4 unicast, through the session's read path and
+// then through the family check alone.
 //
 // RFC requirement: RFC4659-3.4-1 negative -- a received UPDATE whose MP_REACH_NLRI names AFI 2
 // / SAFI 128 on a session that did not negotiate that pair is refused with
-// ErrFamilyNotNegotiated, so the labeled IPv6 VPN NLRI is not taken.
+// ErrFamilyNotNegotiated by the read path and by the negotiated-family check. The read path
+// delivers no UPDATE and sends the peer one NOTIFICATION, UPDATE Message Error / Optional
+// Attribute Error.
 func TestRFC4659VPNv6UpdateRefusedWhenNotNegotiated(t *testing.T) {
+	delivered, written, receiveErr := rfc4659ReceiveVPNv6(t)
+	require.Empty(t, delivered, "the labeled IPv6 VPN NLRI must reach no consumer")
+	require.ErrorIs(t, receiveErr, ErrFamilyNotNegotiated)
+	frames := bgpFrames(t, written)
+	require.Len(t, frames, 1, "the peer is told once")
+	require.Greater(t, len(frames[0]), message.HeaderLen+1)
+	assert.Equal(t, []byte{byte(msgtype.TypeNOTIFICATION), byte(message.NotifyUpdateMessage), message.NotifyUpdateOptionalAttr},
+		frames[0][message.HeaderLen-1:message.HeaderLen+2])
+
 	s := rfc4659SessionNegotiating(family.IPv4Unicast)
 
 	drop, err := s.validateUpdateFamilies(rfc4659ReceivedVPNv6Body(t))

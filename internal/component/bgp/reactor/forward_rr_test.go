@@ -235,11 +235,19 @@ func TestReactorForwardRRPreservesOriginator(t *testing.T) {
 // TestReactorForwardRRNonClientRule proves a route learned from a non-client is not reflected to
 // another non-client, but is reflected to a client.
 //
-// RFC requirement: RFC4456-x-2 positive -- a non-client peer's route MUST NOT be reflected to
-// another non-client peer: the destination receives nothing.
-// RFC requirement: RFC4456-x-2 negative -- the rule is confined to non-client destinations: the same
-// non-client-sourced route IS reflected to an RR client.
+// The fan-out comes first. Its silence is a count that is final when the forward returns, and the
+// client in the same call is the control. The single-destination cases after it read the same rule
+// through rrForward, which waits 400 ms for a message.
+//
+// RFC requirement: RFC4456-x-2 positive -- on the route server's fast path, a route learned from
+// a non-client internal peer and offered to one client and one non-client is handed to the client.
+// RFC requirement: RFC4456-x-2 negative -- in that same fan-out the route is handed to one peer
+// alone, and the non-client is not that peer.
 func TestReactorForwardRRNonClientRule(t *testing.T) {
+	dispatched, reached := rrFanOut(t)
+	require.Equal(t, 1, dispatched, "the fast path hands the route to the client alone")
+	require.Equal(t, []netip.Addr{netip.MustParseAddr("10.0.0.2")}, reached, "the client is the peer that was handed the route")
+
 	// non-client source -> non-client destination: not reflected.
 	notReflected := rrForward(t, rrBodyBase(), false, false)
 	assert.Nil(t, notReflected, "a non-client route must not be reflected to a non-client")

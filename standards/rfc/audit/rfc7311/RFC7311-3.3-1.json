@@ -1,0 +1,13 @@
+{
+  "note": "Independent judgment 2027-01-02 by reading the tree, no test and no break run by the auditor. RFC 7311 Section 3.3 asks for a per-session item, AIGP_SESSION, that enables or disables the attribute. TestAIGPSessionReceiveBoundary sets it explicitly against each default: an external session enabled keeps metric 123, an internal session disabled loses the attribute and keeps the route. The records break PeerSettings.AIGPEnabled in config_aigp.go, the one function that every receive and send decision asks. KNOWN REST: the sending side is row 3.3-3, with its own test.",
+  "requirement_sha": "6aad526e272325d9",
+  "tests": {
+    "internal/component/bgp/reactor/rfc7311_processing_test.go::TestAIGPSessionReceiveBoundary": "095fc270093aeb13",
+    "internal/component/bgp/reactor/rfc7311_processing_test.go::TestAIGPSessionReceiveBoundary#2": "095fc270093aeb13"
+  },
+  "units": {
+    "internal/component/bgp/reactor/rfc7311_processing_test.go::TestAIGPSessionReceiveBoundary": "bb56a21f3707176d",
+    "internal/component/bgp/reactor/rfc7311_processing_test.go::TestAIGPSessionReceiveBoundary#2": "bb56a21f3707176d"
+  },
+  "verdict": "enforced"
+}

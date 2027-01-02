@@ -23,24 +23,24 @@
   },
   {
     "rid": "DRAFT-IETF-IDR-BGP-BFD-STRICT-MODE-10-1",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/reactor/draft_ietf_idr_bgp_bfd_strict_mode_run_once_test.go::TestDraftBFDStrictPeerLeavesIdleWhileBFDIsDown",
+    "unit-sha": "0c6b72a6254ab68c",
+    "claim-sha": "ec50ad258edf9b5a",
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/peer_run.go::runOnce",
+    "producer-sha": "cb92301d79e13929",
+    "break": "line 397: \"p.startBFDClient()\" -\u003e \"p.startBFDClient(); if state, _, live := p.bfdSessionState(); live \u0026\u0026 state != 3 { return ErrNotConnected }\""
+  },
+  {
+    "rid": "DRAFT-IETF-IDR-BGP-BFD-STRICT-MODE-10-1",
     "polarity": "negative",
     "unit": "internal/component/bgp/reactor/session_bfd_strict_test.go::TestSessionBFDStrictSendsKeepaliveOnBFDUp",
     "unit-sha": "82069c083fa684a7",
-    "claim-sha": "53e063a7758bedbb",
+    "claim-sha": "0bd201204fc20432",
     "route": "mutant",
     "producer": "internal/component/bgp/reactor/session_bfd_strict.go::handleBFDEvent",
     "producer-sha": "3bb3a8f8f26d296e",
     "break": "line 560: \"return s.handleBFDEventLocked(event)\" -\u003e \"if event == fsm.EventBfdUp { return nil }; return s.handleBFDEventLocked(event)\""
-  },
-  {
-    "rid": "DRAFT-IETF-IDR-BGP-BFD-STRICT-MODE-10-1",
-    "polarity": "positive",
-    "unit": "internal/component/bgp/reactor/session_bfd_strict_test.go::TestSessionBFDStrictWithholdsKeepalive",
-    "unit-sha": "815cc245367e7e93",
-    "claim-sha": "0f37ab3d6d3b1e82",
-    "route": "mutant",
-    "producer": "internal/component/bgp/reactor/session_bfd_strict.go::advanceAfterOpen",
-    "producer-sha": "0c7d15c9ff226e4d",
-    "break": "line 487: \"s.fsm.EnterBfdUpPending()\" -\u003e \"s.fsm.Event(fsm.EventManualStop)\""
   }
 ]

@@ -46,6 +46,17 @@
   {
     "rid": "RFC8669-6-1",
     "polarity": "negative",
+    "unit": "internal/component/bgp/reactor/rfc8669_malformed_publish_test.go::TestRFC8669MalformedPrefixSIDIsNotPublished",
+    "unit-sha": "0bd7b57b4b262ecd",
+    "claim-sha": "a38e2668d2e3b457",
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/session_validation.go::applyRFC7606",
+    "producer-sha": "fc43ba2caf6a0127",
+    "break": "line 227: \"message.ApplyAttrDiscard(pathAttrs, result.DiscardEntries)\" -\u003e \"message.ApplyAttrDiscard(pathAttrs, result.DiscardEntries[:0])\""
+  },
+  {
+    "rid": "RFC8669-6-1",
+    "polarity": "negative",
     "unit": "test/plugin/prefixsid-malformed-receive.ci",
     "unit-sha": "04dd3206a876b1e9",
     "claim-sha": "a1019de1b8dcb135",

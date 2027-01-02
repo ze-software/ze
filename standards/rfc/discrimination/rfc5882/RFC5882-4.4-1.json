@@ -101,6 +101,17 @@
   {
     "rid": "RFC5882-4.4-1",
     "polarity": "positive",
+    "unit": "internal/component/bgp/reactor/rfc5882_shared_engine_session_test.go::TestRFC5882BGPRequestSharesOneEngineSession",
+    "unit-sha": "901ae2c56605f440",
+    "claim-sha": "8cf605daa70a9008",
+    "route": "mutant",
+    "producer": "internal/component/bfd/engine/engine.go::EnsureSession",
+    "producer-sha": "ec7d01f43eec4f01",
+    "break": "line 834: \"; ok {\" -\u003e \"; ok \u0026\u0026 false {\""
+  },
+  {
+    "rid": "RFC5882-4.4-1",
+    "polarity": "positive",
     "unit": "internal/component/bgp/reactor/rfc5882_vrf_bfd_test.go::TestMultiHopClientsInAVRFShareOneSession",
     "unit-sha": "2c7bb16515bcfdc3",
     "claim-sha": "7c8dcc34516b3397",

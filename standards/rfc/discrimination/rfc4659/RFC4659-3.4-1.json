@@ -46,23 +46,45 @@
     "rid": "RFC4659-3.4-1",
     "polarity": "positive",
     "unit": "internal/component/bgp/reactor/rfc4659_vpnv6_negotiated_send_test.go::TestRFC4659VPNv6UpdateAcceptedWhenNegotiated",
-    "unit-sha": "ce249d1d344d633b",
-    "claim-sha": "b8b9d171cda3415b",
+    "unit-sha": "9b5c4118773c5f21",
+    "claim-sha": "894b9380685bfa04",
     "route": "mutant",
-    "producer": "internal/component/bgp/reactor/session_validation.go::validateUpdateFamilies",
-    "producer-sha": "182720c5a9566e8f",
-    "break": "line 951: \"!neg.SupportsFamily(fam)\" -\u003e \"(!neg.SupportsFamily(fam) || safi == capability.SAFIVPN)\""
+    "producer": "internal/component/bgp/reactor/session_read.go::processValidatedMessage",
+    "producer-sha": "503fd43b6191696b",
+    "break": "line 620: \"if famDrop {\" -\u003e \"if famDrop || famErr == nil {\""
   },
   {
     "rid": "RFC4659-3.4-1",
     "polarity": "negative",
     "unit": "internal/component/bgp/reactor/rfc4659_vpnv6_negotiated_send_test.go::TestRFC4659VPNv6UpdateRefusedWhenNotNegotiated",
-    "unit-sha": "62e0295cb6e75a70",
-    "claim-sha": "626bc95f344f8dea",
+    "unit-sha": "fb02fe93a3f4b249",
+    "claim-sha": "fdb616eb32edb1a0",
     "route": "mutant",
-    "producer": "internal/component/bgp/reactor/session_validation.go::validateUpdateFamilies",
-    "producer-sha": "182720c5a9566e8f",
-    "break": "line 951: \"!neg.SupportsFamily(fam)\" -\u003e \"!neg.SupportsFamily(fam) \u0026\u0026 safi != capability.SAFIVPN\""
+    "producer": "internal/component/bgp/reactor/session_read.go::processValidatedMessage",
+    "producer-sha": "503fd43b6191696b",
+    "break": "line 605: \"if famErr != nil {\" -\u003e \"if famErr != nil \u0026\u0026 !errors.Is(famErr, ErrFamilyNotNegotiated) {\""
+  },
+  {
+    "rid": "RFC4659-3.4-1",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/reactor/rfc4659_vpnv6_relay_test.go::TestRFC4659RelayedVPNv6RouteFollowsNegotiation",
+    "unit-sha": "8fb0de63164f38d5",
+    "claim-sha": "298d5563bf84b995",
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/session_ownership.go::section",
+    "producer-sha": "3b03428c55680dfb",
+    "break": "line 1505: \"!negotiated.SupportsFamily(fam)\" -\u003e \"(!negotiated.SupportsFamily(fam) || fam.SAFI == family.SAFIVPN)\""
+  },
+  {
+    "rid": "RFC4659-3.4-1",
+    "polarity": "negative",
+    "unit": "internal/component/bgp/reactor/rfc4659_vpnv6_relay_test.go::TestRFC4659RelayedVPNv6RouteFollowsNegotiation",
+    "unit-sha": "8fb0de63164f38d5",
+    "claim-sha": "8843c58608abf778",
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/session_ownership.go::section",
+    "producer-sha": "3b03428c55680dfb",
+    "break": "line 1505: \"!negotiated.SupportsFamily(fam)\" -\u003e \"!negotiated.SupportsFamily(fam) \u0026\u0026 fam.SAFI != family.SAFIVPN\""
   },
   {
     "rid": "RFC4659-3.4-1",

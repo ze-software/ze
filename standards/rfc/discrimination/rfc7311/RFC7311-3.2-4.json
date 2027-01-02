@@ -36,11 +36,11 @@
     "rid": "RFC7311-3.2-4",
     "polarity": "negative",
     "unit": "internal/component/bgp/reactor/rfc7311_aigp_receive_test.go::TestRFC7311AIGPTransitiveDiscardedOnReceive",
-    "unit-sha": "f901b8449aed8713",
-    "claim-sha": "cf20566592369205",
+    "unit-sha": "a655a54ec1455a15",
+    "claim-sha": "264a1faf16218b37",
     "route": "mutant",
-    "producer": "internal/component/bgp/reactor/session_validation.go::applyRFC7606",
-    "producer-sha": "6428109f54ba863b",
-    "break": "line 226: \"result.DiscardEntries\" -\u003e \"result.DiscardEntries[:0]\""
+    "producer": "internal/core/bgp/attribute/flags_spec.go::FlagsConflict",
+    "producer-sha": "726dc4ceeeb2fd75",
+    "break": "line 267: \"\u003e verdict\" -\u003e \"\u003e FlagsConflictAttributeDiscard\""
   }
 ]

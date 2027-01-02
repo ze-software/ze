@@ -3,11 +3,11 @@
     "rid": "RFC5882-4.2.2.2-1",
     "polarity": "positive",
     "unit": "internal/component/bgp/reactor/rfc5882_peer_bfd_test.go::TestBFDClient_TeardownOnDown",
-    "unit-sha": "49259461fd5a28dc",
-    "claim-sha": "017c413fb97ccb0e",
+    "unit-sha": "9f40a8072b513adb",
+    "claim-sha": "e6c1f54b8f9c174a",
     "route": "mutant",
-    "producer": "internal/component/bgp/reactor/session_bfd_strict.go::bfdTeardown",
-    "producer-sha": "70c59ffe381b5450",
-    "break": "line 731: \"message.NotifyCeaseBFDDown\" -\u003e \"message.NotifyCeaseOtherConfigChange\""
+    "producer": "internal/component/bgp/reactor/peer_bfd.go::runBFDSubscriber",
+    "producer-sha": "8c7fa924d054840a",
+    "break": "line 606: \"if change.PathFailed() {\" -\u003e \"if change.PathFailed() || change.State == api.StateUp {\""
   }
 ]

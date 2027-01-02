@@ -123,12 +123,16 @@ func rfc7311EBGPSession() *Session {
 // opposite over-correction, a treat-as-withdraw or a session reset that would cost the
 // peer the routes the UPDATE carries.
 //
-// RFC requirement: RFC7311-3.2-4 negative -- an UPDATE received with an AIGP attribute
-// whose transitive bit is set leaves enforceRFC7606 with the AIGP codepoint gone, one
-// ATTR_TOMBSTONE in its place, ORIGIN, AS_PATH and NEXT_HOP still present, the
-// attribute-discard action, and no error.
+// AIGP is enabled on the session, as in the test below, so the transitive bit is the only
+// reason to discard the attribute. With AIGP off, Section 3.3 would discard it too.
+//
+// RFC requirement: RFC7311-3.2-4 negative -- on a session with AIGP enabled, an UPDATE
+// received with an AIGP attribute whose transitive bit is set leaves enforceRFC7606 with
+// the AIGP codepoint gone, one ATTR_TOMBSTONE in its place, ORIGIN, AS_PATH and NEXT_HOP
+// still present, the attribute-discard action, and no error.
 func TestRFC7311AIGPTransitiveDiscardedOnReceive(t *testing.T) {
 	s := rfc7311EBGPSession()
+	s.settings.AIGPSession = new(true)
 
 	body := makeUpdateBody(nil, rfc7311AIGPAttrs(0xC0), []byte{24, 10, 0, 0})
 	wu, action, err := s.enforceRFC7606(wireu.NewWireUpdate(body, 0))

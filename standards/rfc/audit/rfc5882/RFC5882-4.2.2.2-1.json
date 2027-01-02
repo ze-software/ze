@@ -1,11 +1,11 @@
 {
-  "note": "Re-judged 2026-10-12 (independent auditor). SHIFTED by 6e063fb498 (tests: give ten assert-nothing tests a real assertion), whose hunks sit in untagged sibling tests and the import block. The tagged unit is byte-identical (gate-verified) and no helper it calls changed. Verdict stands. Judge rejudge 2026-09-30 (last five). Earlier weak note said Ze acts on the whole session rather than one topology. Re-read \u00a74.2.2.2: the SHOULD is 'action SHOULD be taken in the control protocol to signal the lack of connectivity for the path in the topology over which BFD is running'; the next sentence 'Generally, this can be done without impacting the connectivity of other topologies' carries no keyword and states feasibility, not an obligation to spare the others; \u00a710.2 asks the EBGP session 'should be torn down in accordance with Section 3.2'. Ending the BGP session signals the loss in the BFD topology, so the author's reading holds. + TestBFDClient_TeardownOnDown (Cease/BFD Down on the wire, Idle). {single-polarity: positive} accepted for the same reason as 4.2.2.1-1. Record: bfdTeardown revert observed red.",
+  "note": "Independent rejudgment 2027-01-02 by reading the tree, no test and no break run by the auditor. RFC 5882 Section 4.2.2.2: on an Up to Down transition 'action SHOULD be taken in the control protocol to signal the lack of connectivity for the path in the topology over which BFD is running'. TestBFDClient_TeardownOnDown runs two Established peers, each with its own BFD handle: the one whose session goes Down gets Cease, BFD Down, and goes Idle; the other stays Established. The record makes runBFDSubscriber act on Up as well. KNOWN REST, same delivery: MissedPathFailure and a failure that is the first value read. OSPF and static routes are other clients, with tests of their own that have no tag here.",
   "requirement_sha": "8a1d333ce5fbaa4e",
   "tests": {
-    "internal/component/bgp/reactor/rfc5882_peer_bfd_test.go::TestBFDClient_TeardownOnDown": "e4fbee2c5fd00a71"
+    "internal/component/bgp/reactor/rfc5882_peer_bfd_test.go::TestBFDClient_TeardownOnDown": "8215aa555c1d1c8f"
   },
   "units": {
-    "internal/component/bgp/reactor/rfc5882_peer_bfd_test.go::TestBFDClient_TeardownOnDown": "f22a574b6b14fca1"
+    "internal/component/bgp/reactor/rfc5882_peer_bfd_test.go::TestBFDClient_TeardownOnDown": "3d49426ff0a4bcf0"
   },
   "verdict": "enforced"
 }

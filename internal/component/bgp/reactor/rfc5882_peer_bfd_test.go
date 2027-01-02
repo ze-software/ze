@@ -261,7 +261,9 @@ func TestBFDClient_EnsureSessionMultiHop(t *testing.T) {
 // RFC requirement: RFC5882-4.2.2.2-1 positive -- "action SHOULD be taken in the
 // control protocol to signal the lack of connectivity for the path in the
 // topology over which BFD is running": the same NOTIFICATION and the move to
-// Idle end the session the BFD session advises, which carries that topology.
+// Idle end the session the BFD session advises, which carries that topology. A
+// second peer, whose own BFD session came Up and stayed Up in the same run, keeps
+// its session Established and is sent no NOTIFICATION.
 //
 // VALIDATES: a BFD Down StateChange on a peer with a live Established session
 // closes that session with RFC 9384 Cease subcode 10.
@@ -275,16 +277,33 @@ func TestBFDClient_EnsureSessionMultiHop(t *testing.T) {
 // the old assertion looked for is now a teardown of nothing: it would fire the
 // NOTIFICATION at whichever session established next.
 func TestBFDClient_TeardownOnDown(t *testing.T) {
-	svc := &fakeBFDService{}
+	// One BFD session for each neighbor, as the engine keeps them.
+	handles := map[netip.Addr]*fakeBFDHandle{}
+	svc := &fakeBFDService{ensureFn: func(req api.SessionRequest) (api.SessionHandle, error) {
+		handle := &fakeBFDHandle{key: req.Key(), ch: make(chan api.StateChange, 4)}
+		handles[req.Peer] = handle
+		return handle, nil
+	}}
 	p, cleanup := newBFDTestPeer(t, &BFDSettings{Enabled: true}, svc)
 	defer cleanup()
+	otherSettings := minimalPeerSettings(&BFDSettings{Enabled: true})
+	otherSettings.Address = netip.MustParseAddr("203.0.113.3")
+	other := NewPeer(otherSettings)
 
 	session, messages := newEstablishedSessionForPeer(t, p)
+	otherSession, otherMessages := newEstablishedSessionForPeer(t, other)
 
 	p.startBFDClient()
 	defer p.stopBFDClient()
+	other.startBFDClient()
+	defer other.stopBFDClient()
+	if len(handles) != 2 {
+		t.Fatalf("BFD sessions = %d, want one for each of the two neighbors", len(handles))
+	}
 
-	svc.handle.emit(t, packet.StateDown, packet.DiagControlDetectExpired)
+	handles[p.settings.Address].emit(t, packet.StateUp, packet.DiagNone)
+	handles[other.settings.Address].emit(t, packet.StateUp, packet.DiagNone)
+	handles[p.settings.Address].emit(t, packet.StateDown, packet.DiagControlDetectExpired)
 
 	select {
 	case msg := <-messages:
@@ -307,6 +326,30 @@ func TestBFDClient_TeardownOnDown(t *testing.T) {
 	}
 	if state := session.State(); state != fsm.StateIdle {
 		t.Fatalf("session state = %s, want IDLE", state)
+	}
+
+	// The other peer's worker stores the reading before it acts on the change, and
+	// stopBFDClient returns after that worker ended. So once the reading is Up and
+	// the client is stopped, whatever the Up was going to do is done.
+	lowEventually(t, func() bool {
+		state, _, live := other.bfdSessionState()
+		return live && state == api.StateUp
+	}, "the second peer to read its BFD session as Up")
+	other.stopBFDClient()
+	if state := otherSession.State(); state != fsm.StateEstablished {
+		t.Fatalf("second session state = %s, want ESTABLISHED: its own BFD session is Up", state)
+	}
+	// The KEEPALIVE is a marker: a NOTIFICATION sent earlier would be read first.
+	if err := otherSession.sendKeepalive(otherSession.Conn()); err != nil {
+		t.Fatalf("KEEPALIVE on the second session: %v", err)
+	}
+	select {
+	case msg := <-otherMessages:
+		if msg[18] != byte(msgtype.TypeKEEPALIVE) {
+			t.Fatalf("second session sent message type %d before the KEEPALIVE", msg[18])
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("the KEEPALIVE of the second session never arrived")
 	}
 }
 

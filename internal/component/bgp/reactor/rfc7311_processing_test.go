@@ -27,6 +27,16 @@ func aigpTestBody(metric uint64) []byte {
 	return makeUpdateBody(nil, attrs, []byte{24, 10, 20, 0})
 }
 
+// aigpExternalBody is the UPDATE of aigpTestBody from an external neighbor, which sends
+// no LOCAL_PREF. Ze discards a LOCAL_PREF from there (RFC 4271 Section 5.1.5), and that
+// would hide what it does with the AIGP.
+func aigpExternalBody(metric uint64) []byte {
+	attrs := []byte{0x40, 1, 1, 0, 0x40, 2, 0, 0x40, 3, 4, 192, 0, 2, 1, 0x80, byte(attribute.AttrAIGP), 11}
+	var tlv [11]byte
+	attribute.WriteAIGPMetric(tlv[:], 0, metric)
+	return makeUpdateBody(nil, append(attrs, tlv[:]...), []byte{24, 10, 20, 0})
+}
+
 func aigpReceivedMetric(t *testing.T, body []byte) (uint64, bool) {
 	t.Helper()
 	sections, err := wire.ParseUpdateSections(body)
@@ -45,8 +55,12 @@ func aigpReceivedMetric(t *testing.T, body []byte) (uint64, bool) {
 // RFC requirement: RFC7311-3.3-1 negative -- explicit disablement overrides internal-session defaults.
 // RFC requirement: RFC7311-3.3-2 positive -- an unconfigured external session discards AIGP.
 // RFC requirement: RFC7311-3.3-2 negative -- explicit domain enablement permits an external session.
-// RFC requirement: RFC7311-3.3-4 positive -- disabled receive processing discards only AIGP.
-// RFC requirement: RFC7311-3.3-4 negative -- enabled receive processing retains the metric.
+// RFC requirement: RFC7311-3.3-4 positive -- on an external session by default and on an internal
+// session with AIGP disabled, a received AIGP costs the UPDATE that attribute and nothing else: the
+// action is attribute-discard, and the NLRI, ORIGIN, AS_PATH and NEXT_HOP stay, and LOCAL_PREF on
+// the internal session, where the UPDATE has one.
+// RFC requirement: RFC7311-3.3-4 negative -- with AIGP enabled, the same UPDATE gets no action and
+// keeps its metric.
 func TestAIGPSessionReceiveBoundary(t *testing.T) {
 	enabled, disabled := true, false
 	for _, tc := range []struct {
@@ -64,9 +78,18 @@ func TestAIGPSessionReceiveBoundary(t *testing.T) {
 			settings := NewPeerSettings(netip.MustParseAddr("192.0.2.1"), 65001, tc.peerAS, 0x01020304)
 			settings.AIGPSession = tc.enabled
 			s := NewSession(settings)
-			got, _, err := s.enforceRFC7606(wireu.NewWireUpdate(aigpTestBody(123), 0))
+			body, internal := aigpTestBody(123), tc.peerAS == 65001
+			if !internal {
+				body = aigpExternalBody(123)
+			}
+			got, action, err := s.enforceRFC7606(wireu.NewWireUpdate(body, 0))
 			require.NoError(t, err)
 			require.NotNil(t, got)
+			wantAction := message.RFC7606ActionAttributeDiscard
+			if tc.want {
+				wantAction = message.RFC7606ActionNone
+			}
+			require.Equal(t, wantAction, action, "the action is what decides whether the route is withdrawn")
 			metric, present := aigpReceivedMetric(t, got.Payload())
 			require.Equal(t, tc.want, present)
 			if tc.want {
@@ -75,6 +98,15 @@ func TestAIGPSessionReceiveBoundary(t *testing.T) {
 			sections, err := wire.ParseUpdateSections(got.Payload())
 			require.NoError(t, err)
 			require.Equal(t, []byte{24, 10, 20, 0}, sections.NLRI(got.Payload()))
+			if !tc.want && internal {
+				requireRouteWithoutAIGP(t, got.Payload())
+			}
+			if !tc.want && !internal {
+				for _, code := range []attribute.AttributeCode{attribute.AttrOrigin, attribute.AttrASPath, attribute.AttrNextHop} {
+					count, _ := countAttrCode(sections.Attrs(got.Payload()), uint8(code))
+					require.Equal(t, 1, count, "attribute %d must survive the AIGP discard", code)
+				}
+			}
 		})
 	}
 }
@@ -133,7 +165,6 @@ func TestAIGPFinalWriterBoundary(t *testing.T) {
 
 // RFC requirement: RFC7311-3.4.1-1 positive -- enabling origination allows a metric with next-hop-self.
 // RFC requirement: RFC7311-3.4.1-1 negative -- origination remains blocked when its control is false.
-// RFC requirement: RFC7311-3.4.1-2 positive -- an absent originate setting removes an explicitly supplied metric.
 // RFC requirement: RFC7311-3.4.1-2 negative -- an explicit originate setting admits the same local route.
 // RFC requirement: RFC7311-3.4.1-3 positive -- a local next hop permits authorized origination.
 // RFC requirement: RFC7311-3.4.1-3 negative -- a third-party next hop cannot originate AIGP.

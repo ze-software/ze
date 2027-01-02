@@ -19,7 +19,7 @@
     "route": "mutant",
     "producer": "internal/component/bgp/reactor/session_connection.go::installConnection",
     "producer-sha": "e98861da6691f01e",
-    "break": "line 357: \"unsent\" -\u003e \"bfd := s.bfdOptIn(); unsent || (bfd != nil \u0026\u0026 bfd.HoldDown \u003e 0 \u0026\u0026 conn.Close() == nil)\""
+    "break": "line 362: \"s.sendOpen(conn)\" -\u003e \"func() error { if bfd := s.bfdOptIn(); bfd != nil \u0026\u0026 bfd.HoldDown \u003e 0 { return s.sendKeepalive(conn) }; return s.sendOpen(conn) }()\""
   },
   {
     "rid": "DRAFT-IETF-IDR-BGP-BFD-STRICT-MODE-10-2",
@@ -31,16 +31,5 @@
     "producer": "internal/component/bgp/reactor/session_bfd_strict.go::applyBFDStrictNegotiation",
     "producer-sha": "63e9df9cc9bbb086",
     "break": "line 72: \"negotiated != nil \u0026\u0026 negotiated.BFDStrictMode\" -\u003e \"negotiated != nil\""
-  },
-  {
-    "rid": "DRAFT-IETF-IDR-BGP-BFD-STRICT-MODE-10-2",
-    "polarity": "positive",
-    "unit": "internal/component/bgp/reactor/session_bfd_strict_test.go::TestSessionBFDStrictWithholdsKeepalive",
-    "unit-sha": "815cc245367e7e93",
-    "claim-sha": "60b6a4317e9d9b04",
-    "route": "mutant",
-    "producer": "internal/component/bgp/reactor/session_bfd_strict.go::advanceAfterOpen",
-    "producer-sha": "0c7d15c9ff226e4d",
-    "break": "line 487: \"s.fsm.EnterBfdUpPending()\" -\u003e \"s.fsm.Event(fsm.EventManualStop)\""
   }
 ]

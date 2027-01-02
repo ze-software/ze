@@ -1,0 +1,13 @@
+{
+  "note": "Independent judgment 2027-01-02 by reading the tree, no test and no break run by the auditor. RFC 7311 Section 3.4.1: 'The default value of AIGP_ORIGINATE MUST be \"disabled\".' TestRFC7311AbsentOriginateSettingRemovesTheMetric parses a peer with no originate leaf, with and without the schema defaults, and reads the UPDATE that reaches the socket: the route is sent and has no AIGP; 'originate true' keeps metric 99. TestAIGPOriginationControlsReachWire is the negative. The records break applyAIGPSettings (the default) and aigpOriginAllowed (the decision). KNOWN REST, callers of the same aigpOriginAllowed or the same parser: raw UPDATE, replay transition, dynamic group template. The YANG default has no record because the recorder breaks Go alone. The discrimination file still holds a positive record for TestAIGPOriginationControlsReachWire, whose positive tag is gone; this verdict does not rest on it.",
+  "requirement_sha": "2d68d5e4430ba6ad",
+  "tests": {
+    "internal/component/bgp/reactor/rfc7311_originate_default_test.go::TestRFC7311AbsentOriginateSettingRemovesTheMetric": "42ff451160e7aba4",
+    "internal/component/bgp/reactor/rfc7311_processing_test.go::TestAIGPOriginationControlsReachWire": "095fc270093aeb13"
+  },
+  "units": {
+    "internal/component/bgp/reactor/rfc7311_originate_default_test.go::TestRFC7311AbsentOriginateSettingRemovesTheMetric": "7dcff0f864647b5f",
+    "internal/component/bgp/reactor/rfc7311_processing_test.go::TestAIGPOriginationControlsReachWire": "0443871ee6681168"
+  },
+  "verdict": "enforced"
+}

@@ -3,19 +3,19 @@
     "internal/component/bgp/reactor/peer_run.go::Peer.runOnce": "1a06f48f8303982b",
     "internal/component/bgp/reactor/session.go::Session.Start": "a123faaf9ea2e743"
   },
-  "note": "Independent re-judgment against draft-ietf-idr-bgp-bfd-strict-mode-19 Section 10 (standards/rfc/drafts/draft-ietf-idr-bgp-bfd-strict-mode.txt: 'To avoid deadlock when utilizing both BFD hold-down and BFD strict-mode, when strict-mode is enabled for a peer, the BGP FSM MUST be enabled.') against HEAD 67ccdced69 after commit bd2ee6c66c updated Peer.runOnce. By reading Peer.runOnce, the production code still complies: it calls startBFDClient and then invokes start (Session.Start, startAutomatic, or startDamped) unconditionally regardless of BFD state or hold-down. However, the tagged tests in HEAD remain unchanged and do not guard Peer.runOnce: TestDraftBFDNonzeroHoldDownInitialFSM, TestSessionBFDStrictWithholdsKeepalive, and TestSessionBFDStrictSendsKeepaliveOnBFDUp all construct a bare Session and call Session.Start or handleOpen directly, so gating start in Peer.runOnce on BFD Up or BFD hold-down would leave every tagged test green while deadlocking production peers, and startAutomatic/startDamped after a flap are unexercised. In addition, the negative tag claim on TestSessionBFDStrictSendsKeepaliveOnBFDUp still overstates its body (it tests only OpenSent to OpenConfirm with no hold-down), and the four discrimination records mutate Session.Start, bfdStrictHolds, advanceAfterOpen, and handleBFDEvent rather than Peer.runOnce. Verdict remains weak.",
+  "note": "Independent rejudgment 2027-01-02 by reading the tree, no test and no break run by the auditor. Draft -19 Section 10: 'when strict-mode is enabled for a peer, the BGP FSM MUST be enabled'. The old gap was that no tagged test drove Peer.runOnce. TestDraftBFDStrictPeerLeavesIdleWhileBFDIsDown now drives it for two cycles, the operator's start and the damped start, with BFD Down and a hold-down, and requires the FSM to leave Idle. Its record makes runOnce stop after startBFDClient while BFD is not Up, which is the deadlock the draft names. TestDraftBFDNonzeroHoldDownInitialFSM covers Session.Start, and the claim of TestSessionBFDStrictSendsKeepaliveOnBFDUp now matches its body. KNOWN REST: the automatic start after Established follows the same point in runOnce; an incoming connection that competes (incoming_candidate.go startDamped) and a dialling peer have no strict-mode test. The discrimination file still holds a positive record for TestSessionBFDStrictWithholdsKeepalive, which has no positive tag for this row now; this verdict does not rest on it.",
   "requirement_sha": "a6ed42e1ead3a111",
   "tests": {
     "internal/component/bgp/reactor/draft_ietf_idr_bgp_bfd_strict_mode_initial_fsm_test.go::TestDraftBFDNonzeroHoldDownInitialFSM": "43c478169669e1d1",
     "internal/component/bgp/reactor/draft_ietf_idr_bgp_bfd_strict_mode_initial_fsm_test.go::TestDraftBFDNonzeroHoldDownInitialFSM#2": "43c478169669e1d1",
-    "internal/component/bgp/reactor/session_bfd_strict_test.go::TestSessionBFDStrictSendsKeepaliveOnBFDUp": "d32b8f241edee5cc",
-    "internal/component/bgp/reactor/session_bfd_strict_test.go::TestSessionBFDStrictWithholdsKeepalive": "d32b8f241edee5cc"
+    "internal/component/bgp/reactor/draft_ietf_idr_bgp_bfd_strict_mode_run_once_test.go::TestDraftBFDStrictPeerLeavesIdleWhileBFDIsDown": "864f49333ca39466",
+    "internal/component/bgp/reactor/session_bfd_strict_test.go::TestSessionBFDStrictSendsKeepaliveOnBFDUp": "85de9a9a24791e20"
   },
   "units": {
     "internal/component/bgp/reactor/draft_ietf_idr_bgp_bfd_strict_mode_initial_fsm_test.go::TestDraftBFDNonzeroHoldDownInitialFSM": "f645c28c116f7e22",
     "internal/component/bgp/reactor/draft_ietf_idr_bgp_bfd_strict_mode_initial_fsm_test.go::TestDraftBFDNonzeroHoldDownInitialFSM#2": "f645c28c116f7e22",
-    "internal/component/bgp/reactor/session_bfd_strict_test.go::TestSessionBFDStrictSendsKeepaliveOnBFDUp": "fc196b6347846a3d",
-    "internal/component/bgp/reactor/session_bfd_strict_test.go::TestSessionBFDStrictWithholdsKeepalive": "579b89c70c27687d"
+    "internal/component/bgp/reactor/draft_ietf_idr_bgp_bfd_strict_mode_run_once_test.go::TestDraftBFDStrictPeerLeavesIdleWhileBFDIsDown": "019db6c65600519f",
+    "internal/component/bgp/reactor/session_bfd_strict_test.go::TestSessionBFDStrictSendsKeepaliveOnBFDUp": "090c036bbeeb0490"
   },
-  "verdict": "weak"
+  "verdict": "enforced"
 }

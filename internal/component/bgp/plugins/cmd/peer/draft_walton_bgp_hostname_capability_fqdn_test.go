@@ -8,6 +8,10 @@
 //            or emitting empty hostname/domain/fqdn keys for peers that did not
 //            advertise code 73.
 
+// RFC naming: untagged -- these cases show the display alone. The tagged tests of
+// requirement 4-1 are in internal/component/bgp/reactor, internal/core/bgp/capability
+// and test/plugin/bgp-peer-fqdn-display.ci.
+
 package peer
 
 import (
@@ -42,10 +46,10 @@ func fqdnReactor(hostname, domain string) *mockReactor {
 	}
 }
 
-// RFC requirement: DRAFT-WALTON-BGP-HOSTNAME-CAPABILITY-4-1 positive -- standard
-// BGP show commands (show bgp, show bgp peer, and the `| capabilities` view of the
-// peer row) display the peer's advertised hostname and/or domain name for
-// troubleshooting and omit empty or absent fields.
+// TestPeerShowCommandsDisplayFQDN reads the standard BGP show commands (show bgp,
+// show bgp peer, and the `| capabilities` view of the peer row). They display the
+// peer's advertised hostname and domain name for troubleshooting, and omit empty or
+// absent fields.
 func TestPeerShowCommandsDisplayFQDN(t *testing.T) {
 	tests := []struct {
 		name           string

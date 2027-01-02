@@ -1,0 +1,13 @@
+{
+  "note": "Independent judgment 2027-01-02 by reading the tree, no test and no break run by the auditor. RFC 7311 Section 3.3: on a session where AIGP_SESSION is disabled the attribute 'MUST be treated exactly as if it were an unrecognized non-transitive attribute', that is, ignored and not passed along, with the route kept. TestAIGPSessionReceiveBoundary drives enforceRFC7606 on an external session by default and an internal session with AIGP disabled, and requires the action attribute-discard, no AIGP in the published body, and the NLRI and the other attributes kept; with AIGP enabled there is no action and the metric stays. The records break validateRFC7606Attrs (the AIGPEnabled condition) and the action that applyRFC7606 returns. KNOWN REST: the coalesced batch ends in the same classification; the logging clause is row 3.3-6. OBSERVATION: as for every attribute discard, applyRFC7606 leaves an ATTR_TOMBSTONE (code 252) that names code 26 in place of the attribute, and no test states what a peer receives of it. The AIGP attribute and its metric are gone, so the row is met for the AIGP attribute itself.",
+  "requirement_sha": "b1b6021e49a36d29",
+  "tests": {
+    "internal/component/bgp/reactor/rfc7311_processing_test.go::TestAIGPSessionReceiveBoundary": "095fc270093aeb13",
+    "internal/component/bgp/reactor/rfc7311_processing_test.go::TestAIGPSessionReceiveBoundary#2": "095fc270093aeb13"
+  },
+  "units": {
+    "internal/component/bgp/reactor/rfc7311_processing_test.go::TestAIGPSessionReceiveBoundary": "bb56a21f3707176d",
+    "internal/component/bgp/reactor/rfc7311_processing_test.go::TestAIGPSessionReceiveBoundary#2": "bb56a21f3707176d"
+  },
+  "verdict": "enforced"
+}

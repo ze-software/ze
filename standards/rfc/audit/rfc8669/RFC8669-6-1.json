@@ -1,5 +1,5 @@
 {
-  "note": "Independent re-audit at HEAD against RFC 8669 Section 6: \"When a BGP speaker receives a BGP UPDATE message containing a malformed or invalid BGP Prefix-SID attribute attached to an IPv4/ IPv6 Labeled Unicast prefix ([RFC8277]), it MUST ignore the received BGP Prefix-SID attribute and not advertise it to other BGP peers.\" test/plugin/prefixsid-malformed-receive.ci migrated from plugin/attach to bus { endpoint ... } with rs-client true and linger=true (065e6e2d16), preserving all byte-exact assertions on IPv4 labeled unicast: Label-Index length 6 (seq=1), missing Label-Index/SRGB-only (seq=5), and empty attribute 40 (seq=6) are discarded and relayed without attribute 40. All seven Go unit tests in rfc8669_test.go and rfc8669_tlv_length_test.go remain intact across both polarities. Verdict remains enforced.",
+  "note": "Independent rejudgment 2027-01-02 by reading the tree, no test and no break run by the auditor. RFC 8669 Section 6: a malformed BGP Prefix-SID attribute MUST be ignored and not advertised to other peers. TestRFC8669MalformedPrefixSIDIsNotPublished drives the session with nine malformed forms, IPv4 and IPv6 labeled unicast, and attribute 40 before and after MP_REACH_NLRI: the published UPDATE keeps the route and has no Prefix-SID, and a well-formed control keeps it. Its record breaks applyRFC7606, the one place that takes the attribute out. The validator tests and test/plugin/prefixsid-malformed-receive.ci stay. KNOWN REST: the .ci reads the wire of another peer for three forms and IPv4 alone; BMP injection is a monitoring rail; a duplicate attribute is row 6-2.",
   "requirement_sha": "66fc373820ba8477",
   "tests": {
     "internal/component/bgp/message/rfc8669_test.go::TestRFC8669MalformedAttributeDiscardedAndNotAdvertised": "70739408a4cb2b2d",
@@ -9,6 +9,7 @@
     "internal/component/bgp/message/rfc8669_tlv_length_test.go::TestRFC8669EmptyAttributeMalformed": "1103eb5d26ca65ea",
     "internal/component/bgp/message/rfc8669_tlv_length_test.go::TestRFC8669LabelIndexLengthMalformedOnLabeledUnicast": "1103eb5d26ca65ea",
     "internal/component/bgp/message/rfc8669_tlv_length_test.go::TestRFC8669SRGBLengthMalformedOnLabeledUnicast": "1103eb5d26ca65ea",
+    "internal/component/bgp/reactor/rfc8669_malformed_publish_test.go::TestRFC8669MalformedPrefixSIDIsNotPublished": "55209b17fc958afd",
     "test/plugin/prefixsid-malformed-receive.ci": "bdd6129b3e573cee"
   },
   "units": {
@@ -19,6 +20,7 @@
     "internal/component/bgp/message/rfc8669_tlv_length_test.go::TestRFC8669EmptyAttributeMalformed": "9d5bb169d33a044f",
     "internal/component/bgp/message/rfc8669_tlv_length_test.go::TestRFC8669LabelIndexLengthMalformedOnLabeledUnicast": "28b5137b5b05d8c1",
     "internal/component/bgp/message/rfc8669_tlv_length_test.go::TestRFC8669SRGBLengthMalformedOnLabeledUnicast": "ed4ce60c9cd08cd5",
+    "internal/component/bgp/reactor/rfc8669_malformed_publish_test.go::TestRFC8669MalformedPrefixSIDIsNotPublished": "4f338edd23dabf3c",
     "test/plugin/prefixsid-malformed-receive.ci": "bdd6129b3e573cee"
   },
   "verdict": "enforced"

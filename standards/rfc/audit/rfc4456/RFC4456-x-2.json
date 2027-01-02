@@ -1,13 +1,17 @@
 {
-  "note": "asserts nil output for non-client to non-client and non-nil for non-client to client; tag polarity labels are inverted against the new quote, whose conforming case is reflection to a client",
+  "note": "Independent rejudgment 2027-01-02 by reading the tree, no test and no break run by the auditor. RFC 4456 Section 6: 'A route from a Non-Client IBGP peer: Reflect to all the Clients.' Production complies on every path read. Proven: the fast path (forward_rs.go, TestReactorForwardRRNonClientRule, one fan-out to a client and a non-client) and the cached rail (reactor_api_forward.go, TestRFC4456CachedRailReflectsNonClientRouteToClientsOnly), each with records on its own condition and with the tag polarity the right way round. WEAK because other code decides the same duty itself and no tagged test reaches it: (1) stale_readvertise_chain.go, where a third copy of the condition returns staleWithdraw; (2) the bgp-rr plugin: actor.go takesLocked and relayToPeer, stored_admission.go classifyRROfferEntryLocked, and replay_sources.go, which leaves the source out of the replay wait. rr_test.go has untagged tests of the target choice. CLOSES WITH: a tagged case on the stale rail (non-client source, one client and one non-client destination, changed export policy) with a record on that condition, and tags and records for the bgp-rr decisions. KNOWN REST, same function: the batch form, RelayStoredRoute and the recovery relay.",
   "requirement_sha": "0e13e5e02720589c",
   "tests": {
-    "internal/component/bgp/reactor/forward_rr_test.go::TestReactorForwardRRNonClientRule": "8b12827315e3f8a0",
-    "internal/component/bgp/reactor/forward_rr_test.go::TestReactorForwardRRNonClientRule#2": "8b12827315e3f8a0"
+    "internal/component/bgp/reactor/forward_rr_test.go::TestReactorForwardRRNonClientRule": "8de13f7c0e908b18",
+    "internal/component/bgp/reactor/forward_rr_test.go::TestReactorForwardRRNonClientRule#2": "8de13f7c0e908b18",
+    "internal/component/bgp/reactor/rfc4456_non_client_rails_test.go::TestRFC4456CachedRailReflectsNonClientRouteToClientsOnly": "990380fa087125e8",
+    "internal/component/bgp/reactor/rfc4456_non_client_rails_test.go::TestRFC4456CachedRailReflectsNonClientRouteToClientsOnly#2": "990380fa087125e8"
   },
   "units": {
-    "internal/component/bgp/reactor/forward_rr_test.go::TestReactorForwardRRNonClientRule": "bb026e67a52a9e8b",
-    "internal/component/bgp/reactor/forward_rr_test.go::TestReactorForwardRRNonClientRule#2": "bb026e67a52a9e8b"
+    "internal/component/bgp/reactor/forward_rr_test.go::TestReactorForwardRRNonClientRule": "38bd0d2b9a448c1b",
+    "internal/component/bgp/reactor/forward_rr_test.go::TestReactorForwardRRNonClientRule#2": "38bd0d2b9a448c1b",
+    "internal/component/bgp/reactor/rfc4456_non_client_rails_test.go::TestRFC4456CachedRailReflectsNonClientRouteToClientsOnly": "34795028774a3157",
+    "internal/component/bgp/reactor/rfc4456_non_client_rails_test.go::TestRFC4456CachedRailReflectsNonClientRouteToClientsOnly#2": "34795028774a3157"
   },
-  "verdict": "enforced"
+  "verdict": "weak"
 }
