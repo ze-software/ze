@@ -50,6 +50,17 @@ so no row names a cause as proven.
 | `l3vpn-pe-vpp-frr` | not run | not run | pass | red | FRR lists no LDP neighbor at 10.100.0.10. Ze logs `vpp: bundle missing, leaving VPP stopped` and leaves the `/usr/bin/vpp` of the host unused, so no VPP serves `bb0` | The first commit to check is 2db8b98f33, which removed the external VPP mode between the two heads. `spec-vpp-failure-lifecycle` (closed) lists this fixture among the files that change with it, so agree there who repairs it |
 | `bgp-graceful-restart-frr` | pass | pass | pass | red | Assertion 0: `FRR received an invalid LLGR route` for 2001:db8:94::/48. FRR's answer shows the one path with `removed` true and `valid` false, and the communities `65004:94 llgr-stale` | `spec-bgp-graceful-restart-rfc-defects`, closed, changed this scenario, and it then passed alone on Linux on 30 December at 22:29. A run of the whole suite still has to show it |
 
+**1 January 2027** (run 53131353538, head bc78e9a42c): 322 of 326 scenarios passed.
+`bgp-labeled-implicit-null-frr`, `ospf-gr-helper-broadcast-frr`,
+`bgp-srv6-next-hop-identity-frr` and `l3vpn-pe-vpp-frr` failed at the assertions the
+table names. `bgp-graceful-restart-frr` passed, so the whole-suite run that its row asks
+for exists. No cause was read at a producer. Next step: diagnose
+`bgp-labeled-implicit-null-frr` first, because a route that Ze never lists can be a
+defect of Ze. The session "vpp image in" took `l3vpn-pe-vpp-frr` on 2 January: point 9 of
+`plan/handover/2027-01-02-ipsec-after-the-restart.md`. Thomas has authorised no repair of
+the other three. The RADIUS suite is another job, and no row here covers it:
+`plan/handover/2027-01-02-ci-failures-without-an-owner.md`.
+
 No current scenario run was made in the 2026-09-19 reconciliation. All rows remain owned
 here until their required evidence is recorded; no failure has been transferred
 or waived.
