@@ -1,19 +1,23 @@
 {
-  "note": "Independent rejudgment 2027-01-02 by reading the tree, no test and no break run by the auditor. RFC 4271 Section 6.1: 'All errors detected while processing the Message Header MUST be indicated by sending the NOTIFICATION message with the Error Code Message Header Error.' No defect found. TestRFC4271MessageHeaderBadLengthIsReported gained a tag comment for RFC4271-6.7-1 alone; its assertions are unchanged. Proven on a running Peer, whose read loop is readAndProcessCoalesced: a bad marker, Length 18 and 0, Length 4097, the minimum of each message type and Type 99 each draw exactly one NOTIFICATION with Error Code 1 before the connection closes, and valid headers draw none. MISSING, and not seen by the earlier verdict: readFrame (session_read.go), the reader of every second inbound connection (incomingCandidate.readFrame) and of the main one with coalescing off. It has its own call to notifyHeaderErr and its own NOTIFICATION for a bad length. Without that call, or with another Error Code there, every test tagged for this row stays green. Smallest test: after Ze's OPEN on a second inbound connection (handlePendingCollision), send a header with a bad marker, and one with Length 4097, and read one NOTIFICATION with Error Code 1 and EOF for each. This row's positive tag on TestRFC8654OverLengthUpdateFollowsRFC4271ErrorHandling would close the length half alone.",
+  "note": "Independent rejudgment 2027-01-02 by reading the tree, no test and no break run by the auditor. RFC 4271 Section 6.1: 'All errors detected while processing the Message Header MUST be indicated by sending the NOTIFICATION message with the Error Code Message Header Error.' No defect found. The gap of the last verdict, readFrame as the reader of a second inbound connection, is closed. After Ze's OPEN on such a connection (handlePendingCollision), a marker with one 0xFE octet, a Length of 18 and an OPEN Length of 4097 each draw exactly one NOTIFICATION with Error Code 1 and then EOF, while the first connection stays in OpenConfirm. The first record removes readFrame's call to notifyHeaderErr, and the second gives its own length NOTIFICATION the OPEN code: the two lines that decide. The main connection with coalescing off uses the same function. Proven before on a running Peer through readAndProcessCoalesced: a bad marker, Length 18 and 0, 4097, the minimum of each message type, and Type 99, with valid headers as the negative. ParseHeader and ValidateLengthWithMax have no other caller on a live session, and an unknown Type on either connection goes to the one handleUnknownType.",
   "requirement_sha": "8bf1bed74edcdf0b",
   "tests": {
     "internal/component/bgp/reactor/rfc4271_header_error_peer_test.go::TestRFC4271MessageHeaderAtTheBoundsIsAccepted": "f4eb87ed215ed53e",
     "internal/component/bgp/reactor/rfc4271_header_error_peer_test.go::TestRFC4271MessageHeaderBadLengthIsReported": "f4eb87ed215ed53e",
     "internal/component/bgp/reactor/rfc4271_header_error_peer_test.go::TestRFC4271MessageHeaderErrorIsReported": "f4eb87ed215ed53e",
     "internal/component/bgp/reactor/rfc4271_header_error_peer_test.go::TestRFC4271UnknownMessageTypeIsReported": "f4eb87ed215ed53e",
-    "internal/component/bgp/reactor/rfc4271_opensent_error_peer_test.go::TestRFC4271OpenSentWellFormedOpenKeepsTheConnection": "e1ab594254365884"
+    "internal/component/bgp/reactor/rfc4271_opensent_error_peer_test.go::TestRFC4271OpenSentWellFormedOpenKeepsTheConnection": "e1ab594254365884",
+    "internal/component/bgp/reactor/rfc4271_second_connection_header_test.go::TestRFC4271SecondConnectionHeaderErrorIsReported": "3dcf02d634808871",
+    "internal/component/bgp/reactor/rfc4271_second_connection_header_test.go::TestRFC4271SecondConnectionOverLengthIsReported": "3dcf02d634808871"
   },
   "units": {
     "internal/component/bgp/reactor/rfc4271_header_error_peer_test.go::TestRFC4271MessageHeaderAtTheBoundsIsAccepted": "164149dbbe2bb723",
     "internal/component/bgp/reactor/rfc4271_header_error_peer_test.go::TestRFC4271MessageHeaderBadLengthIsReported": "b42729aad9526fd7",
     "internal/component/bgp/reactor/rfc4271_header_error_peer_test.go::TestRFC4271MessageHeaderErrorIsReported": "9bc76112384a3dc9",
     "internal/component/bgp/reactor/rfc4271_header_error_peer_test.go::TestRFC4271UnknownMessageTypeIsReported": "792ce391bb1cccf3",
-    "internal/component/bgp/reactor/rfc4271_opensent_error_peer_test.go::TestRFC4271OpenSentWellFormedOpenKeepsTheConnection": "401634b530ec6eaa"
+    "internal/component/bgp/reactor/rfc4271_opensent_error_peer_test.go::TestRFC4271OpenSentWellFormedOpenKeepsTheConnection": "401634b530ec6eaa",
+    "internal/component/bgp/reactor/rfc4271_second_connection_header_test.go::TestRFC4271SecondConnectionHeaderErrorIsReported": "6b9e969407dabe49",
+    "internal/component/bgp/reactor/rfc4271_second_connection_header_test.go::TestRFC4271SecondConnectionOverLengthIsReported": "b2bb78bf0c566321"
   },
-  "verdict": "weak"
+  "verdict": "enforced"
 }

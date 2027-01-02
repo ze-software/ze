@@ -8,8 +8,8 @@
     "internal/component/bgp/message/rfc4760_mp_reach_test.go::TestRFC4760IBGPMPReachCarriesLocalPref": "2197ef7782124199",
     "internal/component/bgp/message/rfc4760_mp_reach_test.go::TestRFC4760IBGPMPReachCarriesLocalPref#2": "2197ef7782124199",
     "internal/component/bgp/message/rfc4760_split_mandatory_send_test.go::TestRFC4760SplitPiecesCarryLocalPref": "ff5d4c708336b0c9",
-    "internal/component/bgp/reactor/rfc4760_session_rails_test.go::TestRFC4760AnnounceRailsCarryLocalPrefTowardInternalPeer": "bdfda29b9423ccbd",
-    "internal/component/bgp/reactor/rfc4760_session_rails_test.go::TestRFC4760RelayCarriesLocalPrefTowardInternalPeer": "bdfda29b9423ccbd",
+    "internal/component/bgp/reactor/rfc4760_session_rails_test.go::TestRFC4760AnnounceRailsCarryLocalPrefTowardInternalPeer": "b1694822cf527e9b",
+    "internal/component/bgp/reactor/rfc4760_session_rails_test.go::TestRFC4760RelayCarriesLocalPrefTowardInternalPeer": "b1694822cf527e9b",
     "internal/component/bgp/rib/rfc4760_commit_mandatory_send_test.go::TestRFC4760CommitCarriesLocalPrefTowardInternalPeer": "734b6a66733b6d3f",
     "internal/component/bgp/wireu/rfc4760_split_mandatory_send_test.go::TestRFC4760RelaySplitPiecesCarryLocalPref": "a216d39ce063a719"
   },

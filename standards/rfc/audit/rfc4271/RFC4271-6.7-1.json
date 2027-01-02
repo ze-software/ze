@@ -1,5 +1,5 @@
 {
-  "note": "Independent rejudgment 2027-01-02 by reading the tree, no test and no break run by the auditor. RFC 4271 Section 6.7: 'However, the Cease NOTIFICATION message MUST NOT be used when a fatal error indicated by this section does exist.' No defect found: each site that answers a Section 6 error sends Code 1 to 5, and each Cease follows a local decision. The gaps of the earlier verdict are closed, and each new record breaks the Error Code of the site it names: readAndProcessCoalesced, readFrame, handleUnknownType, refuseRouteRefreshBadLength, every OPEN refusal on a second connection, which runs the same admitOpen as the first, and the family not negotiated in processValidatedMessage. Header errors, hold timer expiry and FSM errors were proven before. MISSING: two sites that write their own Error Code for an UPDATE error, run by default, and are reached by no test tagged for this row. rfc7606NLRISyntaxAction (session_validation.go) builds the NOTIFICATION for a syntactically wrong NLRI or Withdrawn Routes field (3/10), and ValidateUpdateRFC7606 (message/rfc7606.go) builds the one for an unrecognized well-known attribute (3/2). The tagged UPDATE tests send a malformed or a repeated MP_REACH_NLRI, whose code comes from MPAttributeErrorNotification and rfc7606SessionReset. Cease in place of NotifyUpdateMessage at either missing site leaves every tagged test green. Smallest closure: tag TestSessionRFC4271RetainedUpdateNotifications (rfc4271_session_core4271_test.go), which already reads the exact code of both, and record a break at each site, in two tests if each needs its own record.",
+  "note": "Independent rejudgment 2027-01-02 by reading the tree, no test and no break run by the auditor. RFC 4271 Section 6.7: 'However, the Cease NOTIFICATION message MUST NOT be used when a fatal error indicated by this section does exist.' No defect found: each site that answers a Section 6 error sends Code 1 to 5, and each Cease follows a local decision (administration, collision, prefix limit, an import policy that asks for a teardown, a refused connection). The two sites of the last verdict are closed on a running Peer in Established. An NLRI prefix length of 33, a truncated NLRI field and a truncated Withdrawn Routes field each draw exactly one NOTIFICATION, 3/10 with no Data, before the connection closes, and the record puts Cease in rfc7606NLRISyntaxAction. An unrecognized well-known attribute draws exactly one, 3/2 with the whole attribute as Data, and the record puts Cease in ValidateUpdateRFC7606Peer. The sites were listed again. Header errors: both readers, notifyHeaderErr, handleUnknownType, refuseRouteRefreshBadLength. OPEN errors: validateOpenLocked, and every refusal class on a second connection, which runs the same admitOpen. UPDATE errors: the default reset and the one with a Notification of its own (rfc7606ResetNotification), and the family not negotiated. Hold timer and FSM errors. Each is reached by a tagged test that reads the code on the wire. The positive tests show that the prefix limit, which is a local decision, does send Cease. Limit: several OPEN refusals share one record, which breaks logNotifyErr and not each call.",
   "requirement_sha": "0d1d2cb48444318c",
   "tests": {
     "internal/component/bgp/reactor/rfc4271_established_teardown_peer_test.go::TestRFC4271EstablishedUpdateErrorReleasesTheConnection": "21d1d90d68c4aef0",
@@ -13,6 +13,8 @@
     "internal/component/bgp/reactor/rfc4271_opensent_error_peer_test.go::TestRFC4271OpenSentErrorReleasesTheConnection": "e1ab594254365884",
     "internal/component/bgp/reactor/rfc4271_prefix_limit_cease_peer_test.go::TestRFC4271PrefixLimitTeardownSendsCease": "72015425029b77f9",
     "internal/component/bgp/reactor/rfc4271_test.go::TestRFC4271UpdateErrorReportedAsUpdateMessageError": "9d4701bba220c41f",
+    "internal/component/bgp/reactor/rfc4271_update_error_cease_peer_test.go::TestRFC4271UnrecognizedWellKnownAttributeDrawsNoCease": "391afcefe6580a2d",
+    "internal/component/bgp/reactor/rfc4271_update_error_cease_peer_test.go::TestRFC4271UpdateFieldSyntaxErrorDrawsNoCease": "391afcefe6580a2d",
     "internal/component/bgp/reactor/rfc7313_error_scope_test.go::TestRouteRefreshBadLengthWithoutCapability70": "83ee38acb93868ca",
     "internal/component/bgp/reactor/rfc8654_bad_length_session_test.go::TestRFC8654OverLengthUpdateFollowsRFC4271ErrorHandling": "9b23701411b9b4e3",
     "internal/component/bgp/reactor/session_bfd_strict_test.go::TestSessionBFDStrictSecondOpenIsAnFSMErrorOnTheWire": "d32b8f241edee5cc",
@@ -31,11 +33,13 @@
     "internal/component/bgp/reactor/rfc4271_opensent_error_peer_test.go::TestRFC4271OpenSentErrorReleasesTheConnection": "853449b49fd69683",
     "internal/component/bgp/reactor/rfc4271_prefix_limit_cease_peer_test.go::TestRFC4271PrefixLimitTeardownSendsCease": "08394b42a3ee39a7",
     "internal/component/bgp/reactor/rfc4271_test.go::TestRFC4271UpdateErrorReportedAsUpdateMessageError": "6972ef49d998a051",
+    "internal/component/bgp/reactor/rfc4271_update_error_cease_peer_test.go::TestRFC4271UnrecognizedWellKnownAttributeDrawsNoCease": "d15a6e245e4969c2",
+    "internal/component/bgp/reactor/rfc4271_update_error_cease_peer_test.go::TestRFC4271UpdateFieldSyntaxErrorDrawsNoCease": "a2a3c192869b6e48",
     "internal/component/bgp/reactor/rfc7313_error_scope_test.go::TestRouteRefreshBadLengthWithoutCapability70": "4a4b1ca300f6df25",
     "internal/component/bgp/reactor/rfc8654_bad_length_session_test.go::TestRFC8654OverLengthUpdateFollowsRFC4271ErrorHandling": "9b47f33b1290634c",
     "internal/component/bgp/reactor/session_bfd_strict_test.go::TestSessionBFDStrictSecondOpenIsAnFSMErrorOnTheWire": "b29ba6fed1414d29",
     "internal/component/bgp/reactor/session_prefix_test.go::TestPrefixExceedTeardown": "8205dd2009470929",
     "internal/component/bgp/reactor/session_test.go::TestSessionNonNegotiatedMPFamilyNotification": "e3160979405890ac"
   },
-  "verdict": "weak"
+  "verdict": "enforced"
 }

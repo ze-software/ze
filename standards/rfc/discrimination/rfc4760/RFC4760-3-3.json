@@ -67,6 +67,17 @@
   },
   {
     "rid": "RFC4760-3-3",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/reactor/rfc4760_session_rails_test.go::TestRFC4760StoredReplayCarriesOriginAndASPath",
+    "unit-sha": "7cc30954316d9e10",
+    "claim-sha": "57c31b07e02cf40e",
+    "route": "mutant",
+    "producer": "internal/component/bgp/plugins/adj_rib_in/compact_attributes.go::copyBaseAttributes",
+    "producer-sha": "997a309a3f6469fc",
+    "break": "line 74: \"code == attribute.AttrMPReachNLRI\" -\u003e \"code == attribute.AttrMPReachNLRI || code == attribute.AttrOrigin\""
+  },
+  {
+    "rid": "RFC4760-3-3",
     "polarity": "negative",
     "unit": "internal/component/bgp/rib/rfc4760_commit_mandatory_send_test.go::TestRFC4760CommitCarriesOriginAndASPath",
     "unit-sha": "c29ed6b4ccfe1031",

@@ -1,19 +1,23 @@
 {
-  "note": "Independent rejudgment 2027-01-02 by reading the tree, no test and no break run by the auditor. RFC 4271 Section 6.1 lists the bad lengths and says: 'then the Error Subcode MUST be set to Bad Message Length. The Data field MUST contain the erroneous Length field.' No defect found. TestRFC4271MessageHeaderBadLengthIsReported gained a tag comment for RFC4271-6.7-1 alone. Proven on a running Peer, whose read loop is readAndProcessCoalesced: each condition of the list draws exactly one NOTIFICATION 1/2 whose Data is the received Length, and each bound itself is accepted (19, 21, 23, 29 and 4096). The length rules are in ValidateLengthWithMax and ParseHeader, which both readers share. MISSING, and not seen by the earlier verdict: readFrame (session_read.go), the reader of every second inbound connection and of the main one with coalescing off. It writes the subcode and the Data of its own NOTIFICATION, and has its own call to notifyHeaderErr for a Length below 19. Another subcode or an empty Data there leaves every test tagged for this row green. Two tests of other rows read 1/2 and the Length from readFrame for Length 4097: TestRFC8654OverLengthUpdateFollowsRFC4271ErrorHandling and TestRFC8654ReceiveLimitFollowsLocalOPEN. TestHandlePendingCollisionOversizedLength drives the second connection and does not check what it drains. Smallest closure: this row's positive tag on the first of them, with a record that breaks the Data in readFrame, and a header of Length 18 on a second inbound connection, which must draw 1/2 with Data 00 12.",
+  "note": "Independent rejudgment 2027-01-02 by reading the tree, no test and no break run by the auditor. RFC 4271 Section 6.1 lists the bad lengths and says: 'then the Error Subcode MUST be set to Bad Message Length. The Data field MUST contain the erroneous Length field.' No defect found. The gap of the last verdict, readFrame as the reader of a second inbound connection, is closed. There a Length of 18 draws exactly one NOTIFICATION 1/2 with Data 00 12, and an OPEN Length of 4097 draws one with Data 10 01, each before EOF. The first record hands notifyHeaderErr a zero Length and the second removes the Data that readFrame writes, so both lines that decide the field are broken. Proven before on a running Peer through readAndProcessCoalesced: each condition of the list draws 1/2 with the received Length, and each bound itself is accepted (19, 21, 23, 29 and 4096). The rules for each type are in ValidateLengthWithMax and ParseHeader, which both readers share, so the two lengths on the second connection, one for each of its two reports, are enough.",
   "requirement_sha": "8222155ddc1cdd7d",
   "tests": {
     "internal/component/bgp/reactor/rfc4271_header_bounds_peer_test.go::TestRFC4271MessageHeaderAtTheUpperBoundsIsAccepted": "22d87ffac268e24e",
     "internal/component/bgp/reactor/rfc4271_header_error_peer_test.go::TestRFC4271MessageHeaderAtTheBoundsIsAccepted": "f4eb87ed215ed53e",
     "internal/component/bgp/reactor/rfc4271_header_error_peer_test.go::TestRFC4271MessageHeaderBadLengthIsReported": "f4eb87ed215ed53e",
     "internal/component/bgp/reactor/rfc4271_header_error_peer_test.go::TestRFC4271MessageHeaderErrorIsReported": "f4eb87ed215ed53e",
-    "internal/component/bgp/reactor/rfc4271_opensent_error_peer_test.go::TestRFC4271OpenSentWellFormedOpenKeepsTheConnection": "e1ab594254365884"
+    "internal/component/bgp/reactor/rfc4271_opensent_error_peer_test.go::TestRFC4271OpenSentWellFormedOpenKeepsTheConnection": "e1ab594254365884",
+    "internal/component/bgp/reactor/rfc4271_second_connection_header_test.go::TestRFC4271SecondConnectionHeaderErrorIsReported": "3dcf02d634808871",
+    "internal/component/bgp/reactor/rfc4271_second_connection_header_test.go::TestRFC4271SecondConnectionOverLengthIsReported": "3dcf02d634808871"
   },
   "units": {
     "internal/component/bgp/reactor/rfc4271_header_bounds_peer_test.go::TestRFC4271MessageHeaderAtTheUpperBoundsIsAccepted": "2af3035c52293def",
     "internal/component/bgp/reactor/rfc4271_header_error_peer_test.go::TestRFC4271MessageHeaderAtTheBoundsIsAccepted": "164149dbbe2bb723",
     "internal/component/bgp/reactor/rfc4271_header_error_peer_test.go::TestRFC4271MessageHeaderBadLengthIsReported": "b42729aad9526fd7",
     "internal/component/bgp/reactor/rfc4271_header_error_peer_test.go::TestRFC4271MessageHeaderErrorIsReported": "9bc76112384a3dc9",
-    "internal/component/bgp/reactor/rfc4271_opensent_error_peer_test.go::TestRFC4271OpenSentWellFormedOpenKeepsTheConnection": "401634b530ec6eaa"
+    "internal/component/bgp/reactor/rfc4271_opensent_error_peer_test.go::TestRFC4271OpenSentWellFormedOpenKeepsTheConnection": "401634b530ec6eaa",
+    "internal/component/bgp/reactor/rfc4271_second_connection_header_test.go::TestRFC4271SecondConnectionHeaderErrorIsReported": "6b9e969407dabe49",
+    "internal/component/bgp/reactor/rfc4271_second_connection_header_test.go::TestRFC4271SecondConnectionOverLengthIsReported": "b2bb78bf0c566321"
   },
-  "verdict": "weak"
+  "verdict": "enforced"
 }

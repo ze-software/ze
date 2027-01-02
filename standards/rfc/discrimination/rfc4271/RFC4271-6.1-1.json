@@ -53,5 +53,27 @@
     "producer": "internal/component/bgp/reactor/session_handlers.go::handleOpen",
     "producer-sha": "45b04fd61eb6c854",
     "break": "line 60: \"return admitted.advance()\" -\u003e \"s.logNotifyErr(s.Conn(), message.NotifyMessageHeader, 0, nil); s.closeConn(); _ = admitted; return ErrInvalidMessage\""
+  },
+  {
+    "rid": "RFC4271-6.1-1",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/reactor/rfc4271_second_connection_header_test.go::TestRFC4271SecondConnectionHeaderErrorIsReported",
+    "unit-sha": "2bb7cedebbe6874d",
+    "claim-sha": "9cf09a2984370471",
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/session_read.go::readFrame",
+    "producer-sha": "fa3ccb097283dad1",
+    "break": "line 104: \"s.notifyHeaderErr(conn, buf.Buf[:message.HeaderLen], err)\" -\u003e \"_ = conn\""
+  },
+  {
+    "rid": "RFC4271-6.1-1",
+    "polarity": "positive",
+    "unit": "internal/component/bgp/reactor/rfc4271_second_connection_header_test.go::TestRFC4271SecondConnectionOverLengthIsReported",
+    "unit-sha": "def73fe4fb5e07ea",
+    "claim-sha": "85075fdb66243b58",
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/session_read.go::readFrame",
+    "producer-sha": "fa3ccb097283dad1",
+    "break": "line 119: \"message.NotifyMessageHeader\" -\u003e \"message.NotifyOpenMessage\""
   }
 ]

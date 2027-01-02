@@ -4,6 +4,8 @@
 // Related: peer_rib_routes.go -- buildQueuedRoutesUpdate, the queued rail
 // Related: forward_local_pref.go -- applyFactsLocalPref, the LOCAL_PREF of the three relay rails
 // Related: rfc7947_stale_offer_test.go -- heldRoute, a received route that is offered again
+// Related: replay_live_octets_test.go -- storedByAdjRIBIn, a received route that is stored
+// Related: ../plugins/adj_rib_in/compact_attributes.go -- copyBaseAttributes, what a stored route keeps
 
 package reactor
 
@@ -27,6 +29,8 @@ import (
 const (
 	railsPrefix  = "2001:db8:7::/64"
 	railsNextHop = "2001:db8:1::1"
+	// replayLocal is Ze's own address on the session that a stored route is replayed to.
+	replayLocal = "2001:db8:2::1"
 )
 
 // railsNLRI is railsPrefix on the wire.
@@ -164,9 +168,19 @@ func TestRFC4760AnnounceRailsCarryLocalPrefTowardInternalPeer(t *testing.T) {
 	}
 }
 
-// relayedRoute relays an IPv6 route that the external peer AS 65001 sent, with
-// ORIGIN INCOMPLETE and no LOCAL_PREF, to a neighbor of AS peerAS. It answers the
-// attributes of the UPDATE that rail puts on the neighbor's connection.
+// railsReceived answers the UPDATE body in which the external peer AS 65001 sent the
+// route, with ORIGIN INCOMPLETE and no LOCAL_PREF.
+func railsReceived(t *testing.T) []byte {
+	t.Helper()
+	reach, _ := prePolicyRailMPReach(family.IPv6Unicast, netip.MustParseAddr(railsNextHop).AsSlice(), railsNLRI)
+	received := prePolicyRailBody(nil, reach,
+		makeAttr(0x40, byte(attribute.AttrOrigin), []byte{byte(attribute.OriginIncomplete)}), prePolicyRailPath)
+	require.NotContains(t, attributesOnce(t, received), attribute.AttrLocalPref, "precondition: the source sent no LOCAL_PREF")
+	return received
+}
+
+// relayedRoute relays the route of railsReceived to a neighbor of AS peerAS. It
+// answers the attributes of the UPDATE that rail puts on the neighbor's connection.
 //
 // On the rail "stale" the first send is followed by a change of export policy and an
 // offer of the route at stale level 2, and the answer is that second send. Ze's
@@ -177,10 +191,7 @@ func TestRFC4760AnnounceRailsCarryLocalPrefTowardInternalPeer(t *testing.T) {
 // a neighbor that advertised LLGR (staleFilterAnswer).
 func relayedRoute(t *testing.T, rail string, peerAS uint32) map[attribute.AttributeCode][]byte {
 	t.Helper()
-	reach, _ := prePolicyRailMPReach(family.IPv6Unicast, netip.MustParseAddr(railsNextHop).AsSlice(), railsNLRI)
-	received := prePolicyRailBody(nil, reach,
-		makeAttr(0x40, byte(attribute.AttrOrigin), []byte{byte(attribute.OriginIncomplete)}), prePolicyRailPath)
-	require.NotContains(t, attributesOnce(t, received), attribute.AttrLocalPref, "precondition: the source sent no LOCAL_PREF")
+	received := railsReceived(t)
 	neighbor := func(s *PeerSettings) { s.PeerAS = peerAS }
 	if rail != "stale" {
 		return attributesOnce(t, holdReceivedRoute(t, rail, family.IPv6Unicast, railsNLRI, received, neighbor, nil).sent)
@@ -225,6 +236,74 @@ func TestRFC4760RelayCarriesOriginAndASPath(t *testing.T) {
 				assert.Equal(t, []byte{byte(attribute.OriginIncomplete)}, sent[attribute.AttrOrigin], "ORIGIN as received")
 			})
 		}
+	}
+}
+
+// replayedRoute gives the route of railsReceived to bgp-adj-rib-in, and then replays
+// what it stored to a neighbor of AS peerAS that was sent nothing before, as Ze does
+// for a neighbor that comes up later. It answers the attributes of the one UPDATE on
+// the neighbor's connection. Ze's end of that session is replayLocal, which a policy
+// with no next hop of its own puts into the route toward an external neighbor.
+func replayedRoute(t *testing.T, peerAS uint32) map[attribute.AttributeCode][]byte {
+	t.Helper()
+	f := ownershipRailNew(t, nil)
+	f.source.recvCtxID = f.ctxID
+	f.source.settings.GlobalLocalAS = 65000
+	f.source.refreshForwardFacts()
+	peer := f.destination
+	peer.settings.GlobalLocalAS, peer.settings.PeerAS = 65000, peerAS
+	peer.settings.LocalAddress = netip.MustParseAddr(replayLocal)
+	// RFC 8212 Section 3: an external neighbor is sent nothing without an export policy.
+	peer.settings.ExportPolicy = mustPolicy(t, nil, routepolicy.FinalAccept)
+	peer.negotiated.Load().families[family.IPv6Unicast] = true
+	peer.session.negotiated = forwardFixtureNegotiation(peer)
+	peer.refreshForwardFacts()
+
+	routes := storedByAdjRIBIn(t, f.ctxID, railsReceived(t))
+	require.Len(t, routes, 1, "precondition: the store holds the route")
+	_, _, _, kept := attribute.AttrFind(routes[0].Attr, attribute.AttrMPReachNLRI)
+	require.False(t, kept, "precondition: the store keeps its own copy, without MP_REACH_NLRI")
+	routes[0].SourcePolicyEpoch = f.source.sourcePolicyEpoch.Load()
+	require.Empty(t, f.conn.written(), "precondition: the neighbor was sent nothing")
+
+	api := &reactorAPIAdapter{r: f.r}
+	require.NoError(t, api.RelayStoredRoute(peer.Settings().Address, routes, plugin.OperatorSender()))
+	forwardSocketBarrier(t, f.r)
+	bodies := updateBodies(t, f.conn.written())
+	require.Len(t, bodies, 1, "the replay is one UPDATE")
+	return attributesOnce(t, bodies[0])
+}
+
+// TestRFC4760StoredReplayCarriesOriginAndASPath replays a route that bgp-adj-rib-in
+// stored. The store keeps a copy of the received attributes that leaves some out by
+// their type code, and the UPDATE is built again from that copy.
+//
+// RFC 4760 Section 3: "An UPDATE message that carries the MP_REACH_NLRI MUST also
+// carry the ORIGIN and the AS_PATH attributes (both in EBGP and in IBGP
+// exchanges)."
+//
+// VALIDATES: spec-rfc-weak-verdict-proof-gaps AC-12: each neighbor is sent the
+// received ORIGIN INCOMPLETE. The external one is sent Ze's AS, then the received
+// path, and the internal one the received path.
+// PREVENTS: the store leaving one of the two attributes out, so that only a neighbor
+// that comes up later is sent the route without it.
+//
+// RFC requirement: RFC4760-3-3 positive -- an IPv6 route received with ORIGIN INCOMPLETE and AS_PATH 65001, stored by bgp-adj-rib-in and replayed from that store through RelayStoredRoute to a neighbor that was sent nothing before, leaves in MP_REACH_NLRI with ORIGIN INCOMPLETE and with AS_PATH 65000 65001 on eBGP or 65001 on iBGP, each once.
+func TestRFC4760StoredReplayCarriesOriginAndASPath(t *testing.T) {
+	for name, neighbor := range map[string]struct {
+		peerAS  uint32
+		path    []byte
+		nextHop string
+	}{
+		"internal": {65000, asSequence4(65001), railsNextHop},
+		"external": {65003, asSequence4(65000, 65001), replayLocal},
+	} {
+		t.Run(name, func(t *testing.T) {
+			sent := replayedRoute(t, neighbor.peerAS)
+			require.Equal(t, mpReachIPv6Attr(t, railsNLRI, neighbor.nextHop)[3:], sent[attribute.AttrMPReachNLRI], "the route")
+			assert.Equal(t, neighbor.path, sent[attribute.AttrASPath], "AS_PATH")
+			assert.Equal(t, []byte{byte(attribute.OriginIncomplete)}, sent[attribute.AttrOrigin], "ORIGIN as received")
+		})
 	}
 }
 

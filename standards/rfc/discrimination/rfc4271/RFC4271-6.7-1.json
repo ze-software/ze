@@ -163,5 +163,27 @@
     "producer": "internal/component/bgp/reactor/session_read.go::processValidatedMessage",
     "producer-sha": "503fd43b6191696b",
     "break": "line 614: \"message.NotifyUpdateMessage\" -\u003e \"message.NotifyCease\""
+  },
+  {
+    "rid": "RFC4271-6.7-1",
+    "polarity": "negative",
+    "unit": "internal/component/bgp/reactor/rfc4271_update_error_cease_peer_test.go::TestRFC4271UnrecognizedWellKnownAttributeDrawsNoCease",
+    "unit-sha": "5024013c915283d3",
+    "claim-sha": "bc4be0c81f3eb578",
+    "route": "mutant",
+    "producer": "internal/component/bgp/message/rfc7606.go::ValidateUpdateRFC7606Peer",
+    "producer-sha": "84acfd4d650cda57",
+    "break": "line 454: \"NotifyUpdateMessage\" -\u003e \"NotifyCease\""
+  },
+  {
+    "rid": "RFC4271-6.7-1",
+    "polarity": "negative",
+    "unit": "internal/component/bgp/reactor/rfc4271_update_error_cease_peer_test.go::TestRFC4271UpdateFieldSyntaxErrorDrawsNoCease",
+    "unit-sha": "822dbbf5db6d6e05",
+    "claim-sha": "0898aaf3b1fdf9b7",
+    "route": "mutant",
+    "producer": "internal/component/bgp/reactor/session_validation.go::rfc7606NLRISyntaxAction",
+    "producer-sha": "b93563d4d8431b5c",
+    "break": "line 815: \"message.NotifyUpdateMessage\" -\u003e \"message.NotifyCease\""
   }
 ]
