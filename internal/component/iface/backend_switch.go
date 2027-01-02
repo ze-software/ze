@@ -130,6 +130,12 @@ func replaceBackend(name string) (removed bool, err error) {
 	return removed, LoadBackend(name)
 }
 
+// clearMonitorFailure withdraws codeDoctorIfaceMonitor. Each start of a monitor that succeeds
+// after the one of a commit failed MUST call it.
+func clearMonitorFailure() {
+	report.ClearWarning(reportSourceIface, codeDoctorIfaceMonitor, monitorSubject)
+}
+
 // watchLinksOf starts the monitor of b, whose monitor MUST NOT run. VPP that does not answer yet
 // gets it when it connects (reconcileOnVPPEvent). Any other failure does not fail the commit,
 // whose interfaces can be made without it, and ze doctor says what Ze does not hear.
@@ -143,7 +149,7 @@ func watchLinksOf(b Backend) {
 	}
 	err := b.StartMonitor(eb)
 	if err == nil {
-		report.ClearWarning(reportSourceIface, codeDoctorIfaceMonitor, monitorSubject)
+		clearMonitorFailure()
 		return
 	}
 	if errors.Is(err, ErrBackendNotReady) {

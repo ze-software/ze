@@ -3080,6 +3080,7 @@ func reconcileOnVPPEvent(activeCfg *atomic.Pointer[ifaceConfig], reloadBackend b
 		for attempt := range 3 {
 			monErr = b.StartMonitor(eb)
 			if monErr == nil {
+				clearMonitorFailure()
 				break
 			}
 			if errors.Is(monErr, ErrBackendNotReady) {
@@ -3103,6 +3104,7 @@ func reconcileOnVPPEvent(activeCfg *atomic.Pointer[ifaceConfig], reloadBackend b
 			if retryErr := b.StartMonitor(eb); retryErr != nil {
 				log.Warn("iface monitor retry after vpp apply", "code", codeDoctorIfaceVPPRestore, "err", retryErr)
 			} else {
+				clearMonitorFailure()
 				monStarted = true
 			}
 		}

@@ -158,6 +158,9 @@ func TestTheMonitorEndsBeforeItsBackendCloses(t *testing.T) {
 			})
 			require.NoError(t, LoadBackend(vppBackendName))
 			require.NoError(t, made[0].StartMonitor(nil))
+			report.ResetForTest()
+			t.Cleanup(report.ResetForTest)
+			report.RaiseWarningFix(reportSourceIface, codeDoctorIfaceMonitor, monitorSubject, "an earlier commit could not start it", "restart ze")
 
 			tc.close(t)
 
@@ -165,6 +168,7 @@ func TestTheMonitorEndsBeforeItsBackendCloses(t *testing.T) {
 			if tc.watched {
 				require.Len(t, made, 2)
 				assert.True(t, made[1].running, "the monitor of the new backend runs")
+				assert.Empty(t, report.Warnings(), "ze doctor still says that nothing is heard")
 			}
 		})
 	}
