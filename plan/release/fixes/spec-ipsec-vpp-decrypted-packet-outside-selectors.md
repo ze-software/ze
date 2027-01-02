@@ -278,7 +278,7 @@ The design proposes the name of the counter, its metric, and whether Ze also wri
 
 After the repair the same rows cite the checks of AC-2 to AC-4, and each new RFC tag needs its discrimination record.
 
-**A sentence in another spec.** `plan/release/fixes/spec-ipsec-forward-entry-hides-another-tunnel.md`, "Documents departed from", says: "On VPP each decrypted packet that its SA names passes the inbound lookup, by a decision of Thomas of 2026-11-20". As read, each decrypted packet passes, also one that its SA does not name, and the decision was about packets in the clear. An earlier sentence there, "Ze still drops a source that no SA of the sender names (row 9)", holds for Linux only, as read. The session of that spec corrects both once the proof exists. This spec does not edit it.
+**A sentence in another spec.** `spec-ipsec-forward-entry-hides-another-tunnel` is closed. Its final text, in the git history, no longer says that VPP passes a decrypted packet because its SA names it. It says that nobody has shown that VPP compares the two. Its sentence "Ze still drops a source that no SA of the sender names (row 9)" holds for Linux only, as read.
 
 ### Public Pages
 | Surface | Page, or `none: <search run>` | What the fix makes wrong or missing |

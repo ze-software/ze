@@ -57,7 +57,7 @@ Recovery after compaction: `.claude/rules/post-compaction.md`.
 
 - [ ] `ai/doors/system.md`, `internal/component/ike/README.md`, `docs/architecture/ike/README.md`
 - [ ] `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md` - Facts, "Transit traffic", "On VPP, the inbound cleartext verdict"
-- [ ] `plan/release/fixes/spec-ipsec-forward-entry-hides-another-tunnel.md` - "Each packet"
+- [ ] `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md` - Decisions, "The entry has one optional template on Linux". The table "Each packet" of the closed `spec-ipsec-forward-entry-hides-another-tunnel` is in the git history, and its row 8 is this defect
 - [ ] RFC 4301 Section 5.2, steps 2 and 3b: what arrives unprotected on the unprotected side is judged by the inbound SPD
 
 ## Current Behavior

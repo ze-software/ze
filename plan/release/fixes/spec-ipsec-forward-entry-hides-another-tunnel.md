@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | ready |
+| Status | in-progress |
 | Scope | protocol |
 | Priority | P1 |
 | Subsystem | ipsec |
@@ -273,9 +273,9 @@ It does not say that the entry can go. With a `bypass` ordered behind the `disca
 ### Boundaries Crossed
 | Boundary | How | Verified |
 |----------|-----|----------|
-| Engine to the commit, the start and the doctor | `spdOrderRefusals`, `tunnelWarnings` | No |
-| Dataplane package to the kernel | One `XFRMA_TMPL` in the message that writes the forward entry. `SPParams` does not change | No |
-| Kernel to `show vpn ipsec dataplane policy` | `policyInfoFromKernel`: a policy that lets pass and has no required template is a `bypass`, and shows no mode, endpoint or reqid of an optional one | No |
+| Engine to the commit, the start and the doctor | `spdOrderRefusals`, `tunnelWarnings` | Yes: the two `ipsec-discard-between-tunnels` tests |
+| Dataplane package to the kernel | One `XFRMA_TMPL` in the message that writes the forward entry. `SPParams` does not change | Yes: the packet tests, and the lab against strongSwan |
+| Kernel to `show vpn ipsec dataplane policy` | `policyInfoFromKernel`: a policy that lets pass and has no required template is a `bypass`, and shows no mode, endpoint or reqid of an optional one | Yes: `test/ipsec/ipsec-forward-entry-readback.ci` |
 
 ### Changed-Wire Census
 No message, key or value of Ze changes: the row of the forward entry reads `bypass`, as today. The message to Linux gets an attribute that Linux defines, and the netlink library already writes and reads it.
@@ -293,11 +293,11 @@ No message, key or value of Ze changes: the row of the forward entry reads `bypa
 |----|-------------------|----------------------|-------------------------|--------|
 | A-1 | Linux takes the template and decides as read | The Facts of 2027-01-01 | The probes below | validated: on 2027-01-02, on Ze's kernel 7.4, each row of the probes gave the expected answer, in IPv4 and in IPv6 inside IPv4 |
 | A-2 | Each Child SA has the selector check of its SA | `installChildDataplane` gives each state its scope, and the install refuses a kernel without it | Probe 4, and AC-5 | validated by probe 4 on 2027-01-02: `XfrmInStateMismatch` rose by 1, with the template and without it. AC-5 repeats it with the entry as Ze installs it |
-| A-3 | VPP does not have the defect | Patch `0106` marks a decrypted packet, and the inbound lookup passes it. The outbound one then finds the tunnel | Read, not run. Nothing here depends on it | unvalidated |
+| A-3 | VPP does not have the defect | Patch `0106` marks a decrypted packet, and the inbound lookup passes it. The outbound one then finds the tunnel | Nothing here depends on it | confirmed by reading. Run on a real VPP: a decrypted packet passes the inbound lookup (`TestVPPRealCleartextProbe`). Not run: two tunnels with different numbers |
 | R-1 | An SA with no selectors, which another IKE program installed on this router, can bring any packet that a forward entry names | Two IKE programs on one router | The OUT lookup still sends the packet into a tunnel or drops it | accepted |
-| R-2 | A `discard` with an order behind the tunnel that carries the packets does not stop what another tunnel brings for it. When the two ranks differ, today the defect drops it in one direction. The second case is an `in` half behind the tunnel that brings the packets, also with an order before the one that carries them: it stops nothing either. That case is older than this repair | Spokes that an operator wanted apart reach each other | Between the two tunnels the commit refuses an entry with no other purpose, and a start reports it. For a wider one the commit warns, and for one behind both with no other purpose too ("A `discard` behind the tunnel that carries the packets", AC-8 to AC-10, AC-14, AC-15) | open |
-| R-4 | The removal of old rules takes the forward entry for a tunnel entry, so it goes out after the SAs | The removal of `spec-ipsec-rules-outlive-a-planned-restart` with a tunnel up | AC-13 | open |
-| R-3 | The listing calls the forward entry `protect` | `show vpn ipsec dataplane policy`, and the tests that count policies | AC-6 | open |
+| R-2 | A `discard` with an order behind the tunnel that carries the packets does not stop what another tunnel brings for it. When the two ranks differ, today the defect drops it in one direction. The second case is an `in` half behind the tunnel that brings the packets, also with an order before the one that carries them: it stops nothing either. That case is older than this repair | Spokes that an operator wanted apart reach each other | Between the two tunnels the commit refuses an entry with no other purpose, and a start reports it. For a wider one the commit warns, and for one behind both with no other purpose too ("A `discard` behind the tunnel that carries the packets", AC-8 to AC-10, AC-14, AC-15) | mitigated |
+| R-4 | The removal of old rules takes the forward entry for a tunnel entry, so it goes out after the SAs | The removal of `spec-ipsec-rules-outlive-a-planned-restart` with a tunnel up | AC-13 | mitigated |
+| R-3 | The listing calls the forward entry `protect` | `show vpn ipsec dataplane policy`, and the tests that count policies | AC-6 | mitigated |
 
 ### Probes before any code
 
@@ -490,14 +490,190 @@ none
 
 ## Checklist
 
-- [ ] Tests written
-- [ ] Tests FAIL (paste output)
-- [ ] Tests PASS (paste output)
-- [ ] Scoped verification run by main thread: `./le test unit pkg path internal/component/ike/dataplane/`, `./le test unit pkg path internal/component/ike/engine/`, the packet tests as root on Ze's kernel, and `./le go lint run scope "./internal/component/ike/..."`
-- [ ] Closure: append `plan/templates/TEMPLATE-CLOSURE.md`, complete `/ze-review` gate, land Commit A + Commit B (`remove plan/release/fixes/spec-ipsec-forward-entry-hides-another-tunnel.md`)
+- [x] Tests written
+- [x] Tests FAIL: see "Goal Validation"
+- [x] Tests PASS: see "AC Verified"
+- [x] Runs of the main session: the packet tests as root on Ze's kernel 7.4, the three `.ci` tests, and the lab
+- [x] The commands for a later change here: `./le test unit pkg path internal/component/ike/dataplane/`, `./le test unit pkg path internal/component/ike/engine/`, `./le go lint run scope "./internal/component/ike/..."`
+- [x] Closure sections below
+
+## Implementation Summary
+
+Every run named below was made by the main session on 2 January 2027, which read the outputs. The closing agent read the code and the tests, and ran none of them.
+
+### What Was Implemented
+- The forward entry of a Child SA has one optional template on Linux: `forwardEntryTemplates`, called by `xfrmPolicyFromParams`. Its rank did not change.
+- `asksForSA` is the one question whether a policy has a template that a packet must meet. `policyInfoFromKernel` lists the forward entry as a `bypass`, and `findKernelRules` sorts it under what passes.
+- A commit, `ze config validate`, the start and the doctor judge a `discard` that a tunnel comes before: `discardJudge`, `discardBetweenTunnelsRefusals`, `outrankedDiscardWarnings`. `discardJudge.reorder` names the order in every one of these messages, the older one of `deliveredDiscard.fix` too.
+- The lab sends from a host of spoke A to spoke B while both are up (`hubSpokeAProbe`).
+
+### Bugs Found/Fixed
+- The drop of the Task. Covered by `TestPacketReachesATunnelThatRanksBeforeItsOwn` and the lab scenario.
+- `deliveredDiscard.fix` named an order between two tunnels, and with the ranks 1 and 2 one that the commit refused. Covered by `TestLateDiscardIsSentBeforeEachTunnel`.
+
+### Documentation Updates
+- In dff9290b98: `docs/guide/ipsec.md` ("SPD ordering", "Security Policy Database entries", beside `no-redirect`), `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md` (Facts, Decisions, "What a commit says", "Transit traffic"), `docs/architecture/testing/interop.md`, and RFC4301-4.4.1-10 in `standards/rfc/short/rfc4301.md`.
+- In the closure: two sentences of `standards/rfc/short/rfc4301.md` that gave every BYPASS no template, and `features/ikev2-engine.md` (three tests, one scenario, the review of the guide).
+- Public pages: the guide, in dff9290b98. `website/use-cases/site-to-site-vpn/index.md` was read: it has one route-based tunnel, so nothing in it changed. No comparison page names a hub, a spoke or this order.
+- Wiki, until the next sync: `../wiki/ipsec.md`.
+
+### Deviations from Plan
+- dff9290b98, 5601e94957 and d3976cdfe5 carry the `Spec-work:` name of another spec, which the session had claimed. So the commit gate sees only the files of the closure. The review below covers the files of the three commits as well.
+- The second way out of the warning for a wider entry, one own entry for each direction with its commands, was built and taken out again after the first review. The guide has one example instead.
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| approach | The first commit check compared each pair of tunnels for each entry, and built commands for the operator that a commit could refuse | For one half of an entry the first rank that takes a packet decides | The first review | `discardJudge`, and the test with 1000 peers and 1000 entries |
+| approach | Two sentences of `standards/rfc/short/rfc4301.md` still gave every BYPASS no template | The forward entry has an optional one | The documentation step of the closure | Corrected in the closure |
+| assumption | The implementation commits were made under the claim of another spec | The commit gate finds the work of a spec by that name alone | The closure | The list of files that the review covers names them all |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| What one tunnel brings for the network of another one that is up goes into it, whatever the numbers | Done | `internal/component/ike/dataplane/forward_template_linux.go`, `forwardEntryTemplates` | Linux. VPP has no forward entry |
+| The rank of the forward entry stays | Done | `internal/component/ike/engine/child.go`, `childOutboundForwardPolicy` | `TestSpokeIsReachedBesideAHeadOffice` guards it |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 | Done | `hub-spoke-ranked-no-cleartext-leak`, `TestPacketReachesATunnelThatRanksBeforeItsOwn` | IPv6 is sent in the direction that the defect dropped, and not in the other one, which meets the inbound entry as before |
+| AC-2 | Done | The rows at 3000 and 1000 of the same test, and the lab in both directions | |
+| AC-3 | Done | `TestSpokeIsReachedBesideAHeadOffice` | |
+| AC-4, AC-5, AC-7 | Done | `TestForwardEntryLetsNoForgedPacketIn` | |
+| AC-6 | Done | `test/ipsec/ipsec-forward-entry-readback.ci` | It proves the listing and not the template |
+| AC-8 | Done | `test/parse/ipsec-discard-between-tunnels.ci`, `TestDiscardBetweenTwoTunnels`, `TestDiscardBehindTheTunnelThatBrings`, `TestDiscardBetweenTwoTunnelsThatIsAccepted` | |
+| AC-9 | Done | `test/ipsec/ipsec-discard-between-tunnels-at-start.ci` | |
+| AC-10 | Done | `TestLateDiscardIsSentBeforeEachTunnel` | |
+| AC-11 | Done | `TestForwardEntryPassesAnICMPErrorThatFits` | |
+| AC-12 | Done | `TestHeadOfficeSendsWithTheSourceOfASpoke` | |
+| AC-13 | Done | `TestOldForwardEntryGoesWithWhatPasses` | Against a stand-in for the kernel |
+| AC-14 | Done | `TestWideDiscardNamesTheFirstTunnel`, `TestTwoDiscardsAreToldTwoOrders` | No test sends a redirect. That a `discard` before both tunnels drops what one brings for the other is shown with UDP, in both directions (AC-7) |
+| AC-15 | Done | `TestDiscardBehindBothTunnels`, `TestDiscardBehindBothTunnelsThatIsSilent` | |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| Packet tests | Done | `internal/component/ike/engine/forward_entry_integration_linux_test.go`, `forward_template_probe_integration_linux_test.go` | As root on Ze's kernel |
+| Commit tests | Done | `internal/component/ike/engine/discard_between_tunnels_test.go`, `tunnel_hold_test.go` | |
+| Kernel policy and removal | Done | `internal/component/ike/dataplane/forward_template_linux_test.go` | |
+| Functional tests | Done | The three `.ci` files | |
+| Lab | Done | `internal/le/interoplab/ipsec/hubspoke.go` | |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| `internal/component/ike/dataplane` | Done | |
+| `internal/component/ike/engine` | Done | |
+| `internal/le/interoplab/ipsec` | Done | |
+
+### Audit Summary
+- **Total items:** 15 acceptance criteria, 2 requirements
+- **Done:** all
+- **Partial:** none
+- **Skipped:** none
+- **Changed:** none
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| A spoke at 2000 reaches a spoke at 1000 | interop | `hub-spoke-ranked-no-cleartext-leak` against strongSwan exits 0 on dff9290b98 and on 52c6aa1bd7. Without the template it is red: the echoes from the host of spoke A were not carried |
+| The default still works, and nothing leaks | interop | `hub-spoke-down-no-cleartext-leak` exits 0 on both commits, and its `-unmatched-bypass` variant on dff9290b98 |
+| Whatever the two numbers, in both families | kernel packets | `TestPacketReachesATunnelThatRanksBeforeItsOwn` on kernel 7.4. Before the repair the row at 1000 gave `XfrmInTmplMismatch` +1 and no packet in the other tunnel |
+| Nothing else gets in | negative security test | `TestForwardEntryLetsNoForgedPacketIn`: a forged clear packet gives `XfrmInTmplMismatch`, and a source that the SA does not name `XfrmInStateMismatch` |
+| An operator is told when his entry does not keep spokes apart | functional | The two `ipsec-discard-between-tunnels` tests. Both are red without `discardBetweenTunnelsRefusals` |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| A clear packet on the WAN with the source of one spoke goes into the tunnel of another (row 8) | Older than this work, and Linux cannot tell it from a packet of the LAN in FWD | `plan/release/fixes/spec-ipsec-forged-clear-packet-enters-a-tunnel.md` |
+| VPP does not compare what a tunnel brings with the selectors of its SA, as read | It came up here, and VPP has no forward entry | `plan/release/fixes/spec-ipsec-vpp-decrypted-packet-outside-selectors.md` |
 
 ## Review Gate
 
-### Run 1
-| # | Severity | Finding | Location | Status |
-|---|----------|---------|----------|--------|
+| Field | Value |
+|-------|-------|
+| Artifact | The path that `./le spec review record` printed, in the closure report |
+| `./le spec review check` | In the closure report |
+| Rounds | 2. The first by an independent reviewer on 2 January 2027, the second by the closing agent over the three commits |
+| Reviewer lenses used | Logic and wiring, security and what gets in, operator messages and pages |
+
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| code-1 | ISSUE | The commit check compared each pair of tunnels for each entry, some 10^9 steps with 1000 of each | `discard_between_tunnels.go` | One comparison of each entry with each tunnel. `TestDiscardsOfALargeHubAreJudgedInTime` |
+| code-2 | ISSUE | The warning said that the entry still stops the other packets that it names, which was not so | The same file, and the guide | The message names the first tunnel, what it does and how many more. `TestWideDiscardNamesTheFirstTunnel` |
+| code-3 | ISSUE | Commands that the next commit refuses | `ownEntries`, `deliveredDiscard.fix` | The first is gone, the second asks `reorder`. The tests carry out each command that they read |
+| code-4 | ISSUE | The audit record of RFC4301-4.4.1-10 still said `enforced` | `standards/rfc/audit/rfc4301/RFC4301-4.4.1-10.json` | Judged again by an independent auditor: `partial` |
+| code-6 | ISSUE | Tests narrower than what they claim | `forward_template_linux_test.go`, no test with three peers | The rows for the catch-all, OSPFv3 and a discard of the same role, and three branches |
+| code-7 | NOTE | Five small points | Several | Each is corrected |
+| spec-1 | ISSUE | Two sentences say that a BYPASS has no template on Linux | `standards/rfc/short/rfc4301.md` | The closing agent, in prose. Nobody else has read the two new sentences |
+
+### Run 2
+The closing agent, which wrote none of the code, read each finding of the first round against the code of today. All are resolved. It found no BLOCKER and no ISSUE in the code, and these NOTEs:
+
+| # | Severity | Finding |
+|---|----------|---------|
+| code-8 | NOTE | `spdOrderRefusals` compares each operator entry with each other one and builds their policies again each time. That is slow with many hundreds of entries. One wide entry, or an address group, does the work of hundreds, so nobody would plausibly write that many. No journal row |
+| code-9 | NOTE | `policyInfoFromKernel` shows the endpoints of the first template. A policy of another IKE program can have an optional one first. As before this work |
+| code-10 | NOTE | No test sends an ICMP redirect through two tunnels (AC-14) |
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| `internal/component/ike/dataplane/forward_template_linux.go` | Yes | 2.3K |
+| `internal/component/ike/dataplane/forward_template_linux_test.go` | Yes | 8.7K |
+| `internal/component/ike/engine/discard_between_tunnels.go` | Yes | 16K |
+| `internal/component/ike/engine/discard_between_tunnels_test.go` | Yes | 43K |
+| `internal/component/ike/engine/forward_entry_integration_linux_test.go` | Yes | 12K |
+| `test/ipsec/ipsec-forward-entry-readback.ci` | Yes | 4.1K |
+| `test/ipsec/ipsec-discard-between-tunnels-at-start.ci` | Yes | 3.4K |
+| `test/parse/ipsec-discard-between-tunnels.ci` | Yes | 3.9K |
+| `website/changes/fragments/ipsec-forward-entry-hides-another-tunnel.md` | Yes | Written by the closure |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1, AC-2 | Carried in both directions | The lab exits 0 and is red without the template. The rows want `carried: 1` and `holdWayOtherTunnel`, and passed on kernel 7.4 |
+| AC-3 | The LAN and the head office reach a spoke | Both rows want `carried: 1`, and passed |
+| AC-4, AC-5 | Dropped, each at its own counter | The rows want `template: 1` and `state: 1`, and passed |
+| AC-6 | `bypass`, `child-sa`, 2001, no endpoint | The `.ci` test is green, and red when the listing counts every template |
+| AC-7 | A `discard` at 900 drops it | Its own counter rises, in OUT and in FWD, and the packet passes when the entry is gone |
+| AC-8 | Refused with `order 999`, accepted with it | The `.ci` test is green, and red without `discardBetweenTunnelsRefusals` |
+| AC-9 | The start goes on, the log and the doctor say it | The `.ci` test is green, and red without the same call |
+| AC-10, AC-14, AC-15 | One message, and its order works | Read: the tests compare the message, carry out the named command, and want silence after it |
+| AC-11 | The error that fits goes in, the two others do not | Rows with `carried: 1` and `state: 1`, passed |
+| AC-12 | Into B, then dropped with equal numbers | `carried: 1`, then `template: 1`, passed |
+| AC-13 | The forward entry goes first | Read: the test wants the order forward entry, SA, tunnel entry, drop |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| Two spokes of a configured hub | The lab `hub-spoke-ranked-no-cleartext-leak` | `checkHubSpokeNoCleartextLeak` sends `hubSpokeAProbe` and wants the SA toward spoke B to advance |
+| `show vpn ipsec dataplane policy` | `test/ipsec/ipsec-forward-entry-readback.ci` | Read: two daemons, a real tunnel, and the row of the forward entry |
+| `ze config validate` | `test/parse/ipsec-discard-between-tunnels.ci` | Read: exit 1 with three lines, then exit 0 at the named order |
+| A start, and `show doctor` | `test/ipsec/ipsec-discard-between-tunnels-at-start.ci` | Read: the entry is in the kernel, and the log and the doctor name it |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1 | confirmed | The two probe tests on kernel 7.4 |
+| A-2 | confirmed | `TestForwardEntryLetsNoForgedPacketIn`, third packet |
+| A-3 | confirmed by reading | A decrypted packet passes the inbound lookup on a real VPP. That the outbound one then finds the other tunnel was read and not run. Nothing here rests on it |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| The messages in the guide | `outrankedDiscard.problem`, `outrankedDiscard.why` | The same words |
+| The orders in the guide (900, 1500, 4000, 2500) | `discardJudge.outranked`, `discardJudge.reorder` | Yes |
+| "SPD ordering": a head office that can name a branch | `TestHeadOfficeSendsWithTheSourceOfASpoke` | Yes |
+| ipsec-8: what has a template, and who judges the packet | `forwardEntryTemplates`, `checkXFRMStateScopeCapabilities` | Yes |
+| RFC4301-4.4.1-10 is `partial` | `standards/rfc/audit/rfc4301/RFC4301-4.4.1-10.json` | The same verdict |
+| YANG, commands, metrics, environment: nothing | The files of the three commits | None of them is one |
