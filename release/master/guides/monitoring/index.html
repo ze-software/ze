@@ -1971,6 +1971,9 @@ refused routes too.</p>
   expr: increase(ze_bgp_peer_routes_total{about="adj-rib-in",result="refused"}[5m]) &gt; 0
 </code></pre>
 <p><code>ze show doctor</code> has the reason and the fix, as <code>doctor-bgp-adj-rib-in-store-full</code>.</p>
+<p><code>bgp-rib</code>, which chooses the best routes, has the same two metrics with <code>about="rib"</code>. They
+count the received routes that it refused because its attribute tables have no room. The
+report is <code>doctor-bgp-rib-table-full</code>. An alert without the <code>about</code> label covers both.</p>
 <!-- test: internal/component/bgp/plugins/adj_rib_in/refused_route_test.go TestRefusedRouteCounterExistsFromConfiguration -->
 <h4 id="session-lifecycle">Session Lifecycle</h4>
 <table>
@@ -3016,7 +3019,7 @@ runs; a stream the daemon or the connection breaks writes no file.</p>
                     <span class="footer-copyright">© 2025-2027 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 2 January 2027 09:00 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 2 January 2027 09:55 UTC</span>
                 </div>
             </div>
         </footer>

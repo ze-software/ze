@@ -1237,7 +1237,10 @@ interface in a group and name the group:</p>
 set firewall table filter chain input term no-telnet when input-interface @up-interfaces
 </code></pre>
 <p>A start does not refuse it. Ze loads every rule, and <code>ze show warnings</code> has
-<code>doctor-firewall-interface-pattern</code> with the same commands.</p>
+<code>doctor-firewall-interface-pattern</code> with the same commands. A later commit that leaves that
+rule and its interfaces as they are goes through, and the warning stays until you correct the
+rule. Correct it with <code>commit</code>, and not with <code>commit confirmed</code>: a configuration with such a
+rule cannot come back yet when you do not confirm.</p>
 <h3 id="network-instances-and-enslaved-interfaces">Network Instances and Enslaved Interfaces</h3>
 <p>You filter traffic across <code>default</code> and named <a href="../network-instances/">network instances</a>
 from the single top-level <code>firewall { }</code> block rather than per-instance firewall
@@ -3696,7 +3699,7 @@ tries to withdraw its drop rule whatever the option says. A crash bypasses this 
                     <span class="footer-copyright">© 2025-2027 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 2 January 2027 09:26 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 2 January 2027 11:52 UTC</span>
                 </div>
             </div>
         </footer>

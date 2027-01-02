@@ -267,13 +267,13 @@ We previously listed Q4 2026, and then December, as our release target on this s
 
  [What Ze can do after one year](https://ze-software.net/blog/ze-is-one-year-old/) [What we fixed and added in Linux and VPP](https://ze-software.net/blog/the-work-beneath-ze/) [Explore the activity charts](https://ze-software.net/project/activity/) [Commit history](https://github.com/ze-software/ze/commits/main/) [A year of building Ze with AI](https://ze-software.net/blog/a-year-of-building-ze-with-ai/)
 
-**24,865 commits** in the last 365 days, with at least one every day. One line is one day. The arrow marks the latest, 2 January 2027.
+**24,915 commits** in the last 365 days, with at least one every day. One line is one day. The arrow marks the latest, 2 January 2027.
 
  [![](https://ze-software.net/assets/zeledon.svg)](https://ze-software.net/zeledon/)
 
 ### Ze by the numbers.
 
- [**3.06 million** lines of Go source code](https://ze-software.net/project/activity/) [**3.64 million** lines of Go test code](https://ze-software.net/project/activity/) [**2.74 million** lines of third-party Go code](https://ze-software.net/project/activity/) [Core shared by all protocols](https://ze-software.net/release/master/architecture/) [Configuration models in YANG](https://ze-software.net/release/master/reference/configuration/) [BGP, interfaces, FIB](https://ze-software.net/release/master/features/#routing) [CLI, SSH, web, API, MCP](https://ze-software.net/release/master/features/cli-commands/) [Compiled or external plugins](https://ze-software.net/release/master/reference/plugins/) [AGPLv3 source](https://ze-software.net/license/)
+ [**3.08 million** lines of Go source code](https://ze-software.net/project/activity/) [**3.69 million** lines of Go test code](https://ze-software.net/project/activity/) [**2.74 million** lines of third-party Go code](https://ze-software.net/project/activity/) [Core shared by all protocols](https://ze-software.net/release/master/architecture/) [Configuration models in YANG](https://ze-software.net/release/master/reference/configuration/) [BGP, interfaces, FIB](https://ze-software.net/release/master/features/#routing) [CLI, SSH, web, API, MCP](https://ze-software.net/release/master/features/cli-commands/) [Compiled or external plugins](https://ze-software.net/release/master/reference/plugins/) [AGPLv3 source](https://ze-software.net/license/)
 
 **ExaBGP**
 
@@ -505,15 +505,15 @@ A percentage can change even when the software stays the same. For example, remo
 
  [Explore the BGP lab →](https://ze-software.net/release/master/labs/bgp-interop/)
 
-512
+515
 
- 8lab suites 21protocols and test areas +307scenarios added since 1 October
+ 8lab suites 21protocols and test areas +310scenarios added since 1 October
 
 **15** test images in `test/interop/`
 
  Interoperability targets[Docker scenarios and peer checks →](https://ze-software.net/release/master/quality/qemu-interop-release/#docker-interop)
 
-**Daily scenario counts · 1 October to 1 January**
+**Daily scenario counts · 1 October to 2 January**
 
 - Routing
 - Access
@@ -526,7 +526,7 @@ Protocol or test areaScenariosWhat the cases cover
 1. BGP205
 
  Route exchange, path attributes, graceful restart, route reflection, route-server and session cases.
-2. IPsec101
+2. IPsec104
 
  Tunnel negotiation, authentication and recovery scenarios.
 3. OSPFv238
@@ -587,15 +587,15 @@ Protocol or test areaScenariosWhat the cases cover
 
  TTL protection for ICMP errors related to a protected BGP session.
 
-**All scenarios** 512 Each scenario counts toward one category only. If it tests several protocols, we group it only under the main one it tests.
+**All scenarios** 515 Each scenario counts toward one category only. If it tests several protocols, we group it only under the main one it tests.
 
  Package behavior
 
 ### Go tests
 
-70,700+
+70,600+
 
-+37,068 since 1 October
++37,034 since 1 October
 
 Check encoded bytes and parsed values. Verify configuration, state transitions and plugins. Mutation checks with gomu examine whether tests catch code changes.
 
@@ -605,7 +605,7 @@ Check encoded bytes and parsed values. Verify configuration, state transitions a
 
 4,500+
 
-+2,394 since 1 October
++2,396 since 1 October
 
 Start sessions and exchange route updates. Run editor commands, commits and reloads. Check output, errors and saved state.
 
@@ -615,7 +615,7 @@ Start sessions and exchange route updates. Run editor commands, commits and relo
 
 140+
 
-+59 since 1 October
++57 since 1 October
 
 Generate inputs for parsers and decoders. Probe packets and configuration text for crashes. Replay saved failures as regression cases.
 
@@ -635,11 +635,11 @@ Our tests connect Ze to these programs and check what each side does.
 
 Specs to the first release · counting down
 
-190
+189
 
 Last closed on 2 January:
 
- 199open on 1 October +465added since −342closed since −132moved after the release
+ 199open on 1 October +467added since −345closed since −132moved after the release
 
 Work closed since 1 October, by component · Hover or select a component for what works today
 
@@ -653,20 +653,23 @@ Work closed since 1 October, by component · Hover or select a component for wha
 8. Access &amp; security91%2 left · 22 closed16 post-release
 9. APIs &amp; web75%2 left · 6 closed7 post-release
 10. BMP71%2 left · 5 closed
-11. VPP data plane50%3 left · 3 closed
+11. VPP data plane42%4 left · 3 closed
 12. Appliance55%8 left · 10 closed14 post-release
-13. IPsec &amp; IKE51%17 left · 18 closed45 post-release
-14. Daemon &amp; plugins67%25 left · 53 closed38 post-release
-15. Kernel forwarding50%25 left · 25 closed60 post-release
+13. IPsec &amp; IKE54%16 left · 19 closed45 post-release
+14. Kernel forwarding52%24 left · 26 closed60 post-release
+15. Daemon &amp; plugins67%25 left · 53 closed38 post-release
 16. Config &amp; CLI59%26 left · 38 closed29 post-release
-17. BGP64%35 left · 63 closed51 post-release
-18. Release evidence59%43 left · 64 closed100 post-release
+17. BGP63%36 left · 63 closed51 post-release
+18. Release evidence60%42 left · 65 closed100 post-release
 
-### 342 specs closed since 1 October
+### 345 specs closed since 1 October
 
-#### 2 January 1 closed
+#### 2 January 4 closed
 
+- Kernel forwardingfirewall-follows-the-interface-name
 - IPsec &amp; IKEipsec-forward-entry-hides-another-tunnel
+- IPsec &amp; IKEipsec-hold-before-delivery
+- Release evidencerfc-weak-verdict-proof-gaps
 
 #### 1 January 5 closed
 

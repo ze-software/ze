@@ -10,19 +10,19 @@ BGP for IPv4 and IPv6 unicast, OSPF, IS-IS, BFD and static routes run inside an 
 ```ze
 interface {
     backend kernel;
-    ethernet eth1 { unit 0 { ipv4 { address [ 10.0.0.1/24 ]; } } }
-    ethernet eth2 { unit 0 { ipv4 { address [ 10.0.0.1/24 ]; } } }
+    ethernet red-lan { unit 0 { ipv4 { address [ 10.0.0.1/24 ]; } } }
+    ethernet blue-lan { unit 0 { ipv4 { address [ 10.0.0.1/24 ]; } } }
 }
 network {
     instance red {
         table 1001;
-        interface [ eth1 ];
+        interface [ red-lan ];
         route-distinguisher 65000:10;
         route-target { both [ 65000:10 ]; }
     }
     instance blue {
         table 1002;
-        interface [ eth2 ];
+        interface [ blue-lan ];
         route-distinguisher 65000:20;
         route-target { both [ 65000:20 ]; }
     }
@@ -155,10 +155,10 @@ New:
 ```ze
 interface {
     backend kernel;
-    ethernet eth0 { }
-    ethernet eth1 { }
-    bond bond0 {
-        member [ eth0 eth1 ];
+    ethernet uplink-a { }
+    ethernet uplink-b { }
+    bond uplink {
+        member [ uplink-a uplink-b ];
         mode 802.3ad;
         unit 0 { ipv4 { address [ 192.0.2.1/24 ]; } }
     }

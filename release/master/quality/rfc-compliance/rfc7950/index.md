@@ -23,7 +23,7 @@ what Ze owes
 |---|---:|---|---|
 | Partial test coverage | 5 | of 91 mandatory requirements | scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit |
 | Declared gap or no test | 50 | of 91 mandatory requirements | the requirements the summary declares a gap for, which say what Ze does not do yet, plus the ones no test carries and no annotation excuses. The at-a-glance table lists them apart: declared gaps (at every level), and mandatory requirements with no test and no annotation |
-| Audit verdicts | 40 | of 91 mandatory requirements reviewed | 15 weak, wrong or unimplemented, 1 no longer current. Each is named below under its own requirement id |
+| Audit verdicts | 40 | of 91 mandatory requirements reviewed | 15 weak, wrong or unimplemented, 0 no longer current. Each is named below under its own requirement id |
 
 ### Neutral
 
@@ -924,7 +924,7 @@ No test carries RFC7950-8.3.2-1, so there is no linked test.
 
 When datastore processing is complete, the final contents MUST obey all validation constraints. (§8.3.3)
 
-Audit verdict: weak (the tests pass over code that does not enforce the requirement), shifted: internal/component/config/rfc7950_datastore_test.go::TestRFC7950RunningDatastoreAcceptsAValidConfig, internal/component/config/rfc7950_datastore_test.go::TestRFC7950RunningDatastoreRefusesAViolationAfterParse moved. Independent source rejudgment 2026-11-25 against RFC 7950 Section 8.3.3 (rfc/full/rfc7950.txt): "When datastore processing is complete, the final contents MUST obey all validation constraints." Verified changes in internal/component/config/rfc7950_datastore_test.go since dcc219072a: e0d8562d69 migrated TestRFC7950RunningDatastoreRefusesAViolationAfterParse from retired plugin/internal/use to bus/endpoint/internal (which carries ze:validate "internal-plugin-name" in ze-plugin-conf.yang), and 1f82b2727d updated validRunningConfig from retired "backend netlink;" to "backend kernel;" (matching ze-iface-conf.yang default "kernel"). Both tests still prove LoadConfig accepts a valid config and refuses a ze:validate violation with ErrCustomValidation and no partial tree, but "all validation constraints" remains unenforced for when, unique, and choice exclusivity (spec-config-yang-when-unique-choice). Verdict unchanged: weak. Source rejudgment only; no test or gate executed.
+Audit verdict: weak (the tests pass over code that does not enforce the requirement), fresh. Independent source rejudgment 2026-11-25 against RFC 7950 Section 8.3.3 (rfc/full/rfc7950.txt): "When datastore processing is complete, the final contents MUST obey all validation constraints." Verified changes in internal/component/config/rfc7950_datastore_test.go since dcc219072a: e0d8562d69 migrated TestRFC7950RunningDatastoreRefusesAViolationAfterParse from retired plugin/internal/use to bus/endpoint/internal (which carries ze:validate "internal-plugin-name" in ze-plugin-conf.yang), and 1f82b2727d updated validRunningConfig from retired "backend netlink;" to "backend kernel;" (matching ze-iface-conf.yang default "kernel"). Both tests still prove LoadConfig accepts a valid config and refuses a ze:validate violation with ErrCustomValidation and no partial tree, but "all validation constraints" remains unenforced for when, unique, and choice exclusivity (spec-config-yang-when-unique-choice). Verdict unchanged: weak. Source rejudgment only; no test or gate executed.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|

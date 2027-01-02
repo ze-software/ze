@@ -138,7 +138,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <div class="rfc-card-grid reveal">
 <article class="rfc-card rfc-bad"><span>Partial test coverage</span><strong>5</strong><b>of 91 mandatory requirements</b><p>scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit</p></article>
 <article class="rfc-card rfc-bad"><span>Declared gap or no test</span><strong>50</strong><b>of 91 mandatory requirements</b><p>the requirements the summary declares a gap for, which say what Ze does not do yet, plus the ones no test carries and no annotation excuses. The at-a-glance table lists them apart: declared gaps (at every level), and mandatory requirements with no test and no annotation</p></article>
-<article class="rfc-card rfc-bad"><span>Audit verdicts</span><strong>40</strong><b>of 91 mandatory requirements reviewed</b><p>15 weak, wrong or unimplemented, 1 no longer current. Each is named below under its own requirement id</p></article>
+<article class="rfc-card rfc-bad"><span>Audit verdicts</span><strong>40</strong><b>of 91 mandatory requirements reviewed</b><p>15 weak, wrong or unimplemented, 0 no longer current. Each is named below under its own requirement id</p></article>
 </div>
 <h3>Neutral</h3>
 <p>measures that are neither good news nor bad</p>
@@ -2391,7 +2391,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <p>No test carries RFC7950-8.3.2-1, so there is no linked test.</p>
 <h3><a href="#rfc7950-8.3.3-1"><code>RFC7950-8.3.3-1</code></a></h3>
 <p>When datastore processing is complete, the final contents MUST obey all validation constraints. (§8.3.3)</p>
-<p><strong>Audit verdict:</strong> weak (the tests pass over code that does not enforce the requirement), shifted: internal/component/config/rfc7950_datastore_test.go::TestRFC7950RunningDatastoreAcceptsAValidConfig, internal/component/config/rfc7950_datastore_test.go::TestRFC7950RunningDatastoreRefusesAViolationAfterParse moved. Independent source rejudgment 2026-11-25 against RFC 7950 Section 8.3.3 (rfc/full/rfc7950.txt): &#34;When datastore processing is complete, the final contents MUST obey all validation constraints.&#34; Verified changes in internal/component/config/rfc7950_datastore_test.go since dcc219072a: e0d8562d69 migrated TestRFC7950RunningDatastoreRefusesAViolationAfterParse from retired plugin/internal/use to bus/endpoint/internal (which carries ze:validate &#34;internal-plugin-name&#34; in ze-plugin-conf.yang), and 1f82b2727d updated validRunningConfig from retired &#34;backend netlink;&#34; to &#34;backend kernel;&#34; (matching ze-iface-conf.yang default &#34;kernel&#34;). Both tests still prove LoadConfig accepts a valid config and refuses a ze:validate violation with ErrCustomValidation and no partial tree, but &#34;all validation constraints&#34; remains unenforced for when, unique, and choice exclusivity (spec-config-yang-when-unique-choice). Verdict unchanged: weak. Source rejudgment only; no test or gate executed.</p>
+<p><strong>Audit verdict:</strong> weak (the tests pass over code that does not enforce the requirement), fresh. Independent source rejudgment 2026-11-25 against RFC 7950 Section 8.3.3 (rfc/full/rfc7950.txt): &#34;When datastore processing is complete, the final contents MUST obey all validation constraints.&#34; Verified changes in internal/component/config/rfc7950_datastore_test.go since dcc219072a: e0d8562d69 migrated TestRFC7950RunningDatastoreRefusesAViolationAfterParse from retired plugin/internal/use to bus/endpoint/internal (which carries ze:validate &#34;internal-plugin-name&#34; in ze-plugin-conf.yang), and 1f82b2727d updated validRunningConfig from retired &#34;backend netlink;&#34; to &#34;backend kernel;&#34; (matching ze-iface-conf.yang default &#34;kernel&#34;). Both tests still prove LoadConfig accepts a valid config and refuses a ze:validate violation with ErrCustomValidation and no partial tree, but &#34;all validation constraints&#34; remains unenforced for when, unique, and choice exclusivity (spec-config-yang-when-unique-choice). Verdict unchanged: weak. Source rejudgment only; no test or gate executed.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -5178,7 +5178,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
                     <span class="footer-copyright">© 2025-2027 Thomas Mangin.</span>
                     <a href="../../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 19 December 2026 12:23 UTC · Updated 2 January 2027 09:00 UTC</span>
+                    <span class="footer-published">Published 19 December 2026 12:23 UTC · Updated 2 January 2027 09:55 UTC</span>
                 </div>
             </div>
         </footer>

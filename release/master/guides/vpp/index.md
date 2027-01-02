@@ -1742,11 +1742,12 @@ Three places expose VPP state through ze:
    too.
 
    VPP stops forwarding while it lists its routes: about 4.5 seconds for 1,000,000
-   routes, and less for a smaller table. Ze also runs this check in the background,
-   every `system diagnostics drift-interval` seconds. On a router with a large table,
-   `set system diagnostics drift-interval 0` stops the background runs. Other commands
-   run the check too: see
-   [Background checks](../production-diagnostics/index.md#background-checks).
+   routes, and less for a smaller table. Because a router must keep forwarding
+   packets uninterrupted, `fib-vpp` is declared manual-only: the background sweep of
+   `system diagnostics drift-interval`, `show doctor`, `show system diagnostics`,
+   `request support archive`, and bare `show system drift` skip `fib-vpp` without
+   contacting VPP and report it as `unavailable`. Only an explicit
+   `show system drift | limit subsystem fib-vpp` runs the dump.
 
    A commit of `fib vpp` does not wait for a check that runs. A commit that removes a
    network instance with routes needs an answer from VPP, which gives none while it lists

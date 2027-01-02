@@ -138,7 +138,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 <p>what Ze owes</p>
 <div class="rfc-card-grid reveal">
 <article class="rfc-card rfc-bad"><span>Partial test coverage</span><strong>1</strong><b>of 26 mandatory requirements</b><p>scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit</p></article>
-<article class="rfc-card rfc-bad"><span>Audit verdicts</span><strong>25</strong><b>of 26 mandatory requirements reviewed</b><p>1 weak, wrong or unimplemented, 1 no longer current. Each is named below under its own requirement id</p></article>
+<article class="rfc-card rfc-bad"><span>Audit verdicts</span><strong>25</strong><b>of 26 mandatory requirements reviewed</b><p>1 weak, wrong or unimplemented, 0 no longer current. Each is named below under its own requirement id</p></article>
 </div>
 <h3>Neutral</h3>
 <p>measures that are neither good news nor bad</p>
@@ -1767,7 +1767,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc4724-4.2-11"><code>RFC4724-4.2-11</code></a></h3>
 <p>Once the End-of-RIB marker for an address family is received from the peer, it MUST immediately remove any routes from the peer that are still marked as stale for that address family. (Section 4.2)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), shifted: internal/component/bgp/plugins/gr/rfc9494_llgr_consecutive_rib_test.go::TestRFC9494ConsecutiveRestartEORDeletesEveryConnectionsStaleRoutes moved. Independent re-judgment 2026-12-30, by reading; no test was run. RFC 4724 Section 4.2: &#34;Once the End-of-RIB marker for an address family is received from the peer, it MUST immediately remove any routes from the peer that are still marked as stale for that address family.&#34; handleEOREvent sends the purge through endStaleFamilies now, before it returns, and the engine runs it behind the UPDATEs that came before the marker. TestRFC4724EndOfRIBRemovesThatFamilysStaleRoutes and TestRFC4724EndOfRIBLeavesOtherFamiliesStale match the exact command, for that family alone, and none for a family that is not retained. TestEndOfRIBPurgeKeepsAQueuedResentRoute reads the route that was not sent again gone from the real RIB and withdrawn at the client over a real session, and TestRFC9494ConsecutiveRestartEORDeletesEveryConnectionsStaleRoutes the routes of two earlier connections gone.</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Independent re-judgment 2026-12-30, by reading; no test was run. RFC 4724 Section 4.2: &#34;Once the End-of-RIB marker for an address family is received from the peer, it MUST immediately remove any routes from the peer that are still marked as stale for that address family.&#34; handleEOREvent sends the purge through endStaleFamilies now, before it returns, and the engine runs it behind the UPDATEs that came before the marker. TestRFC4724EndOfRIBRemovesThatFamilysStaleRoutes and TestRFC4724EndOfRIBLeavesOtherFamiliesStale match the exact command, for that family alone, and none for a family that is not retained. TestEndOfRIBPurgeKeepsAQueuedResentRoute reads the route that was not sent again gone from the real RIB and withdrawn at the client over a real session, and TestRFC9494ConsecutiveRestartEORDeletesEveryConnectionsStaleRoutes the routes of two earlier connections gone.</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -2061,7 +2061,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
                     <span class="footer-copyright">© 2025-2027 Thomas Mangin.</span>
                     <a href="../../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 19 December 2026 18:20 UTC · Updated 2 January 2027 09:00 UTC</span>
+                    <span class="footer-published">Published 19 December 2026 18:20 UTC · Updated 2 January 2027 09:55 UTC</span>
                 </div>
             </div>
         </footer>

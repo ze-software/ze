@@ -248,13 +248,13 @@
           "with_rfc_tag": "0"
         },
         "2026": {
-          "packages": "919",
+          "packages": "918",
           "with_ci": "38",
-          "with_fuzz": "69",
+          "with_fuzz": "68",
           "with_rfc_tag": "161"
         },
         "2027": {
-          "packages": "4",
+          "packages": "5",
           "with_ci": "0",
           "with_fuzz": "0",
           "with_rfc_tag": "0"
@@ -266,13 +266,13 @@
     },
     "assert-nothing": {
       "inert": {
-        "denominator": "70659",
+        "denominator": "70629",
         "numerator": "105",
         "percent": "0.1"
       },
       "value": {
         "1": "105",
-        "2": "70659",
+        "2": "70629",
         "3": "104"
       }
     },
@@ -287,14 +287,14 @@
         "1": "6"
       },
       "detail": {
-        "1": "16001",
-        "2": "147",
-        "3": "178",
-        "4": "4510",
+        "1": "16005",
+        "2": "145",
+        "3": "169",
+        "4": "4512",
         "5": "271"
       },
       "value": {
-        "1": "70727"
+        "1": "70697"
       }
     },
     "known-failures": {
@@ -313,13 +313,13 @@
     },
     "negative-tests": {
       "overall": {
-        "denominator": "16001",
-        "numerator": "7001",
+        "denominator": "16005",
+        "numerator": "7003",
         "percent": "43.8"
       },
       "value": {
-        "1": "7001",
-        "2": "16001"
+        "1": "7003",
+        "2": "16005"
       },
       "worst": {
         "1": {
@@ -472,7 +472,7 @@
     },
     "unexplained-sleep": {
       "value": {
-        "1": "247",
+        "1": "248",
         "2": "244"
       }
     }
@@ -498,7 +498,7 @@
       "dhcpv6": 2,
       "dns": 2,
       "gtsm": 1,
-      "ipsec": 101,
+      "ipsec": 104,
       "isis": 17,
       "l2tp": 21,
       "ldp": 3,
@@ -512,13 +512,13 @@
       "topology": 18,
       "vrrp": 2
     },
-    "scenario_dirs_raw": 512,
-    "scenarios": 512,
+    "scenario_dirs_raw": 515,
+    "scenarios": 515,
     "scenarios_display": "510+",
     "suite_count": 8,
     "suites": {
       "interop": 326,
-      "interop-ipsec": 101,
+      "interop-ipsec": 104,
       "interop-l2tp": 21,
       "interop-pppoe": 19,
       "interop-radius": 9,
@@ -530,19 +530,19 @@
     "targets": 15
   },
   "plugin_registrations": 99,
-  "published_at": "2027-01-02T08:56:03Z",
+  "published_at": "2027-01-02T11:44:36Z",
   "release": null,
   "repo": {
-    "design_comments": 20969,
-    "design_comments_display": "20,900+",
-    "detail_comments": 25017,
-    "detail_comments_display": "25,000+",
+    "design_comments": 21185,
+    "design_comments_display": "21,100+",
+    "detail_comments": 25642,
+    "detail_comments_display": "25,600+",
     "go_packages": 1196,
     "go_packages_display": "1,100+",
-    "go_source_lines": 3056187,
-    "go_source_lines_display": "3.06 million",
-    "go_test_lines": 3643029,
-    "go_test_lines_display": "3.64 million",
+    "go_source_lines": 3079693,
+    "go_source_lines_display": "3.08 million",
+    "go_test_lines": 3686702,
+    "go_test_lines_display": "3.69 million",
     "go_vendor_lines": 2741535,
     "go_vendor_lines_display": "2.74 million"
   },
@@ -613,13 +613,13 @@
     "summaries_display": "242"
   },
   "tests": {
-    "e2e": 4510,
+    "e2e": 4512,
     "e2e_display": "4,500+",
     "editor": 271,
     "editor_display": "270+",
-    "fuzz": 147,
+    "fuzz": 145,
     "fuzz_display": "140+",
-    "unit": 70727,
-    "unit_display": "70,700+"
+    "unit": 70697,
+    "unit_display": "70,600+"
   }
 }

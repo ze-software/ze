@@ -12,8 +12,8 @@ These measures help assess whether Ze's tests would catch a regression. A growin
 |---|---|---|---|
 | RFC MUST requirements proven by test, by ze or as OS verified, over the RFCs ze implements | Q2 | **3337 / 4694** (attention) | Write a test for a {gap} requirement, or for one carrying no test and no annotation, then record its break with `./le rfc record`: a requirement counts as proven only when a discrimination record still verifies on a walked summary. Not-applicable needs no test. |
 | Enrolled RFCs with zero test-proven requirements | Q2 | **19 / 207** (attention) | Pick the largest and complete a pair, or accept it is a single-polarity claim. |
-| Tests with no reachable failure call | Q1 | **105 / 70659 (floor 104)** (attention) | Add a real assertion, or annotate with `// test-asserts-nothing: <why>` when the oracle is genuinely implicit (a must-not-panic smoke test). |
-| time.Sleep() calls in Go tests with no reason | Q1 | **247 (floor 244)** (attention) | Wait for the condition, use a synctest bubble, or give the reason above the sleep. |
+| Tests with no reachable failure call | Q1 | **105 / 70629 (floor 104)** (attention) | Add a real assertion, or annotate with `// test-asserts-nothing: <why>` when the oracle is genuinely implicit (a must-not-panic smoke test). |
+| time.Sleep() calls in Go tests with no reason | Q1 | **248 (floor 244)** (attention) | Wait for the condition, use a synctest bubble, or give the reason above the sleep. |
 | Undiagnosed test failures on file | Q3 | **1** (attention) | Fix or delete the oldest entry; a permanently logged failure is a deleted test with extra steps. |
 
 6 further metric(s) are within threshold and are listed in full below.
@@ -24,7 +24,7 @@ These measures help assess whether Ze's tests would catch a regression. A growin
 
 ### Tests with no reachable failure call
 
-**105 / 70659 (floor 104)** (attention)
+**105 / 70629 (floor 104)** (attention)
 
 These execute code and pass unconditionally. Breaking the code under test would not turn them red.
 
@@ -45,7 +45,7 @@ These execute code and pass unconditionally. Breaking the code under test would 
 
 ### time.Sleep() calls in Go tests with no reason
 
-**247 (floor 244)** (attention)
+**248 (floor 244)** (attention)
 
 Each one guesses how long something takes. A wait for a condition, a sleep on a synctest clock and a sleep with a `// sleep(<kind>): <reason>` comment are not counted.
 
@@ -128,15 +128,15 @@ Enrolled and gate-green, but no requirement is proven by BOTH polarities. Some o
 
 ### In-repo test inventory
 
-**70727 test functions** (ok)
+**70697 test functions** (ok)
 
-16001 Go test files, 147 fuzz targets, 178 benchmarks, 4510 .ci scenarios, 271 .et editor tests. Counts cover internal, cmd, pkg, test only: vendor/ and third_party/gokrazy/modcache/ are third-party module trees and are excluded.
+16005 Go test files, 145 fuzz targets, 169 benchmarks, 4512 .ci scenarios, 271 .et editor tests. Counts cover internal, cmd, pkg, test only: vendor/ and third_party/gokrazy/modcache/ are third-party module trees and are excluded.
 
 *Action if this degrades:* This is volume, not health. It is here to state the counting boundary, because a count that silently includes vendored tests inflates by ~6x.
 
 ### Test files that expect a specific error
 
-**7001 / 16001** (ok)
+**7003 / 16005** (ok)
 
 Counts files using an error-expectation token (wantErr, ErrorIs, assert.Error, ...), with comments stripped. Setup guards of the form `if err != nil { t.Fatal(err) }` are deliberately NOT counted: those assert the happy path. Blind spot: expecting *an* error is weaker than pinning the right one.
 
@@ -166,8 +166,8 @@ A technique adopted only forward from its introduction shows here as a step: rec
 | package first commit | packages with tests | with a fuzz target | with an RFC-tagged test | with a .ci scenario |
 |---|---|---|---|---|
 | 2025 | 1 | 0 | 0 | 0 |
-| 2026 | 919 | 69 | 161 | 38 |
-| 2027 | 4 | 0 | 0 | 0 |
+| 2026 | 918 | 68 | 161 | 38 |
+| 2027 | 5 | 0 | 0 | 0 |
 
 ## Integrity
 

@@ -2410,7 +2410,12 @@ configuration without the block:</p>
 <li>A second capture shows that what the tunnel carried now leaves in the clear, because VPP
 judges no packet without an SPD. No ESP leaves, and the WireGuard tunnel goes on.</li>
 </ol>
-<p>On 2 January 2027 this check was written and not run yet.</p>
+<p>On 2 January 2027 this check passed in the VPP lab (at commit <code>b552b7dddb</code>: 0 clear
+packets of the protected networks, 29 of 29 control echoes, and VPP holds no SPD or SA after
+the deletion). With <code>rulesStay</code> replaced by <code>rulesGo</code> on purpose in the Debian 13 systemd
+guest, <code>ipsec-after-planned-restart-systemd</code> failed with a 5.283 s pause without control
+packets and 1 clear packet at +6.381 s, confirming that taking the SPD off its interface after
+emptying it caused the 5.3 s pause.</p>
 <p><code>./le test deployment vpp scenario vpp-memory-without-readlink</code> is the run that shows
 what an unanswered <code>readlink</code> does. Its <code>ze</code> embeds a copy of the library in which one
 letter of the exported name <code>readlink</code> is changed, so the call goes to the C library.
@@ -9481,7 +9486,7 @@ ExaBGP compat covers wire encoding for all supported address families.</p>
                     <span class="footer-copyright">© 2025-2027 Thomas Mangin.</span>
                     <a href="../../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 2 January 2027 09:04 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 2 January 2027 09:55 UTC</span>
                 </div>
             </div>
         </footer>

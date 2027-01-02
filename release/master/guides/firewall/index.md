@@ -933,7 +933,10 @@ set firewall table filter chain input term no-telnet when input-interface @up-in
 ```
 
 A start does not refuse it. Ze loads every rule, and `ze show warnings` has
-`doctor-firewall-interface-pattern` with the same commands.
+`doctor-firewall-interface-pattern` with the same commands. A later commit that leaves that
+rule and its interfaces as they are goes through, and the warning stays until you correct the
+rule. Correct it with `commit`, and not with `commit confirmed`: a configuration with such a
+rule cannot come back yet when you do not confirm.
 <!-- source: internal/component/firewall/validate_interface_pattern.go -- refuseSelectedPatterns, reportSelectedPatterns -->
 <!-- source: internal/component/l2tp/ppp/kernel/devppp_linux.go -- DevPPPSetup -->
 <!-- source: internal/plugins/firewall/nft/lower_linux.go -- lowerIfaceMatch -->

@@ -23,7 +23,7 @@ what Ze owes
 | Measure | Value | Count | What it means |
 |---|---:|---|---|
 | Partial test coverage | 1 | of 26 mandatory requirements | scoped tests exist; the remaining obligation is unmet or unverified, with zero whole-requirement credit |
-| Audit verdicts | 25 | of 26 mandatory requirements reviewed | 1 weak, wrong or unimplemented, 1 no longer current. Each is named below under its own requirement id |
+| Audit verdicts | 25 | of 26 mandatory requirements reviewed | 1 weak, wrong or unimplemented, 0 no longer current. Each is named below under its own requirement id |
 
 ### Neutral
 
@@ -575,7 +575,7 @@ Audit verdict: enforced (the tests do what the requirement demands), fresh. Inde
 
 Once the End-of-RIB marker for an address family is received from the peer, it MUST immediately remove any routes from the peer that are still marked as stale for that address family. (Section 4.2)
 
-Audit verdict: enforced (the tests do what the requirement demands), shifted: internal/component/bgp/plugins/gr/rfc9494_llgr_consecutive_rib_test.go::TestRFC9494ConsecutiveRestartEORDeletesEveryConnectionsStaleRoutes moved. Independent re-judgment 2026-12-30, by reading; no test was run. RFC 4724 Section 4.2: "Once the End-of-RIB marker for an address family is received from the peer, it MUST immediately remove any routes from the peer that are still marked as stale for that address family." handleEOREvent sends the purge through endStaleFamilies now, before it returns, and the engine runs it behind the UPDATEs that came before the marker. TestRFC4724EndOfRIBRemovesThatFamilysStaleRoutes and TestRFC4724EndOfRIBLeavesOtherFamiliesStale match the exact command, for that family alone, and none for a family that is not retained. TestEndOfRIBPurgeKeepsAQueuedResentRoute reads the route that was not sent again gone from the real RIB and withdrawn at the client over a real session, and TestRFC9494ConsecutiveRestartEORDeletesEveryConnectionsStaleRoutes the routes of two earlier connections gone.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Independent re-judgment 2026-12-30, by reading; no test was run. RFC 4724 Section 4.2: "Once the End-of-RIB marker for an address family is received from the peer, it MUST immediately remove any routes from the peer that are still marked as stale for that address family." handleEOREvent sends the purge through endStaleFamilies now, before it returns, and the engine runs it behind the UPDATEs that came before the marker. TestRFC4724EndOfRIBRemovesThatFamilysStaleRoutes and TestRFC4724EndOfRIBLeavesOtherFamiliesStale match the exact command, for that family alone, and none for a family that is not retained. TestEndOfRIBPurgeKeepsAQueuedResentRoute reads the route that was not sent again gone from the real RIB and withdrawn at the client over a real session, and TestRFC9494ConsecutiveRestartEORDeletesEveryConnectionsStaleRoutes the routes of two earlier connections gone.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|

@@ -23,7 +23,7 @@ Vendor map last reviewed 21 December 2026.
 - Command pipes: `limit subsystem <value>`: Narrow the drift check to one registered subsystem
 - Pipe aliases: none
 
-Runs read\-only dataplane drift checks comparing Ze\'s intended state against live programmed kernel or VPP state across every registered subsystem\. Pipe through \'\| limit subsystem \<name\>\' to inspect one registered subsystem\.
+Runs read\-only dataplane drift checks comparing Ze\'s intended state against live programmed state across non\-disruptive registered subsystems\. Subsystems declared manual\-only because checking them disrupts packet forwarding \(such as fib\-vpp\, which pauses VPP packet forwarding while dumping routes\) are skipped by bare sweeps and automatic checks\; pass \'\| limit subsystem \<name\>\' to inspect one on demand\.
 
 ## Arguments
 

@@ -754,7 +754,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
 </div>
 <h3><a href="#rfc8950-5-1"><code>RFC8950-5-1</code></a></h3>
 <p>When a next-hop address needs to be passed along unchanged (e.g., as a Route Reflector (RR) would do), its encoding MUST NOT be changed. (§5)</p>
-<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), shifted: internal/component/bgp/reactor/forward_rr_test.go::TestReactorForwardRRPreservesExtendedNextHop moved. Re-judged against committed HEAD for RFC 8950 Section 5 (&#34;When a next-hop address needs to be passed along unchanged (e.g., as a Route Reflector (RR) would do), its encoding MUST NOT be changed.&#34;). TestReactorForwardRRPreservesExtendedNextHop migrated rrForward to Bus and updated tag comments without weakening its check: reflecting an IPv4-unicast route with a 16-octet IPv6 next hop from an iBGP RR client to a non-client injects ORIGINATOR_ID and CLUSTER_LIST while asserting MP_REACH_NLRI (attrs[14] and next-hop bytes 4:20) is byte-identical, backed by a verified discrimination record on reactorForwardRSSectionResult. Single-polarity positive stands under the row&#39;s {single-polarity} annotation because Ze never converts an unchanged next hop from one address form to another (RFC 2545 Section 3 link-local inclusion is handled separately in applyEgressNextHopScope).</p>
+<p><strong>Audit verdict:</strong> enforced (the tests do what the requirement demands), fresh. Re-judged against committed HEAD for RFC 8950 Section 5 (&#34;When a next-hop address needs to be passed along unchanged (e.g., as a Route Reflector (RR) would do), its encoding MUST NOT be changed.&#34;). TestReactorForwardRRPreservesExtendedNextHop migrated rrForward to Bus and updated tag comments without weakening its check: reflecting an IPv4-unicast route with a 16-octet IPv6 next hop from an iBGP RR client to a non-client injects ORIGINATOR_ID and CLUSTER_LIST while asserting MP_REACH_NLRI (attrs[14] and next-hop bytes 4:20) is byte-identical, backed by a verified discrimination record on reactorForwardRSSectionResult. Single-polarity positive stands under the row&#39;s {single-polarity} annotation because Ze never converts an unchanged next hop from one address form to another (RFC 2545 Section 3 link-local inclusion is handled separately in applyEgressNextHopScope).</p>
 <div class="rfc-table-wrap">
 <table class="rfc-table">
 <thead><tr><th>Polarity</th><th>Test</th><th>Kind and tier</th><th>Test status</th></tr></thead>
@@ -967,7 +967,7 @@ p.rfc-prose { margin: .5rem 0; line-height: 1.6; }
                     <span class="footer-copyright">© 2025-2027 Thomas Mangin.</span>
                     <a href="../../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 18 December 2026 03:56 UTC · Updated 2 January 2027 09:00 UTC</span>
+                    <span class="footer-published">Published 18 December 2026 03:56 UTC · Updated 2 January 2027 09:55 UTC</span>
                 </div>
             </div>
         </footer>

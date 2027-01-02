@@ -1007,6 +1007,11 @@ An alert on refused routes:
 ```
 
 `ze show doctor` has the reason and the fix, as `doctor-bgp-adj-rib-in-store-full`.
+
+`bgp-rib`, which chooses the best routes, has the same two metrics with `about="rib"`. They
+count the received routes that it refused because its attribute tables have no room. The
+report is `doctor-bgp-rib-table-full`. An alert without the `about` label covers both.
+<!-- source: internal/component/bgp/plugins/rib/refused_route_metric.go -- ribRoutesSubject, countRefusedRoute -->
 <!-- source: internal/component/bgp/plugins/adj_rib_in/refused_route_metric.go -- receivedRoutesSubject, metricPeers, countRefusedRouteLocked -->
 <!-- test: internal/component/bgp/plugins/adj_rib_in/refused_route_test.go TestRefusedRouteCounterExistsFromConfiguration -->
 

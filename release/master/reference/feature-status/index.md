@@ -22,7 +22,7 @@ DH groups 14 (MODP 2048), 19 (ECP 256) and 20 (ECP 384), PRF (SHA-256/384/512), 
 
 ### IKEv2 Engine
 
-*Partial · Experimental · protocol · 16 tests · 18 interop*
+*Partial · Experimental · protocol · 16 tests · 20 interop*
 
 Full IKE FSM for both **initiator and responder** roles (`connection-type initiate`/`respond`): IKE_SA_INIT, IKE_AUTH, CREATE_CHILD_SA, INFORMATIONAL exchanges. PSK and X.509 certificate authentication; as responder Ze also acts as the EAP authenticator (EAP-MSCHAPv2, EAP-TLS and MD5-Challenge server).
 
@@ -1250,7 +1250,9 @@ Cross-leaf and backend rules are enforced by an in-process verifier shared with 
 
 RFC 3768 authentication is not implemented by design (RFC 9568 Section 9 removed it as providing no real security). Virtual-MAC ownership of the virtual IP is enforced on the kernel dataplane via private macvlans and `arp_ignore`/`arp_filter`/`rp_filter` sysctls, and in VPP natively by `vrrp_plugin.so`.
 
-Experimental: the wire format is asserted against golden frames in QEMU, interoperability is proven against keepalived 2.3.1 (kernel), and native VPP v26.06 `vrrp_plugin.so` binary APIs, wire RFC 5798 checksums, and tracked priority failover are proven in live deployment tests (`TestVPPVRRPDeployment`). The VRRP plugin is compile-out-able with the `ze_vrrp` build tag and its VPP backend with `ze_vrrp && ze_vpp`: the default-on feature set includes them in normal and appliance builds, while `ze-stripped` and bare `ze_core` builds drop `internal/plugins/vrrp` (and `!ze_vpp` builds drop `internal/plugins/vrrp/vpp`), rejecting the `vrrp {}` block or `interface backend vpp` cleanly.
+Experimental: the wire format is asserted against golden frames in QEMU, interoperability is proven against keepalived 2.3.1 (kernel), and native VPP v26.06 `vrrp_plugin.so` binary APIs, wire RFC 5798 checksums, and tracked priority failover are proven in live deployment tests (`TestVPPVRRPDeployment`). Groups start, change and stop when Ze has accepted the commit, a group follows its network card with no commit, and `ze doctor` names a group that waits (`doctor-vrrp-group-waiting`).
+
+One commit moves a group between the kernel and VPP (`TestVRRPMovesToVPPInOneCommit`, `TestVRRPFollowsTheCardBackToLinux`). The VRRP plugin is compile-out-able with the `ze_vrrp` build tag and its VPP backend with `ze_vrrp && ze_vpp`: the default-on feature set includes them in normal and appliance builds, while `ze-stripped` and bare `ze_core` builds drop `internal/plugins/vrrp` (and `!ze_vpp` builds drop `internal/plugins/vrrp/vpp`), rejecting the `vrrp {}` block or `interface backend vpp` cleanly.
 
 **Scope gaps:**
 

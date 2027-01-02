@@ -67,7 +67,7 @@
 <div><dt>Answer shape</dt><dd>tab</dd></div>
 <div><dt>Column order</dt><dd>subsystem, status, checked, drifted, truncated, findings, error</dd></div>
 </dl>
-<h3>Description</h3><p>Runs read-only dataplane drift checks comparing Ze&#39;s intended state against<br>live programmed kernel or VPP state across every registered subsystem. Pipe<br>through &#39;| limit subsystem &lt;name&gt;&#39; to inspect one registered subsystem.</p>
+<h3>Description</h3><p>Runs read-only dataplane drift checks comparing Ze&#39;s intended state against<br>live programmed state across non-disruptive registered subsystems. Subsystems<br>declared manual-only because checking them disrupts packet forwarding (such as<br>fib-vpp, which pauses VPP packet forwarding while dumping routes) are skipped<br>by bare sweeps and automatic checks; pass &#39;| limit subsystem &lt;name&gt;&#39; to<br>inspect one on demand.</p>
 <h3>Arguments</h3>
 <p>No command-specific arguments listed.</p>
 </details>
@@ -134,7 +134,7 @@
                     <span class="footer-copyright">© 2025-2027 Thomas Mangin.</span>
                     <a href="../../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 28 December 2026 00:22 UTC · Updated 1 January 2027 20:55 UTC</span>
+                    <span class="footer-published">Published 28 December 2026 00:22 UTC · Updated 2 January 2027 11:52 UTC</span>
                 </div>
             </div>
         </footer>

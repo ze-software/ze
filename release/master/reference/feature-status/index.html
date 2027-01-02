@@ -153,7 +153,7 @@
 <a class="fs-badge fs-badge-experimental" href="#term-experimental" title="What Experimental means">Experimental</a>
 <span class="fs-pill fs-pill-kind">protocol</span>
 <span class="fs-pill">16 tests</span>
-<span class="fs-pill">18 interop</span>
+<span class="fs-pill">20 interop</span>
 <span class="fs-pill">4 RFCs</span>
 </div>
 </div>
@@ -185,7 +185,7 @@
 <div class="fs-refs">
 <div class="fs-ref-row"><span class="fs-refs-label">Documentation</span><div class="fs-ref-links"><a href="../../guides/ipsec/">guide/ipsec</a></div></div>
 <div class="fs-ref-row"><span class="fs-refs-label">RFC compliance</span><div class="fs-ref-links"><a class="fs-rfc-link" href="../../quality/rfc-compliance/rfc7296/">RFC 7296</a><a class="fs-rfc-link" href="../../quality/rfc-compliance/rfc4301/">RFC 4301</a><a class="fs-rfc-link" href="../../quality/rfc-compliance/rfc4303/">RFC 4303</a><a class="fs-rfc-link" href="../../quality/rfc-compliance/rfc4739/">RFC 4739</a></div></div>
-<div class="fs-ref-row"><span class="fs-refs-label">Evidence</span><span class="fs-evidence-text">16 real-path tests · 18 interop scenarios</span></div>
+<div class="fs-ref-row"><span class="fs-refs-label">Evidence</span><span class="fs-evidence-text">16 real-path tests · 20 interop scenarios</span></div>
 </div>
 </div>
 </details>
@@ -2852,7 +2852,8 @@ suppressed for anyone.</p>
 <p><code>accept-mode</code> is enforced on both data planes. On kernel, <code>track</code> names interfaces whose failure subtracts a <code>priority-decrement</code> from the advertised priority, and on VPP <code>VrrpVrTrackIfAddDel</code> programs tracked interfaces natively (requiring an address of the group's family on the tracked VPP interface per <code>vrrp_intf_ip_up</code>).</p>
 <p>Cross-leaf and backend rules are enforced by an in-process verifier shared with <code>ze doctor</code> (<code>doctor-vrrp-config-invalid</code>, <code>doctor-vrrp-raw-socket</code>, <code>doctor-vpp-vrrp-plugin</code>), so a commit and a doctor run can never disagree. Operational surface: <code>show vrrp</code>, <code>show vrrp | limit name &lt;iface&gt;</code>, <code>show vrrp | statistics</code>, <code>clear vrrp statistics all</code>, plus <code>ze_vrrp_state{device,group,vrid,family}</code> and <code>ze_vrrp_transitions_total</code> for Prometheus.</p>
 <p>RFC 3768 authentication is not implemented by design (RFC 9568 Section 9 removed it as providing no real security). Virtual-MAC ownership of the virtual IP is enforced on the kernel dataplane via private macvlans and <code>arp_ignore</code>/<code>arp_filter</code>/<code>rp_filter</code> sysctls, and in VPP natively by <code>vrrp_plugin.so</code>.</p>
-<p>Experimental: the wire format is asserted against golden frames in QEMU, interoperability is proven against keepalived 2.3.1 (kernel), and native VPP v26.06 <code>vrrp_plugin.so</code> binary APIs, wire RFC 5798 checksums, and tracked priority failover are proven in live deployment tests (<code>TestVPPVRRPDeployment</code>). The VRRP plugin is compile-out-able with the <code>ze_vrrp</code> build tag and its VPP backend with <code>ze_vrrp &amp;&amp; ze_vpp</code>: the default-on feature set includes them in normal and appliance builds, while <code>ze-stripped</code> and bare <code>ze_core</code> builds drop <code>internal/plugins/vrrp</code> (and <code>!ze_vpp</code> builds drop <code>internal/plugins/vrrp/vpp</code>), rejecting the <code>vrrp {}</code> block or <code>interface backend vpp</code> cleanly.</p>
+<p>Experimental: the wire format is asserted against golden frames in QEMU, interoperability is proven against keepalived 2.3.1 (kernel), and native VPP v26.06 <code>vrrp_plugin.so</code> binary APIs, wire RFC 5798 checksums, and tracked priority failover are proven in live deployment tests (<code>TestVPPVRRPDeployment</code>). Groups start, change and stop when Ze has accepted the commit, a group follows its network card with no commit, and <code>ze doctor</code> names a group that waits (<code>doctor-vrrp-group-waiting</code>).</p>
+<p>One commit moves a group between the kernel and VPP (<code>TestVRRPMovesToVPPInOneCommit</code>, <code>TestVRRPFollowsTheCardBackToLinux</code>). The VRRP plugin is compile-out-able with the <code>ze_vrrp</code> build tag and its VPP backend with <code>ze_vrrp &amp;&amp; ze_vpp</code>: the default-on feature set includes them in normal and appliance builds, while <code>ze-stripped</code> and bare <code>ze_core</code> builds drop <code>internal/plugins/vrrp</code> (and <code>!ze_vpp</code> builds drop <code>internal/plugins/vrrp/vpp</code>), rejecting the <code>vrrp {}</code> block or <code>interface backend vpp</code> cleanly.</p>
 </div>
 <div class="fs-gaps">
 <p class="fs-gaps-title"><a href="#term-partial">Scope gaps</a></p>
@@ -4850,7 +4851,7 @@ part, and adds them up over that window.</p>
                     <span class="footer-copyright">© 2025-2027 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 27 December 2026 10:42 UTC · Updated 2 January 2027 09:00 UTC</span>
+                    <span class="footer-published">Published 27 December 2026 10:42 UTC · Updated 2 January 2027 09:55 UTC</span>
                 </div>
             </div>
         </footer>

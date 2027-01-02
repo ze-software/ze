@@ -877,9 +877,13 @@ run on the other side, and the other router takes them over after its usual time
 that changes <code>interface backend</code> and is then refused interrupts the groups in the same way, so
 choose a quiet moment. VPP refuses the default IPv4 checksum, so set
 <code>checksum rfc5798-compatible</code> on this router and its peers before you move.</p>
-<p><strong>When VPP refuses a group, or is restarting.</strong> The commit is accepted, and the other groups
-run. <code>ze doctor</code> names the group with the last answer of VPP (<code>doctor-vrrp-group-waiting</code>), and
-Ze tries again by itself. What the configuration alone decides is still refused at the commit.</p>
+<p><strong>When VPP refuses a group.</strong> The commit is accepted, and the other groups run. <code>ze doctor</code>
+names the group with the last answer of VPP (<code>doctor-vrrp-group-waiting</code>), and Ze tries again
+by itself. What the configuration alone decides is still refused at the commit.</p>
+<p><strong>When VPP stopped, or is starting again.</strong> A group is a part of an interface, and a commit that
+changes an interface is refused while Ze has lost its connection to VPP
+(<a href="../vpp/#when-vpp-does-not-answer">When VPP does not answer</a>). Commit again when Ze is connected
+to VPP. The groups that Ze accepted before come back by themselves.</p>
 <p><strong>Default instance only.</strong> Ze refuses a VRRP group on an interface that a named
 <a href="../network-instances/">network instance</a> lists. <code>track interface</code> can name such an
 interface, because VRRP reads only its link state.</p>
@@ -951,7 +955,7 @@ wait.</p>
 </tr>
 <tr>
 <td><code>doctor-vpp-vrrp-plugin</code></td>
-<td>VRRP groups exist under <code>interface backend vpp</code> while VPP's <code>vrrp_plugin.so</code> binary APIs are unavailable on the live VPP API socket (or <code>vpp_plugin.so</code> failed to load).</td>
+<td>VRRP groups exist under <code>interface backend vpp</code> while VPP's <code>vrrp_plugin.so</code> binary APIs are unavailable on the live VPP API socket (or <code>vrrp_plugin.so</code> failed to load).</td>
 </tr>
 </tbody>
 </table>
@@ -1012,7 +1016,7 @@ wait.</p>
                     <span class="footer-copyright">© 2025-2027 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 2 January 2027 09:04 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 2 January 2027 11:52 UTC</span>
                 </div>
             </div>
         </footer>

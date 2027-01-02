@@ -1258,39 +1258,14 @@ option <code>--system-diagnostics-drift-interval</code> overrides both. A commit
 interval at once, with no restart. The first check runs one full interval after
 Ze starts or after the interval changes, so a router that is still installing its
 routes is not reported.</p>
-<p><strong>On a router that forwards with VPP, each check stops the traffic while VPP lists its
-routes:</strong> about 4.5 seconds for 1,000,000 routes, and less for a smaller table. A protocol that
-detects a failure in less time than the stop, such as BFD, can take it for a failure of
-the router. Set the interval to 0 if the table is large, and check by hand when a stop
-is acceptable.</p>
-<p>The background checks are not the only ones, and an interval of 0 does not turn these
-off:</p>
-<table>
-<thead>
-<tr>
-<th>Started by</th>
-<th>What to do</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><code>show system drift</code></td>
-<td>To check another subsystem without the stop, name it, as in <code>show system drift | limit subsystem ipsec</code></td>
-</tr>
-<tr>
-<td><code>show doctor</code>, and <code>show system diagnostics</code>, which includes it</td>
-<td>Do not run them from a script that repeats</td>
-</tr>
-<tr>
-<td>The MCP resource <code>ze://diagnostics</code>, which is the answer of <code>show system diagnostics</code></td>
-<td>Do not let a client poll it</td>
-</tr>
-<tr>
-<td><code>request support archive</code>, in its <code>drift</code> module</td>
-<td>Run it when a stop is acceptable, or name the other modules</td>
-</tr>
-</tbody>
-</table>
+<p><strong>On a router that forwards with VPP, <code>fib-vpp</code> drift checks pause packet forwarding while VPP lists its
+routes:</strong> about 4.5 seconds for 1,000,000 routes, and less for a smaller table, which is long enough
+for aggressive BFD timers to treat as a peer failure. Because a router must keep forwarding traffic
+uninterrupted, <code>fib-vpp</code> is declared manual-only: the background sweep, <code>show doctor</code>, <code>show system diagnostics</code>, <code>ze://diagnostics</code>, <code>request support archive</code>, and bare <code>show system drift</code> skip <code>fib-vpp</code>
+and report it as <code>unavailable</code> without touching VPP. Non-disruptive Linux kernel checks (<code>fib-kernel</code>,
+<code>firewall</code>, <code>interface</code>, <code>ipsec</code>) continue running normally in all automatic and general sweeps. Run
+<code>show system drift | limit subsystem fib-vpp</code> when you explicitly want to inspect VPP route drift during
+a maintenance window.</p>
 <table>
 <thead>
 <tr>
@@ -1554,7 +1529,7 @@ show host | platform | json
                     <span class="footer-copyright">© 2025-2027 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 2 January 2027 09:00 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 2 January 2027 11:52 UTC</span>
                 </div>
             </div>
         </footer>

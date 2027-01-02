@@ -23,7 +23,7 @@ what Ze owes
 | Measure | Value | Count | What it means |
 |---|---:|---|---|
 | Declared gap or no test | 5 | of 14 mandatory requirements | the requirements the summary declares a gap for, which say what Ze does not do yet, plus the ones no test carries and no annotation excuses. The at-a-glance table lists them apart: declared gaps (at every level), and mandatory requirements with no test and no annotation |
-| Audit verdicts | 10 | of 14 mandatory requirements reviewed | 1 weak, wrong or unimplemented, 4 no longer current. Each is named below under its own requirement id |
+| Audit verdicts | 10 | of 14 mandatory requirements reviewed | 1 weak, wrong or unimplemented, 0 no longer current. Each is named below under its own requirement id |
 
 ### Neutral
 
@@ -213,7 +213,7 @@ A test reads not verified when no record shows it failing after a deliberate fau
 
 The Remote-AS-Number sub-TLV MUST be included in the Link TLV of both the Inter-AS-TE-v2 LSA (§3.2.1) -- Ze: `remote-as` mandatory in YANG + validateConfig; emitted as sub-TLV 21 in every Inter-AS-TE-v2 Link TLV, and a received type-6 Link TLV without it is skipped; the Inter-AS-TE-v3 clause is RFC5392-3.2.1-5; spec-ospf-ext-2
 
-Audit verdict: enforced (the tests do what the requirement demands), shifted: internal/plugins/ospf/rfc5392_te_originate_test.go::TestInterAsTEOriginateScopePolicy moved. Re-judged 2026-12-21. The origination test changed only its config leaf (enable became enabled). RFC 5392 Section 3.2.1: "The Remote-AS-Number sub-TLV MUST be included in the Link TLV of both the Inter-AS-TE-v2 LSA and Inter-AS-TE-v3 LSA."; this row is the v2 clause. Positive: the decoded originated link carries Remote AS 65001, the configured value, for both scopes. Negative: a received type-6 Link TLV lacking only the Remote AS Number leaves no TED entry, while the same body with it is stored by TestInterAsTEReceiveIntoTED.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-judged 2026-12-21. The origination test changed only its config leaf (enable became enabled). RFC 5392 Section 3.2.1: "The Remote-AS-Number sub-TLV MUST be included in the Link TLV of both the Inter-AS-TE-v2 LSA and Inter-AS-TE-v3 LSA."; this row is the v2 clause. Positive: the decoded originated link carries Remote AS 65001, the configured value, for both scopes. Negative: a received type-6 Link TLV lacking only the Remote AS Number leaves no TED entry, while the same body with it is stored by TestInterAsTEReceiveIntoTED.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
@@ -242,7 +242,7 @@ No test carries RFC5392-3.1.2-1, so there is no linked test.
 
 The Link ID sub-TLV [OSPF-TE] MUST NOT be used in the Link TLV of an Inter-AS-TE-v2 LSA (§3.2.1) -- Ze never emits sub-TLV 2 for an inter-AS link, and a received type-6 Link TLV carrying it is skipped by validateReceivedTELink
 
-Audit verdict: enforced (the tests do what the requirement demands), shifted: internal/plugins/ospf/rfc5392_te_originate_test.go::TestInterAsTEOriginateScopePolicy moved. Re-judged 2026-12-21. The origination test changed only its config leaf (traffic-engineering enable became enabled); the assertions are the same. RFC 5392 Section 3.2.1: "The Link ID sub-TLV [OSPF-TE] MUST NOT be used in the Link TLV of an Inter-AS-TE-v2 LSA". Positive: the decoded originated type-6 Link TLV has no Link ID, for area and AS scope (recorded mutant: HasLinkID true in buildInterASTELink goes red). Negative: a type-6 Link TLV that breaks only this rule (Link Type, Remote AS and IPv4 ASBR ID are present) leaves no TED entry, and the same body without the Link ID is stored by TestInterAsTEReceiveIntoTED, so the refusal is this rule's. The negative tag has no discrimination record.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-judged 2026-12-21. The origination test changed only its config leaf (traffic-engineering enable became enabled); the assertions are the same. RFC 5392 Section 3.2.1: "The Link ID sub-TLV [OSPF-TE] MUST NOT be used in the Link TLV of an Inter-AS-TE-v2 LSA". Positive: the decoded originated type-6 Link TLV has no Link ID, for area and AS scope (recorded mutant: HasLinkID true in buildInterASTELink goes red). Negative: a type-6 Link TLV that breaks only this rule (Link Type, Remote AS and IPv4 ASBR ID are present) leaves no TED entry, and the same body without the Link ID is stored by TestInterAsTEReceiveIntoTED, so the refusal is this rule's. The negative tag has no discrimination record.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
@@ -269,7 +269,7 @@ No test carries RFC5392-3.2.1-5, so there is no linked test.
 
 The Remote AS Number sub-TLV is REQUIRED in a Link TLV that advertises an inter-AS TE link. (§3.3.1)
 
-Audit verdict: enforced (the tests do what the requirement demands), shifted: internal/plugins/ospf/rfc5392_te_originate_test.go::TestInterAsTEOriginateScopePolicy moved. Re-judged 2026-12-21. The origination test changed only its config leaf (enable became enabled). RFC 5392 Section 3.3.1: "The Remote AS Number sub-TLV is REQUIRED in a Link TLV that advertises an inter-AS TE link." Positive: the decoded originated link carries Remote AS 65001 for both scopes. Negative: a received type-6 Link TLV lacking only that sub-TLV is skipped with no TED entry (validateReceivedTELink).
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-judged 2026-12-21. The origination test changed only its config leaf (enable became enabled). RFC 5392 Section 3.3.1: "The Remote AS Number sub-TLV is REQUIRED in a Link TLV that advertises an inter-AS TE link." Positive: the decoded originated link carries Remote AS 65001 for both scopes. Negative: a received type-6 Link TLV lacking only that sub-TLV is skipped with no TED entry (validateReceivedTELink).
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|
@@ -280,7 +280,7 @@ Audit verdict: enforced (the tests do what the requirement demands), shifted: in
 
 In OSPFv2 advertisements, the IPv4 Remote ASBR ID sub-TLV MUST be included if the neighboring ASBR has an IPv4 address. (§3.3.2) -- Ze: `remote-asbr-ipv4` leaf emitted as sub-TLV 22; validateConfig requires at least one remote-asbr; spec-ospf-ext-2
 
-Audit verdict: enforced (the tests do what the requirement demands), shifted: internal/plugins/ospf/rfc5392_te_originate_test.go::TestInterAsTEOriginateScopePolicy moved. Re-judged 2026-12-21. The test changed only its config leaf (enable became enabled). RFC 5392 Section 3.3.2: "In OSPFv2 advertisements, the IPv4 Remote ASBR ID sub-TLV MUST be included if the neighboring ASBR has an IPv4 address." With remote-asbr-ipv4 configured, the decoded originated link has the sub-TLV for both scopes (recorded mutant: HasRemoteASBRv4 false goes red). The single-polarity argument holds: the remote address is known only from config. Limit: this test asserts presence, not the address; the parsed value is pinned by te_config_test.go and the encoding by TestInterAsTEIPv4AsbrId, and no unit test pins the copy in buildInterASTELink between them.
+Audit verdict: enforced (the tests do what the requirement demands), fresh. Re-judged 2026-12-21. The test changed only its config leaf (enable became enabled). RFC 5392 Section 3.3.2: "In OSPFv2 advertisements, the IPv4 Remote ASBR ID sub-TLV MUST be included if the neighboring ASBR has an IPv4 address." With remote-asbr-ipv4 configured, the decoded originated link has the sub-TLV for both scopes (recorded mutant: HasRemoteASBRv4 false goes red). The single-polarity argument holds: the remote address is known only from config. Limit: this test asserts presence, not the address; the parsed value is pinned by te_config_test.go and the encoding by TestInterAsTEIPv4AsbrId, and no unit test pins the copy in buildInterASTELink between them.
 
 | Polarity | Test | Kind and tier | Test status |
 |---|---|---|---|

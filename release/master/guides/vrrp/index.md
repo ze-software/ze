@@ -704,10 +704,17 @@ choose a quiet moment. VPP refuses the default IPv4 checksum, so set
 <!-- source: internal/component/iface/backend_switch.go -- takeBackend -->
 <!-- source: internal/plugins/vrrp/backend.go -- applyGroups -->
 
-**When VPP refuses a group, or is restarting.** The commit is accepted, and the other groups
-run. `ze doctor` names the group with the last answer of VPP (`doctor-vrrp-group-waiting`), and
-Ze tries again by itself. What the configuration alone decides is still refused at the commit.
+**When VPP refuses a group.** The commit is accepted, and the other groups run. `ze doctor`
+names the group with the last answer of VPP (`doctor-vrrp-group-waiting`), and Ze tries again
+by itself. What the configuration alone decides is still refused at the commit.
 <!-- source: internal/plugins/vrrp/groupkeeper.go -- applyCommit, owesRetry -->
+
+**When VPP stopped, or is starting again.** A group is a part of an interface, and a commit that
+changes an interface is refused while Ze has lost its connection to VPP
+([When VPP does not answer](../vpp/index.md#when-vpp-does-not-answer)). Commit again when Ze is connected
+to VPP. The groups that Ze accepted before come back by themselves.
+<!-- source: internal/component/iface/commit_step.go -- missingAnswerError -->
+<!-- source: internal/plugins/vrrp/vpp/driver.go -- Apply -->
 
 **Default instance only.** Ze refuses a VRRP group on an interface that a named
 [network instance](../network-instances/index.md) lists. `track interface` can name such an
@@ -774,7 +781,7 @@ wait.
 | `doctor-vrrp-checksum-mismatch` | An IPv4 VRRPv3 group discarded advertisements whose checksum verified under the opposite mode (`rfc5798-compatible` vs `rfc9568`), such as a keepalived or VyOS peer sending the RFC 5798 pseudo-header checksum while Ze defaults to RFC 9568. |
 | `doctor-vrrp-filter-waiting` | The firewall did not add or remove a [dataplane filter](#operating) of a group. The message gives the effect and the firewall's answer. A table named in that answer can belong to another feature. |
 | `doctor-vrrp-raw-socket` | The raw socket VRRP needs cannot be opened, usually missing `CAP_NET_RAW`. On a host that is not Linux the transport cannot run at all, and the message names the host's OS. |
-| `doctor-vpp-vrrp-plugin` | VRRP groups exist under `interface backend vpp` while VPP's `vrrp_plugin.so` binary APIs are unavailable on the live VPP API socket (or `vpp_plugin.so` failed to load). |
+| `doctor-vpp-vrrp-plugin` | VRRP groups exist under `interface backend vpp` while VPP's `vrrp_plugin.so` binary APIs are unavailable on the live VPP API socket (or `vrrp_plugin.so` failed to load). |
 
 A build without `ze_vpp`, or a `veth`/VRRPv2/default-IPv4-checksum VRRP config under `interface backend vpp`, is rejected at validation and reported by `ze doctor`. Run `ze show diagnostic <code>` for the remediation.
 

@@ -359,7 +359,7 @@ warnings. A reload that fails restores the previous values.</p>
 </tr>
 <tr>
 <td>SSH server settings other than its <code>server</code> addresses and <code>allow-from</code>/<code>deny-from</code></td>
-<td>A reload moves the SSH listeners (<code>Server.Reconfigure</code>) and swaps <code>allow-from</code>/<code>deny-from</code> (or referenced <code>policy address-group</code> members) atomically without rebinding; every other setting of <code>environment ssh</code> is read when the server is built. <code>system ssh heartbeat</code> needs no restart: Ze reads it for each monitored commit (<code>commit monitored</code> is not available yet)</td>
+<td>A reload moves the SSH listeners (<code>Server.Reconfigure</code>) and swaps <code>allow-from</code>/<code>deny-from</code> (or referenced <code>policy address-group</code> members) atomically without rebinding; every other setting of <code>environment ssh</code> is read when the server is built. <code>system ssh heartbeat</code> needs no restart: Ze reads it for each <a href="../config-editor/#commit-monitored">monitored commit</a></td>
 </tr>
 <tr>
 <td>The web or MCP authentication MODE</td>
@@ -662,7 +662,7 @@ is accepted, and the warning is in the log with the code <code>config-plugin-ver
                     <span class="footer-copyright">© 2025-2027 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 1 January 2027 20:55 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 2 January 2027 11:52 UTC</span>
                 </div>
             </div>
         </footer>

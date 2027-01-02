@@ -2112,11 +2112,12 @@ prefix that VPP forwards by another route it prefers, such as a connected networ
 a route typed by hand in Linux, because VPP does not say whether it holds Ze's route
 too.</p>
 <p>VPP stops forwarding while it lists its routes: about 4.5 seconds for 1,000,000
-routes, and less for a smaller table. Ze also runs this check in the background,
-every <code>system diagnostics drift-interval</code> seconds. On a router with a large table,
-<code>set system diagnostics drift-interval 0</code> stops the background runs. Other commands
-run the check too: see
-<a href="../production-diagnostics/#background-checks">Background checks</a>.</p>
+routes, and less for a smaller table. Because a router must keep forwarding
+packets uninterrupted, <code>fib-vpp</code> is declared manual-only: the background sweep of
+<code>system diagnostics drift-interval</code>, <code>show doctor</code>, <code>show system diagnostics</code>,
+<code>request support archive</code>, and bare <code>show system drift</code> skip <code>fib-vpp</code> without
+contacting VPP and report it as <code>unavailable</code>. Only an explicit
+<code>show system drift | limit subsystem fib-vpp</code> runs the dump.</p>
 <p>A commit of <code>fib vpp</code> does not wait for a check that runs. A commit that removes a
 network instance with routes needs an answer from VPP, which gives none while it lists
 a table. If it runs out of time, the commit is rolled back: Ze installs the routes of
@@ -2360,7 +2361,7 @@ what ze does) skips the kernel route table entirely.</p>
                     <span class="footer-copyright">© 2025-2027 Thomas Mangin.</span>
                     <a href="../../../../license/">Ze is AGPLv3 open source.</a>
                     <a href="../../../../legal/">Legal notice</a>
-                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 2 January 2027 09:00 UTC</span>
+                    <span class="footer-published">Published 31 December 2026 09:21 UTC · Updated 2 January 2027 11:52 UTC</span>
                 </div>
             </div>
         </footer>

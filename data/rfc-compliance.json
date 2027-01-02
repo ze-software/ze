@@ -1,23 +1,18 @@
 {
   "gate": {
     "ok": false,
-    "error-count": 2,
+    "error-count": 1,
     "gated-must": 4948,
     "enrolled-rfcs": 214,
     "test-tags": 11309,
-    "message": "rfc-requirements: 2 violation(s)",
+    "message": "rfc-requirements: 1 violation(s)",
     "violations": [
-      "standards/rfc/short/rfc4301.md:507: RFC4301-5.2-1 has a STALE audit verdict -- what it judged changed: internal/component/ike/engine/apply.go::releaseSPD (func-scoped). This is NOT a line shift and ./le rfc reseal will refuse it. Re-read rfc4301 with the ze-rfc-audit skill (ai/skills/ze-rfc-audit.md)",
-      "standards/rfc/short/rfc4301.md:574: RFC4301-5.2-9 has a STALE audit verdict -- what it judged changed: internal/component/ike/engine/apply.go::releaseSPD (func-scoped). This is NOT a line shift and ./le rfc reseal will refuse it. Re-read rfc4301 with the ze-rfc-audit skill (ai/skills/ze-rfc-audit.md)"
+      "internal/component/vpp: `go vet` cannot type-check this package, and a package holding RFC requirement tags depends on it, so those tests cannot run either. go vet said: internal/component/vpp/lifecycle.go:1383:10: goto handleLoss jumps over declaration of wasWithdrawn at internal/component/vpp/lifecycle.go:1387:16 / internal/component/vpp/lifecycle.go:1383:10: goto handleLoss jumps over declaration of wasWithdrawn at internal/component/vpp/lifecycle.go:1387:16. Fix the package so `./le verify deps unit-cached` compiles it, then re-run `./le rfc check`"
     ],
     "findings": [
       {
-        "message": "standards/rfc/short/rfc4301.md:507: RFC4301-5.2-1 has a STALE audit verdict -- what it judged changed: internal/component/ike/engine/apply.go::releaseSPD (func-scoped). This is NOT a line shift and ./le rfc reseal will refuse it. Re-read rfc4301 with the ze-rfc-audit skill (ai/skills/ze-rfc-audit.md)",
-        "check": "audits"
-      },
-      {
-        "message": "standards/rfc/short/rfc4301.md:574: RFC4301-5.2-9 has a STALE audit verdict -- what it judged changed: internal/component/ike/engine/apply.go::releaseSPD (func-scoped). This is NOT a line shift and ./le rfc reseal will refuse it. Re-read rfc4301 with the ze-rfc-audit skill (ai/skills/ze-rfc-audit.md)",
-        "check": "audits"
+        "message": "internal/component/vpp: `go vet` cannot type-check this package, and a package holding RFC requirement tags depends on it, so those tests cannot run either. go vet said: internal/component/vpp/lifecycle.go:1383:10: goto handleLoss jumps over declaration of wasWithdrawn at internal/component/vpp/lifecycle.go:1387:16 / internal/component/vpp/lifecycle.go:1383:10: goto handleLoss jumps over declaration of wasWithdrawn at internal/component/vpp/lifecycle.go:1387:16. Fix the package so `./le verify deps unit-cached` compiles it, then re-run `./le rfc check`",
+        "check": "test-evidence"
       }
     ]
   },
@@ -123,9 +118,9 @@
   },
   "audit": {
     "verdicts": 2429,
-    "fresh": 2400,
-    "shifted": 27,
-    "stale": 2,
+    "fresh": 2429,
+    "shifted": 0,
+    "stale": 0,
     "missing": 2519
   },
   "verify": {
