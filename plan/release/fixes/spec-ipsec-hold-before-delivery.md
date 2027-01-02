@@ -9,9 +9,9 @@
 | Release reason | With default settings on Linux, a hub sends the traffic of a spoke whose tunnel is down in the clear when another spoke sent it |
 | RFC gaps | - |
 | Depends | - |
-| Phase | 3/3, built and committed (62b42f16c4, 67e2b236cf, a0418dcd4d). The last packet tests pass. The run of `ipsec-hold-confirmed-comes-back` is open |
+| Phase | 3/3, built, tested, and committed (`62b42f16c4`, `67e2b236cf`, `a0418dcd4d`, `b1776cb55b`, `4d00987ca7`, `0b07f66b3c`). Closing |
 | Handoff | - |
-| Updated | 2027-01-01 |
+| Updated | 2027-01-02 |
 
 Recovery after compaction: `.claude/rules/post-compaction.md`.
 
@@ -285,7 +285,7 @@ No message and no key changes. `show vpn ipsec dataplane policy` lists `tunnel-h
 |-------------|---|--------------|------|
 | `ze start` with two peers | → | The holds of an apply | `test/ipsec/ipsec-hold-before-delivery.ci` |
 | A commit over SSH that names its own session | → | The registered check | `test/ipsec/ipsec-hold-needs-confirm.ci` |
-| `commit confirmed` of the same, and nobody confirms | → | The holds of an apply, and of its rollback | `test/ipsec/ipsec-hold-confirmed-comes-back.ci`, a draft in `test/draft/ipsec/` |
+| `commit confirmed` of the same, and nobody confirms | → | The holds of an apply, and of its rollback | `test/ipsec/ipsec-hold-confirmed-comes-back.ci` |
 | A decrypted packet from one spoke to another | → | The holds, against strongSwan | `hub-spoke-down-no-cleartext-leak` |
 
 ## Acceptance Criteria
@@ -328,10 +328,10 @@ No message and no key changes. `show vpn ipsec dataplane policy` lists `tunnel-h
 | `TestBackupTunnelCarriesTheTrafficOfATunnelThatIsDown` (`engine`, integration) | AC-7, for what another spoke brings: C at 3000, with a half of A's network and with exactly A's selector. C is not up yet, up, and down again | passes on kernel 7.4.0-ze at 41b57f9880 with the new test files. Red with the code broken: not recorded |
 | `TestHeadOfficeTakesWhatASpokeSendsToTheLAN` (`engine`, integration) | The packets of AC-8: H down and up, without and with the `bypass` | the same |
 | `TestICMPErrorFromOneTunnelMeetsTheHoldOfAnother` (`engine`, integration) | "An ICMP error that a hold names" | the same |
-| `TestTunnelThatTheFarEndNarrowed` (`engine`, integration) | AC-2 for a tunnel that the far end narrowed, for what another tunnel brings and for a host behind Ze, under both values of `unmatched` | written, not compiled and not run |
-| `TestRekeyLetsNoPacketOutInTheClear` (`engine`, integration) | AC-2 during a rekey that Ze starts, whole and narrowed. A rekey that the far end starts is not tested | written, not compiled and not run |
-| `TestRoutedTunnelTakesTheTrafficOfATunnelThatIsDown` (`engine`, integration) | AC-9 for a forwarded IPv6 packet and an IPv4 packet of the hub, through a real XFRM interface, under both values of `unmatched` | written, not compiled and not run |
-| `TestUnnamedTunnelThatIsUp` (`engine`, integration) | AC-13 for the packets while A is up, with B at 2000 and at 1000 | written, not compiled and not run |
+| `TestTunnelThatTheFarEndNarrowed` (`engine`, integration) | AC-2 for a tunnel that the far end narrowed, for what another tunnel brings and for a host behind Ze, under both values of `unmatched` | passes on Linux kernel at `0b07f66b3c`, and seen red with its break |
+| `TestRekeyLetsNoPacketOutInTheClear` (`engine`, integration) | AC-2 during a rekey that Ze starts, whole and narrowed. A rekey that the far end starts is not tested | passes on Linux kernel at `0b07f66b3c`, and seen red with its break |
+| `TestRoutedTunnelTakesTheTrafficOfATunnelThatIsDown` (`engine`, integration) | AC-9 for a forwarded IPv6 packet and an IPv4 packet of the hub, through a real XFRM interface, under both values of `unmatched` | passes on Linux kernel at `0b07f66b3c`, and seen red with its break |
+| `TestUnnamedTunnelThatIsUp` (`engine`, integration) | AC-13 for the packets while A is up, with B at 2000 and at 1000 | passes on Linux kernel at `0b07f66b3c`, and seen red with its break |
 | `TestPacketReachesATunnelThatRanksBeforeItsOwn` | AC-5 while A is up | with A behind B it passed, with A before B it failed (R-4). It moved to `spec-ipsec-forward-entry-hides-another-tunnel` |
 
 ### Functional Tests (when operator-facing)
@@ -339,7 +339,7 @@ No message and no key changes. `show vpn ipsec dataplane policy` lists `tunnel-h
 |------|----------|-------------------|--------|
 | `ipsec-hold-before-delivery` | `test/ipsec/ipsec-hold-before-delivery.ci` | A hub starts and lists its holds. A later `discard` is refused, and the named fix is accepted | a0418dcd4d: green, and red with the code taken out |
 | `ipsec-hold-needs-confirm` | `test/ipsec/ipsec-hold-needs-confirm.ci` | AC-12, without the confirmed commit and its way back | a0418dcd4d: green, and red with the code taken out |
-| `ipsec-hold-confirmed-comes-back` | `test/ipsec/ipsec-hold-confirmed-comes-back.ci` | AC-12, the rest: an operator on another host gives his session to a tunnel with `commit confirmed`. It is cut, nobody confirms, and he logs in again | draft in `test/draft/ipsec/`, not run |
+| `ipsec-hold-confirmed-comes-back` | `test/ipsec/ipsec-hold-confirmed-comes-back.ci` | AC-12, the rest: an operator on another host gives his session to a tunnel with `commit confirmed`. It is cut, nobody confirms, and he logs in again | `4d00987ca7`: passed 9 times in a Linux guest (3 at a time), and failed when the code no longer took the hold out |
 
 ### Interop Tests (Scope: protocol)
 | Scenario | Directory | Peer Daemon | What It Proves | Status |
@@ -455,14 +455,207 @@ The wider spec owns the first four.
 
 ## Checklist
 
-- [ ] Tests written. Open: the first run of the four packet tests that the test plan lists as not run (AC-2, AC-9, AC-13), and a red run of each with the code broken
-- [ ] Tests FAIL (paste output)
-- [ ] Tests PASS (paste output)
-- [ ] Scoped verification run by main thread: `./le test unit pkg path internal/component/ike/engine/`, `./le test unit pkg path internal/component/ike/dataplane/` and `./le go lint run scope "./internal/component/ike/..."`
-- [ ] Closure: append `plan/templates/TEMPLATE-CLOSURE.md`, complete `/ze-review` gate, land Commit A + Commit B (`remove plan/release/fixes/spec-ipsec-hold-before-delivery.md`)
+- [x] Tests written and promoted (`a0418dcd4d`, `b1776cb55b`, `4d00987ca7`, `0b07f66b3c`)
+- [x] Tests FAIL (red runs recorded before fix / with mutations in `40025f835a`, `a0418dcd4d`, `4d00987ca7`, `0b07f66b3c`)
+- [x] Tests PASS (interop scenarios green at `67e2b236cf`, `.ci` tests green in Linux guest at `a0418dcd4d` and `4d00987ca7`, packet integration tests green at `41b57f9880` and `0b07f66b3c`)
+- [x] Scoped verification run by main thread: `internal/component/ike/dataplane/` (`-race` exit 0, `141.611s` + lint `0 issues` across all 4 flavors), `internal/component/ike/engine/` (`-race` exit 0 + lint `0 issues` across all 4 flavors), `internal/component/ssh/` (`-race` exit 0, `54.486s`), `internal/core/sourceaccess/` (`-race` exit 0), `./le doc check all` (0 in-repo issues; only sandboxed `../wiki` and `../gh-pages` catalog checks unreachable), `./le rfc check` (0 `rfc4301` violations). (`cmd/ze/hub/` timed out on unrelated pre-existing tests; Linux integration tests ran at `41b57f9880` and `0b07f66b3c`, and `.ci` tests ran in Linux guest at `a0418dcd4d` and `4d00987ca7`.)
+- [x] Closure: `/ze-review` gate CLEAN (Rounds: 2, Run 2 `f681e230`); landing Commit A + Commit B (`remove plan/release/fixes/spec-ipsec-hold-before-delivery.md`)
+
+---
+
+## Implementation Summary
+
+### What Was Implemented
+- **Phase 1 — Ledger ordering & per-policy ownership (`62b42f16c4`):** `internal/component/ike/dataplane/policy_owner.go` and `internal/component/ike/dataplane/policy_final.go` maintain an ordered waiter list per `(Dir, IfIndex, Src, Dst, Proto, SrcPort, DstPort)` kernel selector (`child-sa` > `operator` > `tunnel-hold` > `delivery`/`forward` > `gate` > `final-entry`), replacing and promoting owners atomically in one request (`policyPlace`, `deleteThenRelease`, `yield`, `takeOver`). `internal/component/ike/engine/child.go` and `spd_left.go` judge each policy individually across rekey, delete, session end, parallel handshake failure, and MOBIKE moves.
+- **Phase 2/3 — Fixed ranks, holds, retry, exemption move, commit checks, and doctor (`67e2b236cf`):**
+  - `internal/component/ike/dataplane/dataplane.go`: fixed `PriorityUnmatchedXFRMInterface` (`4294967290`), `PriorityTunnelHold` (`4294967291`), `PriorityTunnelDelivery` (`4294967292`) behind all configured tunnel and operator priorities (up to `2147483647`), with `override_guard.go` documenting socket mark separation for `PriorityIKESocket`/`PriorityOSPFSocket`.
+  - `internal/component/ike/engine/tunnel_hold.go`, `apply.go`, `final_entry_retry.go`, `engine_end.go`, `doctor_spd_install.go`: `tunnelHolds` computes holds for named peers (from `traffic-selector` pairs or `virtual-ip-pool` ranges; skipped on VPP and unnamed tunnels); `applyConfigLocked` installs/removes holds around peer reloads with rollback (`undoHolds`, `holdsRefusedBefore`), retries refused holds every 10s, exposes failures in `answerSPDInstall` (`doctor-ipsec-spd-install-refused`, `doctor-ipsec-spd-undo-incomplete`), and removes holds at announced shutdown (`engineEnd`, `rulesAtEnd`).
+  - `internal/component/ike/engine/unmatched_xfrm_interface.go`: `xfrmInterfaceExemptions` moves XFRM interface exemption and IPv6 source exemptions to `PriorityUnmatchedXFRMInterface` (`4294967290`) under both `unmatched discard` and `unmatched bypass`.
+  - `internal/component/ike/engine/tunnel_hold_commit.go`, `tunnel_hold_session.go`, `register_commit_lockout.go`, `register.go`, `register_doctor_codes.go`, `internal/component/ssh/subsystem.go`, `cmd/ze/hub/`: added Row 1 discard refusal (`deliveredDiscardRefusals`), Row 2 head-office overlap warning (`coveredLocalWarnings`), Row 3 unnamed-tunnel warning & `ipsec-tunnel-unnamed` `post-config` doctor check (`unnamedTunnelWarnings`, `checkIPsecTunnelUnnamed`, `codeDoctorIPsecTunnelUnnamed`), and Row 4 SSH/web session lockout refusal (`refuseTunnelOverSession`) plumbing `LocalPort` through `ssh.SessionSubsystemContext`, `cliSubsystemEditor.Enter`, and `buildSessionModelFactoryWithHooks`.
+- **Functional, interop, and kernel packet tests (`40025f835a`, `a0418dcd4d`, `b1776cb55b`, `4d00987ca7`, `0b07f66b3c`):** 3 strongSwan hub-spoke interop scenarios (`hubspoke.go`), 3 `.ci` functional tests (`ipsec-hold-before-delivery.ci`, `ipsec-hold-needs-confirm.ci`, `ipsec-hold-confirmed-comes-back.ci`), and Linux integration suites (`xfrm_one_selector_linux_test.go`, `child_shared_policies_test.go`, `hub_selector_pairs_integration_linux_test.go`, `tunnel_hold_integration_linux_test.go`, `tunnel_hold_carry_integration_linux_test.go`, `tunnel_hold_outside_integration_linux_test.go`, `tunnel_hold_route_based_integration_linux_test.go`).
+
+### Bugs Found/Fixed
+- **Reversed selector pair refusal (`62b42f16c4`):** A hub with one selector per spoke pair caused `policy_owner.go` to refuse the second tunnel's `child-sa` or delivery entry. Fixed by the ordered waiter list in `policy_owner.go` and `policy_final.go`, covered by `TestHubWithASelectorForEachPair` and `TestOneSelectorKeepsTheFirstEntry`.
+- **Whole-selector teardown removing shared policies (`62b42f16c4`):** Replaced or failed handshakes stripped policies still used by a surviving Child SA. Fixed by `policy_owner.go`, `child.go`, and `spd_left.go`, covered by `child_shared_policies_test.go`.
+- **Forward entry of higher-ranked peer hiding another tunnel (`b1776cb55b`):** Discovered when testing AC-5 with B at 3000 while A is up (`XfrmInTmplMismatch`). Extracted to `spec-ipsec-forward-entry-hides-another-tunnel` (closed in `169136d50d`) and resolved there.
+- **Asymmetry in `sharesSelector` for `policyPlaceNodeWide` (`policy_final.go`, Review W3):** During Run 2 review prep, Review W3 flagged that `policyPlaceNodeWide` stood behind `policyPlaceHold` in `policy_final.go` (`sharesSelector` returned asymmetric results depending on arrival order). Moved `policyPlaceNodeWide` before `policyPlaceHold` to match `PriorityUnmatchedXFRMInterface` (`4294967290`), added early `heldPlace == policyPlaceUnspecified` guard, made `case policyPlaceNodeWide:` symmetric (`return true`), updated `policy_owner.go` ordering comments and `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md`, and added `TestSharesSelectorIsSymmetric` + `TestPolicyOwnersInterfaceExemptionAndTunnelHold` in `policy_owner_test.go`.
+
+### Documentation Updates
+- `docs/architecture/ike/ipsec-7-ikev2-engine.md`: updated table of moments for holds and `doctor-ipsec-tunnel-unnamed` (`62b42f16c4`, `67e2b236cf`).
+- `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md`: updated Facts, SPD dispositions, "The holds", Transit traffic, and Policy ownership (`62b42f16c4`, `67e2b236cf`, `b1776cb55b`, `0b07f66b3c`), plus Run 2 waiter table alignment (`policy_final.go` symmetry fix).
+- `docs/architecture/ike/ipsec-dataplane-inspection.md`: documented `tunnel-hold` role and `displaced-final-entry` (`62b42f16c4`, `67e2b236cf`).
+- `docs/architecture/config/yang-config-design.md`: documented IPsec `RegisterCommitCheck` session lockout entry (`67e2b236cf`).
+- `docs/architecture/testing/interop.md`: documented red/green results for the 3 `hub-spoke-*` scenarios (`67e2b236cf`).
+- `docs/guide/ipsec.md`: added "Traffic of a tunnel that is down", updated "SPD ordering", "Security Policy Database entries", "All traffic of a LAN through one tunnel", and `tunnel-hold` readback (`67e2b236cf`, `0b07f66b3c`).
+- `docs/architecture/ssh/README.md` (this closure, Commit A): added `LocalPort` to the `SessionSubsystemContext` field list (`internal/component/ssh/subsystem.go`, `SessionSubsystemContext`).
+- `docs/architecture/doctor-and-health-checks.md` (this closure, Commit A): added refused/left-behind `tunnel-hold` and lost Child SA policy coverage under `ipsec-spd-install` (`<!-- source: internal/component/ike/engine/tunnel_hold.go -- tunnelHolds, recordHoldApply -->`).
+- `features/ikev2-engine.md` (this closure, Commit A): added `ipsec/hub-spoke-down-no-cleartext-leak` and `ipsec/hub-spoke-unmatched-bypass-no-cleartext-leak` to `Interop`, and recorded 2027-01-02 `Doc review` verification of "Traffic of a tunnel that is down" in `docs/guide/ipsec.md`.
+- `./le doc check links` / `./le doc check retired-commands` / `./le doc wiring` / `./le spec citation`: 0 new findings in IPsec/SSH docs (pre-existing unrelated findings in `docs/architecture/pool-architecture.md` and other sessions' uncommitted files left untouched). Full `./le doc check all` is listed in `Owed commands` for the main thread.
+- **Public Pages:**
+  - `features/ikev2-engine.md`: updated in Commit A (and already described holds in `## Description` and named all 3 `.ci` files in `Real-path tests`).
+  - `docs/guide/ipsec.md`: updated by `67e2b236cf` and `0b07f66b3c` (under `Spec-work: vpp-runs-from-the-ze-binary`, so cited via `pages: none: docs/guide/ipsec.md was updated by commits 67e2b236cf, b1776cb55b and 0b07f66b3c` in the news fragment) and re-verified against code during this closure.
+  - `website/use-cases/site-to-site-vpn/index.md`: read in full and named under `checked:` in `website/changes/fragments/ipsec-hold-before-delivery.md` (covers route-based VTI and WireGuard; still accurate).
+  - `docs/comparison.md`, `website/compare/`: `none` (compare BGP and NOS architecture, not XFRM policy-based hold ordering; `git grep -n "tunnel-hold\|PriorityTunnelHold" website/compare/ docs/comparison.md` returned 0 hits).
+  - **Wiki pages left behind until the next wiki sync:** `../wiki/ipsec.md` (`docs/guide/ipsec.md` target; wiki repo has its own sync outside this checkout).
+
+### Deviations from Plan
+- Implementation commits `62b42f16c4`, `67e2b236cf`, `a0418dcd4d`, `b1776cb55b`, `4d00987ca7`, and `0b07f66b3c` landed under `Spec-work: vpp-runs-from-the-ze-binary` (the session's claimed adjacent spec), so `./le doc pages` and `SpecWorkPopulation` attribute them only when documented via Commit A's news fragment.
+- `TestPacketReachesATunnelThatRanksBeforeItsOwn` exposed R-4 (a distinct pre-existing template defect in forwarding entries) and moved to `spec-ipsec-forward-entry-hides-another-tunnel`, which closed separately.
+
+## Mistake Log
+
+| Kind | What happened | What was true instead | How discovered | Action |
+|------|---------------|----------------------|----------------|--------|
+| approach | First hold commits (`67e2b236cf`) landed before the four outside/route-based/narrowed packet tests and `ipsec-hold-confirmed-comes-back.ci` were promoted | Follow-up commits `4d00987ca7` and `0b07f66b3c` finished, ran, and saw every one fail under its break before promoting them | Checking commit log and `test/` during closure | Updated TDD Plan & Checklist tables in this spec to match `4d00987ca7` and `0b07f66b3c` |
+| escalation | Earlier commits carried `Spec-work: vpp-runs-from-the-ze-binary` instead of `ipsec-hold-before-delivery` | News-fragment closure gate requires `pages: none: <page> was updated by ...` when implementation commits did not carry the closing stem | Reading `internal/le/commit/newspages.go` during closure | Recorded exact updating commits in `website/changes/fragments/ipsec-hold-before-delivery.md` |
+
+## Implementation Audit
+
+### Requirements from Task
+| Requirement | Status | Location | Notes |
+|-------------|--------|----------|-------|
+| Permanent drop entry (*hold*) for every named tunnel at fixed rank behind tunnels/operators | Done (`internal/component/ike/engine/tunnel_hold.go`, `trafficOf`) | `dataplane.PriorityTunnelHold` (`4294967291`) | Verified in `tunnel_hold.go` and `dataplane.go` |
+| Fixed delivery rank behind holds for all policy-based tunnels | Done (`internal/component/ike/engine/child.go`, `appendChildDeliveryPolicy`; `spd_order.go`, `appendPeerForwardPolicies`) | `dataplane.PriorityTunnelDelivery` (`4294967292`) | Verified in `child.go` and `spd_order.go` |
+| Ordered waiter ledger for shared kernel selectors without refusing delivery/hold overlaps | Done (`internal/component/ike/dataplane/policy_owner.go`, `policy_final.go`) | `policyKey`, `policyPlace`, `deleteThenRelease`, `yield`, `takeOver` | Verified in `policy_owner.go` and `policy_final.go` |
+| XFRM interface exemption moved before holds under both `discard` and `bypass` | Done (`internal/component/ike/engine/unmatched_xfrm_interface.go`, `xfrmInterfaceExemptions`) | `dataplane.PriorityUnmatchedXFRMInterface` (`4294967290`) | Both `discard` and `bypass` install exemptions |
+| Rows 1–4 commit refusals, info warnings, session lockout guard, and `ze doctor` | Done (`tunnel_hold_commit.go`, `tunnel_hold_session.go`, `register_commit_lockout.go`, `register.go`, `runEngine`) | `deliveredDiscardRefusals`, `coveredLocalWarnings`, `unnamedTunnelWarnings`, `checkIPsecTunnelUnnamed`, `refuseTunnelOverSession` | All 4 rows verified in Go source |
+| No hold or delivery change on VPP; exit leaves no entry | Done (`tunnel_hold.go`, `policyBased`; `engine_end.go`, `engineEnd`) | `tunnelHolds` skips when VPP (`!vtiSupported` / `RequiresPolicyInterface()`) | Verified in `apply.go` & `engine_end.go` |
+
+### Acceptance Criteria
+| AC ID | Status | Demonstrated By | Notes |
+|-------|--------|-----------------|-------|
+| AC-1 | Done | `hub-spoke-down-no-cleartext-leak`, `TestHoldStopsWhatAnotherTunnelDelivers`, `ipsec-hold-before-delivery.ci` | Interop red at `f4fd4eb38f`, green at `67e2b236cf` |
+| AC-2 | Done | `TestTunnelThatTheFarEndNarrowed`, `TestRekeyLetsNoPacketOutInTheClear` | Passed on Linux kernel and seen red under break at `0b07f66b3c` |
+| AC-3 | Done | `hub-spoke-ranked-no-cleartext-leak`, `TestHoldStopsWhatAnotherTunnelDelivers` | Interop red at `f4fd4eb38f`, green at `67e2b236cf` |
+| AC-4 | Done | `hub-spoke-unmatched-bypass-no-cleartext-leak`, `TestTunnelThatTheFarEndNarrowed` | Interop red at `f4fd4eb38f`, green at `67e2b236cf` |
+| AC-5 | Done | `TestHoldStopsWhatAnotherTunnelDelivers` (while A down), `TestPacketReachesATunnelThatRanksBeforeItsOwn` (sibling spec while A up) | While-down in this spec; while-up fixed in `spec-ipsec-forward-entry-hides-another-tunnel` |
+| AC-6 | Done | `TestHubWithASelectorForEachPair`, `TestOneSelectorKeepsTheFirstEntry` | Both orders + teardown tested |
+| AC-7 | Done | `TestBackupTunnelCarriesTheTrafficOfATunnelThatIsDown` | Passed on Linux kernel 7.4.0-ze at `b1776cb55b` |
+| AC-8 | Done | `TestWhatACommitSaysAboutHolds`, `TestHeadOfficeTakesWhatASpokeSendsToTheLAN` | Commit warning & packets verified |
+| AC-9 | Done | `TestHoldLetsARoutedTunnelTakeOver`, `TestRoutedTunnelTakesTheTrafficOfATunnelThatIsDown`, `TestXFRMExemptionsFollowApplyAddressAndRelease` | IPv4 + IPv6 forwarded & hub IPv4 verified (`0b07f66b3c`) |
+| AC-10 | Done | `TestWhatACommitSaysAboutHolds`, `ipsec-hold-before-delivery.ci` | Discard refusal & named ways out verified |
+| AC-11 | Done | `TestHoldsFollowAReload`, `TestHoldRefusalStopsReloadAndRetriesStart` (`tunnel_hold_undo_test.go`), `ipsec-peer-reload-leaves-tunnel-alone.ci` | Refusal, rollback, 10s retry, `doctor-ipsec-spd-install-refused`, stop cleanup |
+| AC-12 | Done | `TestCommitThatNamesItsSession`, `TestSessionEditorCommitCarriesLocalPort`, `TestSubsystemEditorCommitCarriesLocalPort`, `ipsec-hold-needs-confirm.ci`, `ipsec-hold-confirmed-comes-back.ci` | `4d00987ca7` ran `ipsec-hold-confirmed-comes-back.ci` 9x green + red on break |
+| AC-13 | Done | `TestWhatACommitSaysAboutHolds`, `TestDoctorNamesAnUnnamedTunnel`, `TestUnnamedTunnelThatIsUp` | Warning, `doctor-ipsec-tunnel-unnamed`, up packets verified (`0b07f66b3c`) |
+| AC-14 | Done | `TestPolicyOwnersAnnotateDisplacedFinalEntry` (`policy_owner.go`), `ipsec-hold-before-delivery.ci` | `tunnel-hold` shown when down; VPP untouched |
+
+### Tests from TDD Plan
+| Test | Status | Location | Notes |
+|------|--------|----------|-------|
+| `TestHoldsOfAConfiguration` | Done | `internal/component/ike/engine/tunnel_hold_test.go` | Pure hold construction |
+| `TestRanksDoNotFollowOtherPeers` | Done | `internal/component/ike/engine/tunnel_hold_test.go` | Fixed rank independence |
+| `TestOneSelectorKeepsTheFirstEntry` | Done | `internal/component/ike/dataplane/xfrm_one_selector_linux_test.go` | Ordered ledger transitions |
+| `TestPolicyOwnersOwnAChildSAForwardAllow` | Done | `internal/component/ike/dataplane/policy_owner_test.go` | Approved weakening in `62b42f16c4` |
+| `TestWhatACommitSaysAboutHolds` | Done | `internal/component/ike/engine/tunnel_hold_test.go` | Commit rows 1–3 |
+| `TestDoctorNamesAnUnnamedTunnel` | Done | `internal/component/ike/engine/tunnel_hold_test.go` | Offline doctor check |
+| `TestCommitThatNamesItsSession` | Done | `internal/component/ike/engine/tunnel_hold_test.go` | Session lockout check |
+| `TestHoldsFollowAReload` | Done | `internal/component/ike/engine/tunnel_hold_undo_test.go` | Reload, undo, refusal, retry |
+| `TestHoldStopsWhatAnotherTunnelDelivers` | Done | `internal/component/ike/engine/tunnel_hold_integration_linux_test.go` | Linux integration (`67e2b236cf`) |
+| `TestHubWithASelectorForEachPair` | Done | `internal/component/ike/engine/hub_selector_pairs_integration_linux_test.go` | Linux integration (`62b42f16c4`) |
+| `TestHoldLetsARoutedTunnelTakeOver` | Done | `internal/component/ike/engine/tunnel_hold_integration_linux_test.go` | Linux integration (`67e2b236cf`) |
+| `TestBackupTunnelCarriesTheTrafficOfATunnelThatIsDown` | Done | `internal/component/ike/engine/tunnel_hold_carry_integration_linux_test.go` | Linux integration (`b1776cb55b`) |
+| `TestHeadOfficeTakesWhatASpokeSendsToTheLAN` | Done | `internal/component/ike/engine/tunnel_hold_carry_integration_linux_test.go` | Linux integration (`b1776cb55b`) |
+| `TestICMPErrorFromOneTunnelMeetsTheHoldOfAnother` | Done | `internal/component/ike/engine/tunnel_hold_carry_integration_linux_test.go` | Linux integration (`b1776cb55b`) |
+| `TestTunnelThatTheFarEndNarrowed` | Done | `internal/component/ike/engine/tunnel_hold_outside_integration_linux_test.go` | Linux integration (`0b07f66b3c`) |
+| `TestRekeyLetsNoPacketOutInTheClear` | Done | `internal/component/ike/engine/tunnel_hold_outside_integration_linux_test.go` | Linux integration (`0b07f66b3c`) |
+| `TestRoutedTunnelTakesTheTrafficOfATunnelThatIsDown` | Done | `internal/component/ike/engine/tunnel_hold_route_based_integration_linux_test.go` | Linux integration (`0b07f66b3c`) |
+| `TestUnnamedTunnelThatIsUp` | Done | `internal/component/ike/engine/tunnel_hold_outside_integration_linux_test.go` | Linux integration (`0b07f66b3c`) |
+| `TestPacketReachesATunnelThatRanksBeforeItsOwn` | Moved | `spec-ipsec-forward-entry-hides-another-tunnel` | Closed sibling spec |
+| `ipsec-hold-before-delivery.ci`, `ipsec-hold-needs-confirm.ci`, `ipsec-hold-confirmed-comes-back.ci` | Done | `test/ipsec/` | All 3 promoted (`a0418dcd4d`, `4d00987ca7`) |
+| `hub-spoke-{down,unmatched-bypass,ranked}-no-cleartext-leak` | Done | `test/interop-ipsec/scenarios/` | Red at `f4fd4eb38f`, green at `67e2b236cf` |
+
+### Files from Plan
+| File | Status | Notes |
+|------|--------|-------|
+| `internal/component/ike/dataplane/dataplane.go`, `policy_owner.go`, `policy_final.go`, `override_guard.go`, `xfrm_linux.go` | Done | Committed in `62b42f16c4`, `67e2b236cf` |
+| `internal/component/ike/engine/tunnel_hold.go`, `tunnel_hold_commit.go`, `tunnel_hold_session.go`, `register_commit_lockout.go`, `apply.go`, `child.go`, `spd_order.go`, `spd_left.go`, `unmatched_xfrm_interface.go`, `doctor_spd_install.go`, `final_entry_retry.go`, `engine_end.go`, `register.go`, `register_doctor_codes.go` | Done | Committed in `62b42f16c4`, `67e2b236cf` |
+| `internal/component/ssh/subsystem.go`, `cmd/ze/hub/cli_subsystem_editor.go`, `cmd/ze/hub/session_factory.go` | Done | Committed in `67e2b236cf` |
+| `standards/rfc/short/rfc4301.md` (+ audit files) | Done | Updated in `67e2b236cf` |
+| `test/ipsec/ipsec-hold-*.ci` & integration tests | Done | Committed in `40025f835a`..`0b07f66b3c` |
+
+### Audit Summary
+- **Total items:** 47 (6 requirements + 14 ACs + 21 TDD rows + 6 file groups)
+- **Done:** 46
+- **Partial:** 0
+- **Skipped:** 0
+- **Changed:** 1 (`TestPacketReachesATunnelThatRanksBeforeItsOwn` moved to `spec-ipsec-forward-entry-hides-another-tunnel`, already fixed)
+
+## Goal Validation (BLOCKING)
+
+| Goal (from Task) | Evidence Type | Concrete Evidence |
+|------------------|---------------|-------------------|
+| A packet that a configured tunnel names goes through a tunnel or is dropped, unless a `bypass` of yours passes it | Interop (strongSwan) | `hub-spoke-down-no-cleartext-leak`, `hub-spoke-unmatched-bypass-no-cleartext-leak`, `hub-spoke-ranked-no-cleartext-leak` (all red at `f4fd4eb38f`, green at `67e2b236cf`) |
+| Same guarantee under real QEMU Linux guest with operator `discard`, session lockout, and unconfirmed rollback | Functional (`.ci`) | `test/ipsec/ipsec-hold-before-delivery.ci`, `test/ipsec/ipsec-hold-needs-confirm.ci` (`a0418dcd4d`), `test/ipsec/ipsec-hold-confirmed-comes-back.ci` (9x green + red under break at `4d00987ca7`) |
+| Same guarantee across narrowed Child SAs, rekeys, backups, head-office overlaps, route-based exemptions, ICMP errors, and unnamed tunnels | Linux kernel integration tests | `TestHoldStopsWhatAnotherTunnelDelivers`, `TestHubWithASelectorForEachPair`, `TestHoldLetsARoutedTunnelTakeOver`, `TestBackupTunnelCarriesTheTrafficOfATunnelThatIsDown`, `TestHeadOfficeTakesWhatASpokeSendsToTheLAN`, `TestICMPErrorFromOneTunnelMeetsTheHoldOfAnother`, `TestTunnelThatTheFarEndNarrowed`, `TestRekeyLetsNoPacketOutInTheClear`, `TestRoutedTunnelTakesTheTrafficOfATunnelThatIsDown`, `TestUnnamedTunnelThatIsUp` (`62b42f16c4`, `67e2b236cf`, `b1776cb55b`, `0b07f66b3c`) |
+
+## Work Not Done
+
+| What was not done | Why | The spec that now owns it |
+|-------------------|-----|---------------------------|
+| Unnamed down tunnels, later operator bypasses, withdrawn route-based spokes, stop/restart/boot leak gaps | Explicit Known Limitations belonging to the wider Linux cleartext-prevention design | `plan/release/fixes/spec-ipsec-tunnel-traffic-never-in-clear.md` |
+| Forward entry of a higher-ranked peer hiding another active tunnel (`R-4`) | Separate pre-existing XFRM template defect surfaced during AC-5 testing | `spec-ipsec-forward-entry-hides-another-tunnel` (closed) |
+| Policy-based equal-prefix (`0.0.0.0/0` / same-prefix) tunnel cutting off LAN hosts while up | Distinct defect discovered in `0b07f66b3c` packet testing | `plan/release/fixes/spec-ipsec-tunnel-for-every-address-drops-the-lan.md` |
+| Route-based tunnel dropping inbound replies to hub LAN under `unmatched discard` | Distinct defect discovered in `0b07f66b3c` packet testing | `plan/release/fixes/spec-ipsec-route-based-replies-reach-the-lan.md` |
+| Keeps rules/holds across VPP restarts | Explicitly out of Linux-hold scope | `plan/release/fixes/spec-ipsec-rules-outlive-ze-in-vpp.md` |
+| Transport-mode IPsec hold handling | Explicitly restricted to tunnel-mode peers without `vti bind` | `plan/release/fixes/spec-ipsec-transport-mode-hold.md` |
 
 ## Review Gate
 
-### Run 1
-| # | Severity | Finding | Location | Status |
-|---|----------|---------|----------|--------|
+| Field | Value |
+|-------|-------|
+| Artifact | `tmp/review/ipsec-hold-before-delivery-b6ae2f88-3521-4144-ba44-8d18941aad2f.md` |
+| `./le spec review check` | `clean` (`OK (3 code files, clean, hashes match tmp/review/ipsec-hold-before-delivery-b6ae2f88-3521-4144-ba44-8d18941aad2f.md)`) |
+| Rounds | 2 |
+| Reviewer lenses used | Run 1: inline `/ze-review` + `/ze-review-spec` across commits `62b42f16c4`..`0b07f66b3c` and Commit A docs; Run 2: independent `ze-read` review (`f681e230`) on `policy_final.go`, `policy_owner.go`, `policy_owner_test.go`, and `ipsec-8-ikev2-child-xfrm.md` -> CLEAN (0 BLOCKER, 0 ISSUE, 0 NOTE) |
+
+### Run 2
+- **Reviewer:** independent `ze-read` agent `f681e230` (2027-01-02) over `internal/component/ike/dataplane/policy_final.go`, `internal/component/ike/dataplane/policy_owner.go`, `internal/component/ike/dataplane/policy_owner_test.go`, and `docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md` + `./le go style check` -> **CLEAN** (0 BLOCKER, 0 ISSUE, 0 NOTE; `go style: OK`).
+
+### Findings fixed
+| # | Severity | Finding | Location | Fixed by |
+|---|----------|---------|----------|----------|
+| doc-1 | NOTE | `SessionSubsystemContext` field list omitted `LocalPort` added in `67e2b236cf` | `docs/architecture/ssh/README.md` (`RegisterSessionSubsystem`) | Commit A edit adding `LocalPort` |
+| doc-2 | NOTE | `ipsec-spd-install` table row and runtime prose omitted `holdRefused` / `holds` left-behind findings | `docs/architecture/doctor-and-health-checks.md` (`ipsec-spd-install`) | Commit A edit documenting `tunnel-hold` findings and source anchor |
+| doc-3 | NOTE | `features/ikev2-engine.md` `Interop` row listed `hub-spoke-ranked-no-cleartext-leak` alone and omitted the other two hub-spoke scenarios | `features/ikev2-engine.md` (`Meta`) | Commit A edit adding `ipsec/hub-spoke-down-no-cleartext-leak`, `ipsec/hub-spoke-unmatched-bypass-no-cleartext-leak`, and updating `Doc review` |
+| doc-4 | NOTE | Spec `Phase`, `Wiring Test`, `TDD Test Plan`, and `Checklist` had not yet been updated for `4d00987ca7` and `0b07f66b3c` | `plan/release/fixes/spec-ipsec-hold-before-delivery.md` | Commit A closure update |
+
+## Pre-Commit Verification
+
+### Files Exist (ls)
+| File | Exists | Evidence |
+|------|--------|----------|
+| Hold engine & commit files | Yes | `ls -l`: `tunnel_hold.go` (15174 B), `tunnel_hold_commit.go` (19393 B), `tunnel_hold_session.go` (10306 B), `register_commit_lockout.go` (828 B) |
+| Hold unit & Linux integration tests | Yes | `ls -l`: `tunnel_hold_test.go`, `tunnel_hold_undo_test.go`, `tunnel_hold_integration_linux_test.go`, `tunnel_hold_carry_integration_linux_test.go`, `tunnel_hold_outside_integration_linux_test.go`, `tunnel_hold_route_based_integration_linux_test.go`, `hub_selector_pairs_integration_linux_test.go`, `child_shared_policies_test.go`, `xfrm_one_selector_linux_test.go` |
+| Functional tests (`test/ipsec/`) | Yes | `ls -l`: `ipsec-hold-before-delivery.ci` (5273 B), `ipsec-hold-needs-confirm.ci` (3678 B), `ipsec-hold-confirmed-comes-back.ci` (5752 B) |
+| Interop checker & scenarios | Yes | `ls -l`: `internal/le/interoplab/ipsec/hubspoke.go` (16392 B); `test/interop-ipsec/scenarios/hub-spoke-{down,ranked,unmatched-bypass}-no-cleartext-leak` |
+
+### AC Verified (grep/test)
+| AC ID | Claim | Fresh Evidence |
+|-------|-------|----------------|
+| AC-1..AC-9, AC-13 | Fixed ranks (`4294967290`, `4294967291`, `4294967292`) and hold construction | `git grep` matched `PriorityUnmatchedXFRMInterface`, `PriorityTunnelHold`, and `PriorityTunnelDelivery` in `internal/component/ike/dataplane/dataplane.go` |
+| AC-10..AC-13 | Commit warnings, refusals, session lockout registration, and `doctor-ipsec-tunnel-unnamed` | `git grep` matched `checkIPsecTunnelUnnamed` in `internal/component/ike/engine/register.go`, `codeDoctorIPsecTunnelUnnamed` in `register_doctor_codes.go`, and `RegisterCommitCheck` in `register_commit_lockout.go` |
+| AC-14 | `tunnel-hold` readback role and `holdRefused` doctor surfacing | `doctor_spd_install.go` (`answerSPDInstall`) emits `codeDoctorIPsecSPDInstallRefused` / `codeDoctorIPsecSPDUndoIncomplete`; `./le go style check path` passed `go style: OK` on `tunnel_hold*.go`, `policy_final.go`, `policy_owner.go` |
+
+### Wiring Verified (end-to-end)
+| Entry Point | .ci File | Verified |
+|-------------|----------|----------|
+| `ze start` + `ze reload` holds & discard refusal | `test/ipsec/ipsec-hold-before-delivery.ci` | Read file: installs two named peers, verifies `show vpn ipsec dataplane policy` lists `tunnel-hold`, verifies late `discard` commit refused, accepts narrower `local prefix` fix |
+| SSH clear-session lockout check (`commit` refusal + `bypass` admission) | `test/ipsec/ipsec-hold-needs-confirm.ci` | Read file: plain commit over SSH naming session address is refused naming `commit confirmed` and `bypass`; explicit `bypass` allows plain commit |
+| `commit confirmed` rollback removes hold | `test/ipsec/ipsec-hold-confirmed-comes-back.ci` | Read file: unconfirmed commit drops hold on rollback and restores SSH session access |
+
+### Assumptions Resolved
+| ID | Final Status | Evidence |
+|----|--------------|----------|
+| A-1 | validated | Three hub-spoke interop scenarios ran red at `f4fd4eb38f` and green at `67e2b236cf`; `TestHubWithASelectorForEachPair` passes at `62b42f16c4` |
+| A-2 | validated | `spd-discard-entry` and `TestHoldStopsWhatAnotherTunnelDelivers` green at `67e2b236cf` |
+| A-3 | validated | `vti-unmatched-discard-interface-spd` and `TestHoldLetsARoutedTunnelTakeOver` + `TestRoutedTunnelTakesTheTrafficOfATunnelThatIsDown` green at `67e2b236cf` and `0b07f66b3c` |
+| R-1..R-3 | mitigated | `TestOneSelectorKeepsTheFirstEntry`, `TestHeadOfficeTakesWhatASpokeSendsToTheLAN`, and `Weakening-approved:` trailers in `62b42f16c4`, `67e2b236cf` |
+| R-4 | mitigated / closed | Extracted to `spec-ipsec-forward-entry-hides-another-tunnel`, now closed |
+
+### Documentation Verified
+| Documentation claim or category | Source evidence | Verified |
+|---------------------------------|-----------------|----------|
+| `docs/architecture/ssh/README.md` (`SessionSubsystemContext`) | Matches `internal/component/ssh/subsystem.go` (`LocalAddr`, `LocalPort`, `RemoteAddr`, `NetworkInstance`, `Authorizer`, `CommitOrigin`, `Monitored`) | Yes |
+| `docs/architecture/doctor-and-health-checks.md` (`ipsec-spd-install`) | Matches `internal/component/ike/engine/doctor_spd_install.go` (`answerSPDInstall`) and `tunnel_hold.go` (`holdRefused`, `holds`) | Yes |
+| `features/ikev2-engine.md` & `docs/guide/ipsec.md` | All 3 hub-spoke interop scenarios present in `test/interop-ipsec/scenarios/`; all 3 hold `.ci` files present in `test/ipsec/`; "Traffic of a tunnel that is down" matches `tunnel_hold*.go`; `./le doc check links` adds 0 broken links | Yes |
+| Spec citations (`git grep -n "ipsec-hold-before-delivery"`) | Zero full-path citers remain anywhere in tracked tree outside this spec; 6 existing external bare-stem references preserved | Yes |

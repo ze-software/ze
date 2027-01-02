@@ -94,7 +94,7 @@ restart, and a commit that changes the pair is judged by the earlier one.
 `Server` separates short-lived RPC subsystems from long-lived interactive session subsystems:
 
 - `RegisterSubsystem` (`ze-config-upload`) wraps each channel in a 45-second `subsystemTimeout` (`subsystemTimeoutDefault`) and passes `plugin.CallerIdentity`.
-- `RegisterSessionSubsystem` (`ze-cli`) omits the 45-second timeout, passes full `SessionSubsystemContext` (`CommitOrigin` with `SupportsConfirm: true`, `Authorizer`, `LocalAddr`, `RemoteAddr`, `NetworkInstance`, `Monitored`), tracks active sessions in `Server.models` (`modelSessions`), and cancels session contexts and unblocks channel reads immediately when `Server.Stop` seals admission before network shutdown.
+- `RegisterSessionSubsystem` (`ze-cli`) omits the 45-second timeout, passes full `SessionSubsystemContext` (`CommitOrigin` with `SupportsConfirm: true`, `Authorizer`, `LocalAddr`, `LocalPort`, `RemoteAddr`, `NetworkInstance`, `Monitored`), tracks active sessions in `Server.models` (`modelSessions`), and cancels session contexts and unblocks channel reads immediately when `Server.Stop` seals admission before network shutdown.
 <!-- source: internal/component/ssh/subsystem.go -- RegisterSubsystem, RegisterSessionSubsystem, serveSubsystem, serveSessionSubsystem, subsystemChannelOwner -->
 <!-- source: internal/component/ssh/model_lifetime.go -- newModelSessions, modelSessions.seal, modelSessions.wait -->
 <!-- source: internal/component/ssh/ssh.go -- Server.Start, Server.Stop -->

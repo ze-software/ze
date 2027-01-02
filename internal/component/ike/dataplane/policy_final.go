@@ -70,6 +70,10 @@ const (
 	policyPlaceTunnel
 	// policyPlaceOperator is an operator `vpn ipsec policy` entry, without its gates.
 	policyPlaceOperator
+	// policyPlaceNodeWide is any other node-wide entry, such as an interface exemption
+	// (PriorityUnmatchedXFRMInterface). It yields behind tunnels and operator entries,
+	// and wins over holds, delivery/forward entries, gates, and the final entry.
+	policyPlaceNodeWide
 	// policyPlaceHold is the entry that drops the traffic of a tunnel that is not up.
 	policyPlaceHold
 	// policyPlacePassOn is an entry of a Child SA that asks for no SA: its delivery entry and
@@ -77,8 +81,6 @@ const (
 	policyPlacePassOn
 	// policyPlaceGate is the transit gate of an operator bypass (PriorityTransitGate).
 	policyPlaceGate
-	// policyPlaceNodeWide is any other node-wide entry, such as an interface exemption.
-	policyPlaceNodeWide
 	// policyPlaceFinal is the final entry of an SPD (finalEntry).
 	policyPlaceFinal
 )
@@ -112,6 +114,9 @@ func placeOf(p *SPParams) policyPlace {
 // PolicyOwnedError.
 func sharesSelector(held, wanted *SPParams) bool {
 	heldPlace := placeOf(held)
+	if heldPlace == policyPlaceUnspecified {
+		return false
+	}
 	switch placeOf(wanted) {
 	case policyPlaceTunnel:
 		// RFC 4301 Section 4.4.1: "Thus, a user or administrator MUST be able to order
@@ -152,8 +157,12 @@ func sharesSelector(held, wanted *SPParams) bool {
 		// A gate passes only what no other entry decides, so it waits behind any of them.
 		return true
 	case policyPlaceNodeWide:
-		// RFC 4301 Section 4.4.1, as above: it would replace the entry of a peer.
-		return !ownedEntry(*held)
+		// policyPlace orders policyPlaceNodeWide (such as an interface exemption at
+		// PriorityUnmatchedXFRMInterface) after tunnels and operator entries and before
+		// holds, delivery/forward entries, gates, and the final entry (waitsBehind and
+		// putLocked via placeOf), so it yields behind tunnels and operators and wins over
+		// holds, delivery/forward entries, gates, and the final entry.
+		return true
 	case policyPlaceFinal:
 		return heldPlace != policyPlacePassOn
 	case policyPlaceUnspecified:

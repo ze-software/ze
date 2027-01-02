@@ -3716,10 +3716,10 @@ in one `XFRM_MSG_UPDPOLICY` (`takeOver`), so the lookup never holds neither.
 |---|---|
 | Tunnel | A policy that protects: a Child SA's, or an OSPFv3 one |
 | Operator | A `vpn ipsec policy` entry, without its gates |
+| Node-wide | Any other node-wide entry, such as an interface exemption |
 | Hold | The entry that drops the traffic of a tunnel while that is down |
 | Pass on | The delivery entry and the outbound forward entry of a Child SA |
 | Gate | The transit gate of an operator `bypass` |
-| Node-wide | Any other node-wide entry, such as an interface exemption |
 | Final | The final entry of an SPD |
 
 The place is not the priority, which orders entries of different selectors.
@@ -3760,9 +3760,11 @@ tunnel.
 
 `sharesSelector` decides which two may have one selector. `claim` and
 `deleteThenRelease` refuse the others with `PolicyOwnedError`: two tunnel policies
-of two peers; and an operator entry, or an interface exemption, at the selector of a
+of two peers; and an operator entry at the selector of a
 tunnel policy, a hold or a forward entry, in either order of arrival. An operator entry
-may have the selector of a delivery entry, which then waits. A gate and the final entry
+may have the selector of a delivery entry, which then waits. An interface exemption may
+share any selector (ranking behind tunnels and operator entries and ahead of holds,
+delivery and forward entries, gates and the final entry). A gate and the final entry
 may wait behind a tunnel policy. Two peers can want one hold: it stays until the last of
 them goes. The commit check asks the same function (`PoliciesMayShareSelector`). An entry
 has an owner when it protects, when a Child SA

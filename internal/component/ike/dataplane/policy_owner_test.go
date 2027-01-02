@@ -264,3 +264,312 @@ func TestPolicyOwnersOwnAChildSAForwardAllow(t *testing.T) {
 		t.Fatalf("the selector's owner is %q while peer-a's allow waits, want peer-b", owner)
 	}
 }
+
+// TestSharesSelectorIsSymmetric proves sharesSelector (and its exported wrapper
+// PoliciesMayShareSelector) is symmetric across every policyPlace value, role, and
+// direction, so the order in which two entries arrive never changes whether they may
+// share a selector.
+//
+// VALIDATES: sharesSelector(a, b) == sharesSelector(b, a) for every pair of Tunnel,
+// Operator (IN/OUT/FWD), Hold, PassOn (OUT/FWD), Gate, NodeWide, and Final entries.
+// PREVENTS: asymmetric selector-sharing checks where A followed by B yields/shares while
+// B followed by A fails with PolicyOwnedError (such as NodeWide after Hold).
+func TestSharesSelectorIsSymmetric(t *testing.T) {
+	any4 := overlapTestNet(t, "0.0.0.0/0")
+	src := overlapTestNet(t, "10.2.0.0/24")
+	dst := overlapTestNet(t, "10.1.0.0/24")
+
+	makeEntry := func(dir SADir, action SPAction, mode uint8, owner string, role PolicyRole, prio int) SPParams {
+		return SPParams{
+			Src: src, Dst: dst, Dir: dir, Action: action, Mode: mode,
+			Owner: owner, Role: role, Priority: prio,
+			SrcPort: AnyPortMatch(), DstPort: AnyPortMatch(),
+		}
+	}
+
+	entries := []struct {
+		name  string
+		place policyPlace
+		p     SPParams
+	}{
+		{"tunnel-in", policyPlaceTunnel, makeEntry(SADirIn, SPActionProtect, ModeTunnel, "peer-a", PolicyRoleChildSA, PriorityChildSA)},
+		{"tunnel-out", policyPlaceTunnel, makeEntry(SADirOut, SPActionProtect, ModeTunnel, "peer-a", PolicyRoleChildSA, PriorityChildSA)},
+		{"tunnel-fwd", policyPlaceTunnel, makeEntry(SADirFwd, SPActionProtect, ModeTunnel, "peer-a", PolicyRoleChildSA, PriorityChildSA)},
+		{"operator-in", policyPlaceOperator, makeEntry(SADirIn, SPActionBypass, 0, "", PolicyRoleOperator, 500)},
+		{"operator-out", policyPlaceOperator, makeEntry(SADirOut, SPActionBypass, 0, "", PolicyRoleOperator, 500)},
+		{"operator-fwd", policyPlaceOperator, makeEntry(SADirFwd, SPActionBypass, 0, "", PolicyRoleOperator, 500)},
+		{"node-wide-out", policyPlaceNodeWide, makeEntry(SADirOut, SPActionBypass, 0, "", PolicyRoleInterfaceExemption, PriorityUnmatchedXFRMInterface)},
+		{"node-wide-fwd", policyPlaceNodeWide, makeEntry(SADirFwd, SPActionBypass, 0, "", PolicyRoleInterfaceExemption, PriorityUnmatchedXFRMInterface)},
+		{"hold-out", policyPlaceHold, makeEntry(SADirOut, SPActionDiscard, 0, "peer-a", PolicyRoleTunnelHold, PriorityTunnelHold)},
+		{"pass-on-out", policyPlacePassOn, makeEntry(SADirOut, SPActionBypass, 0, "peer-a", PolicyRoleChildSA, PriorityTunnelDelivery)},
+		{"pass-on-fwd", policyPlacePassOn, makeEntry(SADirFwd, SPActionBypass, 0, "peer-a", PolicyRoleChildSA, PriorityChildSA+1)},
+		{"gate-fwd", policyPlaceGate, makeEntry(SADirFwd, SPActionBypass, 0, "", PolicyRoleOperator, PriorityTransitGate)},
+		{"final-in", policyPlaceFinal, makeEntry(SADirIn, SPActionDiscard, 0, "", PolicyRoleCatchAll, PriorityUnmatched)},
+		{"final-out", policyPlaceFinal, makeEntry(SADirOut, SPActionDiscard, 0, "", PolicyRoleCatchAll, PriorityUnmatched)},
+		{"final-fwd", policyPlaceFinal, makeEntry(SADirFwd, SPActionDiscard, 0, "", PolicyRoleCatchAll, PriorityUnmatched)},
+	}
+
+	seenPlaces := make(map[policyPlace]bool)
+	for _, e := range entries {
+		got := placeOf(&e.p)
+		if got != e.place {
+			t.Fatalf("%s: placeOf = %v, want %v", e.name, got, e.place)
+		}
+		seenPlaces[got] = true
+	}
+	for p := policyPlaceTunnel; p <= policyPlaceFinal; p++ {
+		if !seenPlaces[p] {
+			t.Fatalf("missing test coverage for policyPlace %v", p)
+		}
+	}
+
+	for i := range entries {
+		for j := range entries {
+			a, b := entries[i], entries[j]
+			ab := sharesSelector(&a.p, &b.p)
+			ba := sharesSelector(&b.p, &a.p)
+			if ab != ba {
+				t.Errorf("sharesSelector(%s, %s) = %v, but sharesSelector(%s, %s) = %v",
+					a.name, b.name, ab, b.name, a.name, ba)
+			}
+			if PoliciesMayShareSelector(&a.p, &b.p) != ab {
+				t.Errorf("PoliciesMayShareSelector(%s, %s) disagrees with sharesSelector", a.name, b.name)
+			}
+		}
+	}
+
+	// Verify specific sharing expectations involving PolicyRoleInterfaceExemption (NodeWide)
+	// and wildcard Final entries.
+	nodeWide := makeEntry(SADirOut, SPActionBypass, 0, "", PolicyRoleInterfaceExemption, PriorityUnmatchedXFRMInterface)
+	hold := makeEntry(SADirOut, SPActionDiscard, 0, "peer-a", PolicyRoleTunnelHold, PriorityTunnelHold)
+	passOnOut := makeEntry(SADirOut, SPActionBypass, 0, "peer-a", PolicyRoleChildSA, PriorityTunnelDelivery)
+	passOnFwd := makeEntry(SADirFwd, SPActionBypass, 0, "peer-a", PolicyRoleChildSA, PriorityChildSA+1)
+	operatorOut := makeEntry(SADirOut, SPActionBypass, 0, "", PolicyRoleOperator, 500)
+	operatorFwd := makeEntry(SADirFwd, SPActionBypass, 0, "", PolicyRoleOperator, 500)
+	tunnelOut := makeEntry(SADirOut, SPActionProtect, ModeTunnel, "peer-a", PolicyRoleChildSA, PriorityChildSA)
+	finalWide := SPParams{
+		Src: any4, Dst: any4, Dir: SADirOut, Action: SPActionDiscard,
+		Role: PolicyRoleCatchAll, Priority: PriorityUnmatched,
+		SrcPort: AnyPortMatch(), DstPort: AnyPortMatch(),
+	}
+
+	for _, tc := range []struct {
+		name string
+		a, b SPParams
+		want bool
+	}{
+		{"node-wide and hold", nodeWide, hold, true},
+		{"node-wide and pass-on", nodeWide, passOnOut, true},
+		{"node-wide and tunnel", nodeWide, tunnelOut, true},
+		{"node-wide and operator", nodeWide, operatorOut, true},
+		{"node-wide and final", nodeWide, finalWide, true},
+		{"operator out and pass-on out", operatorOut, passOnOut, true},
+		{"operator fwd and pass-on fwd", operatorFwd, passOnFwd, false},
+		{"hold and operator out", hold, operatorOut, false},
+		{"pass-on out and final", passOnOut, finalWide, false},
+	} {
+		if got := sharesSelector(&tc.a, &tc.b); got != tc.want {
+			t.Errorf("%s: sharesSelector(a, b) = %v, want %v", tc.name, got, tc.want)
+		}
+		if got := sharesSelector(&tc.b, &tc.a); got != tc.want {
+			t.Errorf("%s: sharesSelector(b, a) = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}
+
+// TestPolicyOwnersInterfaceExemptionAndTunnelHold proves PolicyRoleInterfaceExemption
+// (policyPlaceNodeWide) and PolicyRoleTunnelHold (policyPlaceHold) share one selector in
+// either order of arrival: the exemption stays active in the kernel while the hold waits
+// behind it, and removing the exemption restores the hold in one take-over upsert.
+//
+// VALIDATES: installing PolicyRoleInterfaceExemption after PolicyRoleTunnelHold (and in
+// reverse order) succeeds, keeps PolicyRoleInterfaceExemption active in the kernel, and
+// restores PolicyRoleTunnelHold when the exemption is removed.
+// PREVENTS: PolicyOwnedError when an IPv6 source interface exemption meets a peer's hold
+// on the same selector, or a hold overriding a higher-ranked interface exemption.
+func TestPolicyOwnersInterfaceExemptionAndTunnelHold(t *testing.T) {
+	src := overlapTestNet(t, "2001:db8:1::1/128")
+	dst := overlapTestNet(t, "::/0")
+	exemption := SPParams{
+		Src: src, Dst: dst, Dir: SADirOut, Action: SPActionBypass,
+		Role: PolicyRoleInterfaceExemption, Priority: PriorityUnmatchedXFRMInterface,
+		SrcPort: AnyPortMatch(), DstPort: AnyPortMatch(),
+	}
+	hold := SPParams{
+		Src: src, Dst: dst, Dir: SADirOut, Action: SPActionDiscard,
+		Owner: "peer-a", Role: PolicyRoleTunnelHold, Priority: PriorityTunnelHold,
+		SrcPort: AnyPortMatch(), DstPort: AnyPortMatch(),
+	}
+	if !PolicySelectorsEqual(exemption, hold) {
+		t.Fatal("exemption and hold do not share one kernel selector")
+	}
+
+	type kernelSim struct {
+		owners  policyOwners
+		held    *SPParams
+		updates int
+		deletes int
+	}
+	install := func(t *testing.T, k *kernelSim, p SPParams) {
+		t.Helper()
+		if k.owners.yield(p) {
+			return
+		}
+		created, err := k.owners.claim(p)
+		if err != nil {
+			t.Fatalf("claim(%v): %v", p.Role, err)
+		}
+		_ = created
+		cp := p
+		k.held = &cp
+		k.updates++
+		k.owners.label(p)
+	}
+	remove := func(t *testing.T, k *kernelSim, p SPParams) {
+		t.Helper()
+		handled, err := k.owners.takeOver(p, func(next SPParams) error {
+			cp := next
+			k.held = &cp
+			k.updates++
+			return nil
+		})
+		if err != nil {
+			t.Fatalf("takeOver(%v): %v", p.Role, err)
+		}
+		if handled {
+			return
+		}
+		if err := k.owners.deleteThenRelease(p, func() error {
+			k.held = nil
+			k.deletes++
+			return nil
+		}); err != nil {
+			t.Fatalf("deleteThenRelease(%v): %v", p.Role, err)
+		}
+	}
+	rowOf := func(k *kernelSim, p SPParams) PolicyInfo {
+		info := PolicyInfo{
+			Src: p.Src, Dst: p.Dst, Dir: p.Dir, UpperProto: p.UpperProto,
+			SrcPort: p.SrcPort, DstPort: p.DstPort, IfIndex: p.IfIndex, IfID: p.IfID,
+		}
+		k.owners.annotate(&info)
+		return info
+	}
+
+	t.Run("exemption after hold", func(t *testing.T) {
+		var k kernelSim
+		install(t, &k, hold)
+		if k.held == nil || k.held.Role != PolicyRoleTunnelHold {
+			t.Fatalf("after hold install: kernel holds %+v, want tunnel-hold", k.held)
+		}
+
+		install(t, &k, exemption)
+		if k.held == nil || k.held.Role != PolicyRoleInterfaceExemption {
+			t.Fatalf("after exemption install: kernel holds %+v, want interface-exemption", k.held)
+		}
+		row := rowOf(&k, exemption)
+		if row.Role != PolicyRoleInterfaceExemption || !row.Displaced.Held() || row.Displaced.Role != PolicyRoleTunnelHold {
+			t.Fatalf("annotated row = %+v, want interface-exemption displacing tunnel-hold", row)
+		}
+
+		remove(t, &k, exemption)
+		if k.held == nil || k.held.Role != PolicyRoleTunnelHold {
+			t.Fatalf("after exemption removal: kernel holds %+v, want tunnel-hold restored", k.held)
+		}
+		if k.deletes != 0 {
+			t.Fatalf("exemption removal ran %d deletes, want 0 (take-over upsert)", k.deletes)
+		}
+		row = rowOf(&k, hold)
+		if row.Role != PolicyRoleTunnelHold || row.Owner != "peer-a" || row.Displaced.Held() {
+			t.Fatalf("restored hold row = %+v, want active tunnel-hold for peer-a", row)
+		}
+
+		remove(t, &k, hold)
+		if k.held != nil {
+			t.Fatalf("after hold removal: kernel holds %+v, want empty", k.held)
+		}
+	})
+
+	t.Run("hold after exemption", func(t *testing.T) {
+		var k kernelSim
+		install(t, &k, exemption)
+		updatesBefore := k.updates
+
+		install(t, &k, hold)
+		if k.updates != updatesBefore {
+			t.Fatalf("installing hold after exemption sent %d kernel updates, want 0 (yield)", k.updates-updatesBefore)
+		}
+		if k.held == nil || k.held.Role != PolicyRoleInterfaceExemption {
+			t.Fatalf("after hold install: kernel holds %+v, want interface-exemption active", k.held)
+		}
+		row := rowOf(&k, exemption)
+		if row.Role != PolicyRoleInterfaceExemption || !row.Displaced.Held() || row.Displaced.Role != PolicyRoleTunnelHold {
+			t.Fatalf("annotated row = %+v, want interface-exemption displacing waiting tunnel-hold", row)
+		}
+
+		remove(t, &k, exemption)
+		if k.held == nil || k.held.Role != PolicyRoleTunnelHold {
+			t.Fatalf("after exemption removal: kernel holds %+v, want tunnel-hold restored", k.held)
+		}
+
+		remove(t, &k, hold)
+		if k.held != nil {
+			t.Fatalf("after hold removal: kernel holds %+v, want empty", k.held)
+		}
+	})
+
+	t.Run("waiting hold removed before exemption", func(t *testing.T) {
+		var k kernelSim
+		install(t, &k, exemption)
+		install(t, &k, hold)
+		updatesBefore, deletesBefore := k.updates, k.deletes
+
+		remove(t, &k, hold)
+		if k.updates != updatesBefore || k.deletes != deletesBefore {
+			t.Fatalf("removing waiting hold touched kernel (%d updates, %d deletes), want none",
+				k.updates-updatesBefore, k.deletes-deletesBefore)
+		}
+		if k.held == nil || k.held.Role != PolicyRoleInterfaceExemption {
+			t.Fatalf("kernel holds %+v, want interface-exemption kept", k.held)
+		}
+		row := rowOf(&k, exemption)
+		if row.Displaced.Held() {
+			t.Fatalf("exemption still reports displaced %+v after waiting hold removed", row.Displaced)
+		}
+
+		remove(t, &k, exemption)
+		if k.held != nil {
+			t.Fatalf("after exemption removal: kernel holds %+v, want empty", k.held)
+		}
+	})
+
+	t.Run("exemption yields behind tunnel and operator", func(t *testing.T) {
+		tunnel := SPParams{
+			Src: src, Dst: dst, Dir: SADirOut, Action: SPActionProtect, Mode: ModeTunnel,
+			Owner: "peer-a", Role: PolicyRoleChildSA, Priority: PriorityChildSA,
+			SrcPort: AnyPortMatch(), DstPort: AnyPortMatch(),
+		}
+		var kTunnel kernelSim
+		install(t, &kTunnel, tunnel)
+		updatesBefore := kTunnel.updates
+		install(t, &kTunnel, exemption)
+		if kTunnel.updates != updatesBefore || kTunnel.held.Role != PolicyRoleChildSA {
+			t.Fatalf("exemption over tunnel updated kernel (%d -> %d) or displaced tunnel (%v)",
+				updatesBefore, kTunnel.updates, kTunnel.held.Role)
+		}
+
+		op := SPParams{
+			Src: src, Dst: dst, Dir: SADirOut, Action: SPActionBypass,
+			Role: PolicyRoleOperator, Priority: 500,
+			SrcPort: AnyPortMatch(), DstPort: AnyPortMatch(),
+		}
+		var kOp kernelSim
+		install(t, &kOp, op)
+		updatesBefore = kOp.updates
+		install(t, &kOp, exemption)
+		if kOp.updates != updatesBefore || kOp.held.Role != PolicyRoleOperator {
+			t.Fatalf("exemption over operator updated kernel (%d -> %d) or displaced operator (%v)",
+				updatesBefore, kOp.updates, kOp.held.Role)
+		}
+	})
+}

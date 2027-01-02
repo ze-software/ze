@@ -91,9 +91,10 @@ func cidrKey(n *net.IPNet, ipv6 bool) string {
 // deleteThenRelease on a delete:
 //
 //   - two tunnels of two peers;
-//   - an operator entry, or an interface exemption, at the selector of a peer's tunnel,
-//     hold or forward entry, and the reverse. A gate of an operator entry and the final
-//     entry of an SPD may wait there, and an operator entry may have the selector of a
+//   - an operator entry at the selector of a peer's tunnel, hold or forward entry, and
+//     the reverse. An interface exemption, a gate of an operator entry and the final
+//     entry of an SPD may wait there (an interface exemption ranks ahead of a hold,
+//     delivery or forward entry), and an operator entry may have the selector of a
 //     delivery entry.
 //
 // What may is one list. Its first entry is in the kernel, and the others wait: the
