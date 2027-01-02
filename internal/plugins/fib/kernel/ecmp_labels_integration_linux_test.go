@@ -63,7 +63,17 @@ func TestFIBECMPMemberLabelsOnWire(t *testing.T) {
 			removed := false
 			for i := range routes {
 				if routes[i].Dst != nil && routes[i].Dst.String() == entry.Prefix.String() {
-					if err := h.RouteDel(&routes[i]); err != nil {
+					// Delete by route key, not &routes[i]: Linux compat dumps synthesize
+					// RTA_MULTIPATH beside RTA_NH_ID, and vishvananda/netlink drops RTA_NH_ID
+					// while keeping MultiPath, so RouteDel(&routes[i]) fails fib_nh_match with ESRCH.
+					deleteKey := &netlink.Route{
+						Dst:      routes[i].Dst,
+						Table:    routes[i].Table,
+						Priority: routes[i].Priority,
+						Protocol: routes[i].Protocol,
+						Scope:    netlink.SCOPE_NOWHERE,
+					}
+					if err := h.RouteDel(deleteKey); err != nil {
 						t.Fatal(err)
 					}
 					removed = true
