@@ -143,11 +143,11 @@ more memory for AS_PATH storage than the trie approach.
 
 The sections above count values and nodes. This one measures what stores of
 different shapes take in memory, and how long their operations take. It was made
-to choose the attribute storage that replaces `attrpool` in `bgp-rib` and
-`bgp-adj-rib-in`
-(`plan/post-release/engineering/spec-compact-adj-rib-in-storage.md`). None of the
-new shapes is in the product yet. The program is a test bench outside the
-repository.
+to choose the attribute storage that replaced `attrpool` in `bgp-rib` and
+`bgp-adj-rib-in` (`spec-compact-adj-rib-in-storage`). None of the new shapes was in
+the product then, and the program was a test bench outside the repository. The
+figures of the product itself are in
+[Attribute Storage](../architecture/pool-architecture.md#what-it-costs).
 
 ### Input
 

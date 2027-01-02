@@ -335,7 +335,7 @@ Shipped with Ze, same binary:
 |--------|--------|---------|
 | `bgp` | `ze bgp` | BGP protocol, sessions, FSM, peer-to-peer routing |
 | `rib` | `ze rib` | Adj-RIB-Out tracking, sent-route replay on reconnect |
-| `adj-rib-in` | `ze adj-rib-in` | Adj-RIB-In storage (raw hex), received-route replay |
+| `adj-rib-in` | `ze adj-rib-in` | Adj-RIB-In storage in binary records, received-route replay |
 | `gr` | `ze gr` | Graceful Restart capability injection |
 
 ### Third-Party Plugins

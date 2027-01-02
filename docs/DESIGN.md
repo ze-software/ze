@@ -78,8 +78,8 @@ or orchestration systems. JSON events out, text commands in.
 **Route server (IX-style).** Many peers, client-to-client route reflection (RFC 7947),
 per-peer policy via plugins.
 
-**BGP monitoring and analysis.** Decode and inspect BGP sessions. Adj-RIB-In with raw hex
-replay. Event subscription and streaming.
+**BGP monitoring and analysis.** Decode and inspect BGP sessions. Adj-RIB-In with
+replay of the received routes. Event subscription and streaming.
 
 **ExaBGP replacement.** Drop-in migration for ExaBGP deployments with better performance,
 broader protocol support, and a plugin ecosystem.
