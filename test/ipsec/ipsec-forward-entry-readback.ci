@@ -1,0 +1,89 @@
+# Test: how does `show vpn ipsec dataplane policy` list the forward entry of a tunnel that is up?
+#
+# QUESTION: the entry that hands on what the LAN and other tunnels send into a tunnel has one
+# optional ESP template in the kernel. It lets packets pass and protects none. Is it listed as
+# a `bypass` of the Child SA, one rank behind the tunnel, with no endpoint and no reqid? And do
+# the entries of the tunnel itself still read `protect` with their endpoints?
+# WHY NOT A UNIT TEST: TestForwardEntryAcceptsATunnelOrNone reads the kernel policy that Ze
+# builds. Only a tunnel that is up shows what the kernel answers for it, through the command.
+#
+# WHY TWO DAEMONS AND ONE DATAPLANE: as ipsec-peer-reload-leaves-tunnel-alone.ci. peer-b has
+# the noop dataplane, because the two ends of a Child SA are the same two kernel states.
+# WHY THESE PREFIXES: RFC 2544 addresses, which no other ipsec test installs as halves.
+#
+# VALIDATES: AC-6 of spec-ipsec-forward-entry-hides-another-tunnel.
+# PREVENTS: a listing that calls the forward entry `protect`, with 0.0.0.0 as its endpoints.
+#
+# MUTATION: counting every template in policyInfoFromKernel, and not only the ones a packet must meet
+# (internal/component/ike/dataplane/xfrm_linux.go) lists the entry as protect.
+
+# bpf: the default `vpn ipsec application-override deny` loads a cgroup setsockopt guard.
+option=needs-linux:caps=net-admin,bpf
+# Serialize against every other real-XFRM ipsec test: the SPD is NODE-WIDE.
+option=exclusive:group=ipsec-xfrm
+option=env:var=ze_test_ike_port:value=$PORT2
+option=env:var=ze_log_ike:value=info
+option=timeout:value=90s
+
+stdin=peer-b:terminator=EOF_PEER_B
+vpn {
+	ipsec {
+		esp-group esp-default { lifetime 3600; proposal 1 { encryption aes256; hash sha256; } }
+		ike-group ike-default { key-exchange ikev2; lifetime 28800; proposal 1 { dh-group 14; encryption aes256; hash sha256; } }
+		site-to-site {
+			peer peer-a {
+				ike-group ike-default
+				esp-group esp-default
+				connection-type respond
+				local-address 127.0.0.2
+				remote-address 127.0.0.1
+				traffic-selector 1 { local { prefix 198.19.240.128/25; } remote { prefix 198.19.240.0/25; } }
+				authentication { mode pre-shared-secret; pre-shared-secret test-key-1234; }
+			}
+		}
+	}
+}
+EOF_PEER_B
+
+stdin=peer-a:terminator=EOF_PEER_A
+bus {
+	endpoint engine-steps {
+		external {
+			run "le mock engine-steps ./engine-steps.json";
+		}
+		encoding json;
+	}
+}
+
+vpn {
+	ipsec {
+		esp-group esp-default { lifetime 3600; proposal 1 { encryption aes256; hash sha256; } }
+		ike-group ike-default { key-exchange ikev2; lifetime 28800; proposal 1 { dh-group 14; encryption aes256; hash sha256; } }
+		site-to-site {
+			peer peer-b {
+				ike-group ike-default
+				esp-group esp-default
+				connection-type initiate
+				local-address 127.0.0.1
+				remote-address 127.0.0.2
+				traffic-selector 1 { local { prefix 198.19.240.0/25; } remote { prefix 198.19.240.128/25; } }
+				authentication { mode pre-shared-secret; pre-shared-secret test-key-1234; }
+			}
+		}
+	}
+}
+EOF_PEER_A
+
+cmd=background:seq=1:exec=env ze_test_ike_dataplane=noop ze -:stdin=peer-b
+# The engine steps end with `request shutdown`, so this process exits when they are done.
+cmd=foreground:seq=2:exec=ze -:stdin=peer-a:timeout=80s
+expect=exit:code=0
+expect=stderr:contains=engine-steps: all steps passed
+reject=stderr:pattern=panic recovered
+reject=stderr:pattern=fatal error
+
+# The keys of a row are sorted and no value is an object, so `[^}]*` stays in one row.
+command=show vpn ipsec dataplane policy | json
+expect=output:matches="action": ?"bypass",[^}]*"direction": ?"fwd",[^}]*"dst": ?"198\.19\.240\.128/25",[^}]*"owner": ?"peer-b",[^}]*"priority": ?2001,[^}]*"reqid": ?0,[^}]*"role": ?"child-sa",[^}]*"tunnel-dst": ?"":timeout=30
+expect=output:matches="action": ?"protect",[^}]*"direction": ?"fwd",[^}]*"dst": ?"198\.19\.240\.0/25",[^}]*"mode": ?"tunnel",[^}]*"priority": ?2000,[^}]*"tunnel-dst": ?"127\.0\.0\.1":timeout=10
+expect=output:matches="action": ?"protect",[^}]*"direction": ?"out",[^}]*"dst": ?"198\.19\.240\.128/25",[^}]*"mode": ?"tunnel",[^}]*"priority": ?2000,[^}]*"tunnel-dst": ?"127\.0\.0\.2":timeout=10
