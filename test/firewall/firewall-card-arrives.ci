@@ -1,0 +1,180 @@
+# Test: firewall rules follow a card that arrives, and that comes back under another name
+#
+# QUESTION: the card of `uplink` is missing when Ze starts. It arrives as enp3s0, goes, and
+# comes back as enp9s0. Within 5 seconds of each arrival, and with no commit, does the kernel
+# drop telnet on it? Does a table that names no interface keep its counter, and does a
+# flowtable take each of its devices when that device is there?
+# WHY NOT A UNIT TEST: the question is a chain of a kernel event, the interface component that
+# reads it, the worker of the firewall, and the rules the kernel then holds. Each part has its
+# unit test, and none of them sees that the chain ends in a dropped packet.
+#
+# VALIDATES: spec-firewall-follows-the-interface-name AC-7, and AC-18 for a device that appears.
+# PREVENTS:  rules that stay as the start wrote them: the card is back, `show firewall` has the
+#            rule, and port 23 is open until somebody commits.
+#
+# Method: a card is one end of a veth pair that the test makes with the MAC address of the
+# `mac match`. Its far end goes into a namespace. The test gives the card its address and
+# switches it on, so nothing here depends on what Ze does with the card itself. Nothing listens
+# on the router: a connection that arrives is refused, and a dropped one gets no answer.
+#
+# The start is not judged beyond that Ze runs, so a red step is about an arrival. Each wait
+# begins after the card is there, and 5 seconds is the bound of AC-7.
+#
+# Not here: the loss of a device writes nothing. That is the absence of a write, which no step
+# can wait for. TestLookLoadsOnceForASessionThatReturns has it (internal/component/firewall).
+#
+# daemon=root: `ip netns add` mounts a file, which needs root and not only a capability.
+
+option=needs-linux:caps=net-admin,sys-admin:daemon=root
+option=storage:value=disk
+# No step has a timeout=: the runner takes one on a step as the limit of the whole test.
+option=timeout:value=90s
+
+# isp stands for a device with no selector, such as the one of a PPPoE client.
+tmpfs=arrives.conf:terminator=EOF_CONF
+interface {
+	backend kernel;
+	ethernet uplink {
+		mac {
+			match 02:00:00:5e:20:01;
+		}
+	}
+}
+firewall {
+	backend kernel;
+	table web {
+		family inet;
+		chain input {
+			type filter;
+			hook input;
+			priority 0;
+			policy accept;
+			term no-telnet {
+				when {
+					input-interface uplink;
+					protocol tcp;
+					destination-port 23;
+				}
+				then {
+					drop;
+				}
+			}
+		}
+	}
+	table steady {
+		family inet;
+		chain input {
+			type filter;
+			hook input;
+			priority 0;
+			policy accept;
+			term mail {
+				when {
+					protocol tcp;
+					destination-port 25;
+				}
+				then {
+					accept;
+				}
+			}
+		}
+	}
+	table fast {
+		family inet;
+		flowtable direct {
+			hook ingress;
+			priority 0;
+			device [ uplink isp ];
+		}
+	}
+}
+EOF_CONF
+
+tmpfs=steady-save.checks:terminator=EOF_SAVE
+rule dport 25 packets nonzero
+rule dport 25 packets save steady.count
+EOF_SAVE
+
+tmpfs=steady-same.checks:terminator=EOF_SAME
+rule dport 25 packets equals steady.count
+EOF_SAME
+
+tmpfs=first.checks:terminator=EOF_FIRST
+rule iifname "enp3s0" && dport 23 count 1
+rule iifname "enp3s0" && dport 23 packets nonzero
+table lacks "uplink"
+EOF_FIRST
+
+tmpfs=second.checks:terminator=EOF_SECOND
+rule iifname "enp9s0" && dport 23 count 1
+rule iifname "enp9s0" && dport 23 packets nonzero
+table lacks enp3s0
+table lacks "uplink"
+EOF_SECOND
+
+tmpfs=fast.checks:terminator=EOF_FAST
+table has enp9s0
+table has isp
+table lacks enp3s0
+table lacks uplink
+EOF_FAST
+
+cmd=foreground:seq=1:exec=ip netns add zefca$PORT:exit=0
+cmd=background:seq=2:exec=ze start arrives.conf:name=daemon:ready=Ze running.
+reject=stderr:pattern=panic
+
+# One packet for the table that names no interface.
+cmd=foreground:seq=3:exec=ze-containerprobe refused 127.0.0.1 25:exit=0
+expect=stdout:contains=probe: the connection to 127.0.0.1:25 was refused
+cmd=foreground:seq=4:exec=le test fixture netfilter/nft-check ze_steady steady-save.checks:exit=0
+expect=stdout:contains=OK: 2 checks of steady-save.checks
+
+# The card arrives, and Linux calls it enp3s0.
+cmd=foreground:seq=5:exec=ip link add name enp3s0 address 02:00:00:5e:20:01 type veth peer name host0:exit=0
+cmd=foreground:seq=6:exec=ip link set dev host0 netns zefca$PORT:exit=0
+cmd=foreground:seq=7:exec=ip -n zefca$PORT address add 10.0.0.5/24 dev host0:exit=0
+cmd=foreground:seq=8:exec=ip -n zefca$PORT link set dev host0 up:exit=0
+cmd=foreground:seq=9:exec=ip address replace 10.0.0.2/24 dev enp3s0:exit=0
+cmd=foreground:seq=10:exec=ip link set dev enp3s0 up:exit=0
+
+# Red without the worker of the firewall (deviceWorker): the rule stays as the start wrote it.
+cmd=foreground:seq=11:exec=le test fixture iface/await-output 5 'iifname "enp3s0"' nft list table inet ze_web:exit=0
+cmd=foreground:seq=12:exec=ip netns exec zefca$PORT ze-containerprobe refused 10.0.0.2 24:exit=0
+expect=stdout:contains=probe: the connection to 10.0.0.2:24 was refused
+cmd=foreground:seq=13:exec=ip netns exec zefca$PORT ze-containerprobe blocked 10.0.0.2 23:exit=0
+expect=stdout:contains=probe: the connection to 10.0.0.2:23 got no answer
+reject=stdout:contains=probe: FAIL
+cmd=foreground:seq=14:exec=le test fixture netfilter/nft-check ze_web first.checks:exit=0
+expect=stdout:contains=OK: 3 checks of first.checks
+cmd=foreground:seq=15:exec=le test fixture netfilter/nft-check ze_steady steady-same.checks:exit=0
+expect=stdout:contains=OK: 1 checks of steady-same.checks
+
+# The card goes, and comes back as enp9s0. The far end goes with it.
+cmd=foreground:seq=16:exec=ip link delete dev enp3s0:exit=0
+cmd=foreground:seq=17:exec=ip link add name enp9s0 address 02:00:00:5e:20:01 type veth peer name host1:exit=0
+cmd=foreground:seq=18:exec=ip link set dev host1 netns zefca$PORT:exit=0
+cmd=foreground:seq=19:exec=ip -n zefca$PORT address add 10.0.0.5/24 dev host1:exit=0
+cmd=foreground:seq=20:exec=ip -n zefca$PORT link set dev host1 up:exit=0
+cmd=foreground:seq=21:exec=ip address replace 10.0.0.2/24 dev enp9s0:exit=0
+cmd=foreground:seq=22:exec=ip link set dev enp9s0 up:exit=0
+
+cmd=foreground:seq=23:exec=le test fixture iface/await-output 5 'iifname "enp9s0"' nft list table inet ze_web:exit=0
+cmd=foreground:seq=24:exec=ip netns exec zefca$PORT ze-containerprobe refused 10.0.0.2 24:exit=0
+expect=stdout:contains=probe: the connection to 10.0.0.2:24 was refused
+cmd=foreground:seq=25:exec=ip netns exec zefca$PORT ze-containerprobe blocked 10.0.0.2 23:exit=0
+expect=stdout:contains=probe: the connection to 10.0.0.2:23 got no answer
+reject=stdout:contains=probe: FAIL
+cmd=foreground:seq=26:exec=le test fixture netfilter/nft-check ze_web second.checks:exit=0
+expect=stdout:contains=OK: 4 checks of second.checks
+
+# isp appears, and the flowtable takes it beside the card of uplink.
+cmd=foreground:seq=27:exec=ip link add name isp type dummy:exit=0
+cmd=foreground:seq=28:exec=ip link set dev isp up:exit=0
+cmd=foreground:seq=29:exec=le test fixture iface/await-output 5 isp nft list table inet ze_fast:exit=0
+cmd=foreground:seq=30:exec=le test fixture netfilter/nft-check ze_fast fast.checks:exit=0
+expect=stdout:contains=OK: 4 checks of fast.checks
+cmd=foreground:seq=31:exec=le test fixture netfilter/nft-check ze_steady steady-same.checks:exit=0
+expect=stdout:contains=OK: 1 checks of steady-same.checks
+
+cmd=stop:seq=32:name=daemon:signal=term
+cmd=foreground:seq=33:exec=ip netns delete zefca$PORT:exit=0

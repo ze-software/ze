@@ -12,7 +12,7 @@
 | Scope gaps | owner ARP RFC defects (plan/post-release/features/spec-vrrp-owner-arp-rfc-defects.md), RFC 9568 obligations the ledger marks Partial |
 | Level | experimental |
 | Components | internal/plugins/vrrp, internal/plugins/vrrp/vpp |
-| Real-path tests | test/vrrp/vrrp-config.ci, test/vrrp/vrrp-config-invalid.ci, test/vrrp/vrrp-instance-up.ci, test/vrrp/vrrp-accept-mode.ci, test/vrrp/vrrp-track.ci, test/vrrp/vrrp-show.ci, test/vrrp/vrrp-doctor.ci, test/vrrp/vrrp-macvlan-parent-selector.ci, test/parse/vrrp-vpp-config.ci, test/parse/vrrp-vpp-bond-config.ci |
+| Real-path tests | test/vrrp/vrrp-config.ci, test/vrrp/vrrp-config-invalid.ci, test/vrrp/vrrp-instance-up.ci, test/vrrp/vrrp-accept-mode.ci, test/vrrp/vrrp-track.ci, test/vrrp/vrrp-show.ci, test/vrrp/vrrp-doctor.ci, test/vrrp/vrrp-macvlan-parent-selector.ci, test/vrrp/vrrp-group-added-by-commit.ci, test/vrrp/vrrp-refused-commit-keeps-the-gateway.ci, test/vrrp/vrrp-interface-renamed.ci, test/vrrp/vrrp-bridge-deleted-with-its-group.ci, test/parse/vrrp-vpp-config.ci, test/parse/vrrp-vpp-bond-config.ci |
 | Interop | bgp/vrrp-mastership-keepalived, bgp/vrrp-v2-owner-keepalived |
 | RFCs | rfc9568, rfc3768 |
 | Docs | docs/guide/vrrp.md |

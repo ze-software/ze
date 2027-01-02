@@ -1,0 +1,260 @@
+# Test: a commit that fails leaves the gateway of a network alone
+#
+# QUESTION: Ze is the Active router of the group `gateway`. A commit removes that group and
+# adds `guests`, and another plugin refuses the commit after VRRP accepted its part. Does the
+# router still have the address of `gateway`, and did `guests` never get a device?
+# WHY NOT A UNIT TEST: the order of the plugins, the undo and the receipt of the commit come
+# from the engine. The unit tests of VRRP send these in the place of the engine.
+#
+# VALIDATES: spec-vrrp-follows-a-commit AC-3.
+# PREVENTS:  a network that loses its gateway to a commit that Ze refused.
+#
+# Method: the endpoint `zz-refuses` refuses each change of `rsvp-te`. Its name is the last in
+# the order of the names, so VRRP applies before it. The reload ends with the undo and with the
+# receipts. VRRP acts on a receipt from a worker of its own, so a worker that is wrong can act
+# after the first look. A second reload, which Ze accepts, adds the group `printers`. The worker
+# starts it in the same pass that brings every other group to the accepted config, so when
+# `printers` serves its address, the last look sees what the worker made of `gateway` and
+# `guests`.
+#
+# RED before the fix: step 7. VRRP removed `gateway` in its apply, and its rollback brought
+# nothing back, so no device has 192.0.2.1.
+#
+# CHECK ON THE FIRST RUN: the daemon log has `the failing participant refused its section
+# apply`. When VRRP had not applied by then, step 7 is green without the fix too, and this file
+# needs a plugin that refuses later.
+#
+# RUN: ./le test qemu ci test test/vrrp/vrrp-refused-commit-keeps-the-gateway.ci
+
+option=needs-linux:caps=net-admin,net-raw
+# The card of `lan`, with a far end that is up, so that it has a carrier.
+option=netns-link:name=enp3s0:peer=host0
+# Two daemons in one network namespace delete the macvlans of each other.
+option=exclusive:group=iface-owned-macvlan
+option=timeout:value=120s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.log.vrrp:value=info
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+EOF_INIT
+
+tmpfs=ze-bgp.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+bus {
+	endpoint zz-refuses {
+		external {
+			run "le test fixture reload/config-apply-ordering-mixed-rollback-failer";
+		}
+		encoding json;
+	}
+}
+interface {
+	backend kernel;
+	ethernet lan {
+		os-name enp3s0;
+		unit 0 {
+			ipv4 {
+				address [ 192.0.2.251/24 ];
+				vrrp {
+					group gateway {
+						vrid 10;
+						virtual-address [ 192.0.2.1 ];
+						priority 200;
+						advertise-interval-milliseconds 1000;
+					}
+				}
+			}
+		}
+	}
+}
+rsvp-te {
+	router-id 192.0.2.251
+	refresh-period 30
+	interface lan {
+		max-bandwidth 10e9
+		max-reservable-bandwidth 8e9
+		address 192.0.2.251/24
+	}
+}
+EOF_CONF
+
+# `guests` in the place of `gateway`, and the change that `zz-refuses` refuses.
+tmpfs=refused.conf:terminator=EOF_REFUSED
+system {
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+bus {
+	endpoint zz-refuses {
+		external {
+			run "le test fixture reload/config-apply-ordering-mixed-rollback-failer";
+		}
+		encoding json;
+	}
+}
+interface {
+	backend kernel;
+	ethernet lan {
+		os-name enp3s0;
+		unit 0 {
+			ipv4 {
+				address [ 192.0.2.251/24 ];
+				vrrp {
+					group guests {
+						vrid 20;
+						virtual-address [ 192.0.2.2 ];
+						priority 200;
+						advertise-interval-milliseconds 1000;
+					}
+				}
+			}
+		}
+	}
+}
+rsvp-te {
+	router-id 192.0.2.251
+	refresh-period 10
+	interface lan {
+		max-bandwidth 10e9
+		max-reservable-bandwidth 8e9
+		address 192.0.2.251/24
+	}
+}
+EOF_REFUSED
+
+# The config from before the refused commit, and the group `printers` beside `gateway`.
+tmpfs=accepted.conf:terminator=EOF_ACCEPTED
+system {
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+bus {
+	endpoint zz-refuses {
+		external {
+			run "le test fixture reload/config-apply-ordering-mixed-rollback-failer";
+		}
+		encoding json;
+	}
+}
+interface {
+	backend kernel;
+	ethernet lan {
+		os-name enp3s0;
+		unit 0 {
+			ipv4 {
+				address [ 192.0.2.251/24 ];
+				vrrp {
+					group gateway {
+						vrid 10;
+						virtual-address [ 192.0.2.1 ];
+						priority 200;
+						advertise-interval-milliseconds 1000;
+					}
+					group printers {
+						vrid 30;
+						virtual-address [ 192.0.2.3 ];
+						priority 200;
+						advertise-interval-milliseconds 1000;
+					}
+				}
+			}
+		}
+	}
+}
+rsvp-te {
+	router-id 192.0.2.251
+	refresh-period 30
+	interface lan {
+		max-bandwidth 10e9
+		max-reservable-bandwidth 8e9
+		address 192.0.2.251/24
+	}
+}
+EOF_ACCEPTED
+
+cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=2:exec=ze start ze-bgp.conf:name=daemon:ready=Ze running.
+# The refusal under test happened, and it is not another fault of the config.
+expect=stderr:contains=the failing participant refused its section apply
+reject=stderr:pattern=panic
+
+# zv4- starts the name of a device that Ze makes for a group of IPv4. The address is there
+# only while this router is Active.
+cmd=foreground:seq=3:exec=le test fixture iface/await-output 10 zv4- ip -4 -o address show to 192.0.2.1/32:exit=0
+expect=stdout:contains=OK: zv4- after
+
+# The MAC address of VRID 10 is there, so the reject of step 6 for VRID 20 can see a device.
+cmd=foreground:seq=4:exec=ip -o link show type macvlan:exit=0
+expect=stdout:contains=00:00:5e:00:01:0a
+
+cmd=foreground:seq=5:exec=le test fixture plugin/bus-sighup-reload-refused refused.conf ze-bgp.conf refused.done:exit=0
+expect=stdout:contains=OK: SIGHUP reload refused.conf failed
+
+cmd=foreground:seq=6:exec=le test fixture runner/run-to-file stdout after.links run ip -o link show type macvlan:exit=0
+expect=file:path=after.links:contains=00:00:5e:00:01:0a
+expect=file:path=after.links:not-contains=00:00:5e:00:01:14
+
+cmd=foreground:seq=7:exec=le test fixture runner/run-to-file stdout after.addresses run ip -4 -o address show to 192.0.2.1/32:exit=0
+expect=file:path=after.addresses:contains=zv4-
+
+cmd=foreground:seq=8:exec=le test fixture plugin/bus-sighup-reload accepted.conf ze-bgp.conf accepted.done:exit=0
+expect=stdout:contains=OK: SIGHUP reload accepted.conf applied
+
+cmd=foreground:seq=9:exec=le test fixture iface/await-output 10 zv4- ip -4 -o address show to 192.0.2.3/32:exit=0
+expect=stdout:contains=OK: zv4- after
+
+cmd=foreground:seq=10:exec=le test fixture runner/run-to-file stdout last.links run ip -o link show type macvlan:exit=0
+expect=file:path=last.links:contains=00:00:5e:00:01:1e
+expect=file:path=last.links:contains=00:00:5e:00:01:0a
+expect=file:path=last.links:not-contains=00:00:5e:00:01:14
+
+cmd=foreground:seq=11:exec=le test fixture runner/run-to-file stdout last.addresses run ip -4 -o address show to 192.0.2.1/32:exit=0
+expect=file:path=last.addresses:contains=zv4-
+
+cmd=stop:seq=12:name=daemon:signal=term

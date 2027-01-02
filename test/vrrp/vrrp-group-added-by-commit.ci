@@ -1,0 +1,137 @@
+# Test: a VRRP group that a commit adds serves its address
+#
+# QUESTION: Ze runs with the interface `lan` and no VRRP group. The operator adds a group and
+# reloads. When the reload is over, does the kernel have the macvlan with the virtual MAC, and
+# the virtual address on it?
+# WHY NOT A UNIT TEST: the fault is between two plugins. VRRP waits for a device, and the
+# interface component makes no such device while a commit is open. The unit tests of VRRP put a
+# fake in the place of the interface component, and the fake makes the device at once.
+#
+# VALIDATES: spec-vrrp-follows-a-commit AC-1.
+# PREVENTS:  a commit that Ze accepts and that gives no gateway: the group waits 10 seconds for
+#            its device inside the commit, gives up, and starts only at a later commit.
+#
+# test/vrrp/vrrp-instance-up.ci has the group at the start and removes it. No test adds one.
+#
+# Method: every step begins when the one before it is done. The virtual address is on the
+# device only while Ze is the Active router. Nobody else speaks VRRP here, so with priority 200
+# and adverts each second the election takes 3.3 seconds, and 10 seconds is its bound. A group
+# that did not start never gets the address, so a longer wait does not turn a red into a green.
+#
+# RED before the fix: the step `iface/await-output 10 zv4-` fails, and its last run has no
+# output. The device itself can be there: the registration outlives the group that gave up.
+#
+# RUN: ./le test qemu ci test test/vrrp/vrrp-group-added-by-commit.ci
+
+option=needs-linux:caps=net-admin,net-raw
+# The card of `lan`, with a far end that is up, so that it has a carrier.
+option=netns-link:name=enp3s0:peer=host0
+# Two daemons in one network namespace delete the macvlans of each other.
+option=exclusive:group=iface-owned-macvlan
+option=timeout:value=120s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.log.vrrp:value=info
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+EOF_INIT
+
+tmpfs=ze-bgp.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+interface {
+	backend kernel;
+	ethernet lan {
+		os-name enp3s0;
+		unit 0 {
+			ipv4 {
+				address [ 192.0.2.251/24 ];
+			}
+		}
+	}
+}
+EOF_CONF
+
+# The same, with the group.
+tmpfs=group.conf:terminator=EOF_GROUP
+system {
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+interface {
+	backend kernel;
+	ethernet lan {
+		os-name enp3s0;
+		unit 0 {
+			ipv4 {
+				address [ 192.0.2.251/24 ];
+				vrrp {
+					group gateway {
+						vrid 10;
+						virtual-address [ 192.0.2.1 ];
+						priority 200;
+						advertise-interval-milliseconds 1000;
+					}
+				}
+			}
+		}
+	}
+}
+EOF_GROUP
+
+cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=2:exec=ze start ze-bgp.conf:name=daemon:ready=Ze running.
+reject=stderr:contains=vrrp: instance create failed
+reject=stderr:pattern=panic
+
+# The start is right: the card has its address, and there is no virtual router yet.
+cmd=foreground:seq=3:exec=le test fixture iface/await-output 10 192.0.2.251/24 ip -4 -o address show dev enp3s0:exit=0
+# grep finds no such device and exits 1. A reject= would read the output of every later step too.
+cmd=foreground:seq=4:exec=grep zv4- /proc/net/dev:exit=1
+
+# The commit.
+cmd=foreground:seq=5:exec=le test fixture plugin/bus-sighup-reload group.conf ze-bgp.conf group.applied:exit=0
+expect=stdout:contains=OK: SIGHUP reload group.conf applied
+
+# zv4- starts the name of a device that Ze makes for a group of IPv4.
+cmd=foreground:seq=6:exec=le test fixture iface/await-output 10 zv4- ip -4 -o address show to 192.0.2.1/32:exit=0
+expect=stdout:contains=OK: zv4- after
+
+# The router is Active by now, so its device is there, and one look is enough.
+cmd=foreground:seq=7:exec=ip -o link show type macvlan:exit=0
+expect=stdout:contains=zv4-
+expect=stdout:contains=00:00:5e:00:01:0a
+
+cmd=stop:seq=8:name=daemon:signal=term

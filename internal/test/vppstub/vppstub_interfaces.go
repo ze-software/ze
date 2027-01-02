@@ -490,7 +490,7 @@ func (table *vppStubInterfaceTable) mutate(
 		} else {
 			reply.Retval = int32(api.INVALID_SW_IF_INDEX)
 		}
-		fields[vppStubFieldSwIfIndex], fields[vppStubFieldIsAdd], fields["tag"] = request.SwIfIndex, request.IsAdd, request.Tag
+		fields[vppStubFieldSwIfIndex], fields[vppStubFieldIsAdd], fields[vppStubFieldTag] = request.SwIfIndex, request.IsAdd, request.Tag
 		encoded, err := reply.Marshal(nil)
 		return fields, encoded, 0, nil, err
 	case "sw_interface_add_del_address":
@@ -846,9 +846,12 @@ func (link *vppStubInterface) address(request interfaces.SwInterfaceAddDelAddres
 }
 
 // materializeLateInterfacesLocked registers any configured --late-iface whose
-// trigger file has appeared so sw_interface_dump begins reporting it. Caller
-// MUST hold table.mu.
-func (table *vppStubInterfaceTable) materializeLateInterfacesLocked() {
+// trigger file has appeared so sw_interface_dump begins reporting it. Ports whose
+// files appeared together get their indexes in the order of the command line. It
+// answers the name, index and MAC address of each port that is new, for the log,
+// because the log of a dump holds no row of the answer. Caller MUST hold table.mu.
+func (table *vppStubInterfaceTable) materializeLateInterfacesLocked() []map[string]any {
+	var revealed []map[string]any
 	for _, spec := range table.lateIfaces {
 		if table.lateRegistered[spec.Name] {
 			continue
@@ -874,7 +877,13 @@ func (table *vppStubInterfaceTable) materializeLateInterfacesLocked() {
 			table.lateRegistered = make(map[string]bool)
 		}
 		table.lateRegistered[spec.Name] = true
+		revealed = append(revealed, map[string]any{
+			vppStubFieldName:      spec.Name,
+			vppStubFieldSwIfIndex: index,
+			"mac":                 net.HardwareAddr(details.L2Address[:]).String(),
+		})
 	}
+	return revealed
 }
 
 // serveInterfaceDump sends only detail frames. The ordinary control_ping reply
@@ -883,8 +892,11 @@ func (state *vppStubState) serveInterfaceDump(writer io.Writer, name string, con
 	table := &state.interfaces
 	table.mu.Lock()
 	defer table.mu.Unlock()
-	table.materializeLateInterfacesLocked()
-	if err := state.writeLog(name, contextID, map[string]any{}); err != nil {
+	fields := make(map[string]any)
+	if revealed := table.materializeLateInterfacesLocked(); len(revealed) > 0 {
+		fields["revealed"] = revealed
+	}
+	if err := state.writeLog(name, contextID, fields); err != nil {
 		return err
 	}
 	switch name {

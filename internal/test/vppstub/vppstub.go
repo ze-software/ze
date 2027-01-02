@@ -96,6 +96,7 @@ const (
 	vppStubFieldPreference    = "preference"
 	vppStubFieldType          = "type"
 	vppStubFieldName          = "name"
+	vppStubFieldTag           = "tag"
 	vppStubFieldReplySuffix   = "_reply"
 	vppStubErrPrefix          = "vpp stub: "
 	vppStubReqFlagsErr        = "--socket and --log are required"

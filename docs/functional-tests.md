@@ -4142,6 +4142,23 @@ tunnel deny-ACL removal before admin-up when the firewall leaves VPP.
 <!-- source: internal/test/fixture/vpp_fixture_firewall_wait_fault_drivers.go -- vppFWLateRefusal, vppFWExternalCommits, vppFWOneUnanswered -->
 <!-- test: internal/test/fixture/vpp_fixture_firewall_wait_test.go TestVPPFWAssertACLBeforeAdminUp, TestVPPFWAssertParentUpBeforeVLAN, TestVPPFWAssertNoACLBind, TestVPPFWAssertDenyACLRemovedBeforeUp, TestVPPFWAssertNewACLBoundBeforeUp, TestVPPFWReadAndCountIfaceEvents -->
 
+Two tests on the same rig ask which port of VPP the firewall acts on when an
+interface finds its port by `mac match`. `firewall-vpp-follows-mac-match` asks it
+at a start, for a masquerade, a port forward and a member of a network instance.
+`firewall-vpp-card-arrives` asks it for a port that VPP gets later. In both, VPP
+calls another port by the name of the interface.
+
+The ports come from `--late-iface <name>:when=<path>`: the stub has the port from
+the first dump after the file at `<path>` exists. Ports that appear together get
+their indexes in the order of the command line, and each has the MAC address
+`02:fe:00:00:<index>`, with the index in the last two bytes. The log entry of that
+dump lists them under `revealed`, with `name`, `sw_if_index` and `mac`. The stub
+sends no event for such a port, and cannot take it away again.
+<!-- source: internal/test/vppstub/vppstub_interfaces.go -- parseVPPStubLateIface, materializeLateInterfacesLocked -->
+<!-- source: internal/test/fixture/vpp_fixture_firewall_mac_match.go -- vppFWFollowsMACMatch, vppFWCardArrives -->
+<!-- test: internal/test/vppstub/vppstub_port_log_test.go TestVPPStubLateIfacesAreLoggedInOrder, TestVPPStubStaticMappingLog -->
+<!-- test: internal/test/fixture/vpp_fixture_firewall_mac_match_test.go TestVPPFWNATPorts, TestVPPFWPortIndex, TestVPPFWPortsWithLobbyACL -->
+
 The shutdown question, at
 `test/vpp/vpp-shutdown.ci`, starts the normal hub with the stub and waits
 for the hub's ready file after interface configuration. It requests SIGTERM,

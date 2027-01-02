@@ -1,0 +1,34 @@
+# Test: NAT on VPP waits for the card of its interface, and follows it when it arrives
+#
+# QUESTION: no port of VPP has the MAC address of `uplink` when Ze starts, and VPP calls another
+# port uplink. Does NAT stay off that port? When VPP gets the port with the MAC address, as
+# GigabitEthernet0/8/0, is NAT put on it with no commit?
+# WHY NOT A UNIT TEST: TestFirewallLooksAtDevicesAgain gives the worker its answers by hand, and
+# no unit test has a VPP behind it. Only a running daemon shows that the look reads VPP again,
+# finds a port that VPP sent no event for, and ends in a request with its index.
+#
+# VALIDATES: spec-firewall-follows-the-interface-name AC-7 on VPP, for a card that is missing at
+#            the start, and the missing card of "On VPP".
+# PREVENTS:  NAT that stays off until somebody commits, and NAT on the port of another card.
+#
+# Method: the fixture waits for doctor-firewall-vpp-nat-pending on uplink, which a finished load
+# raises, and requires that no request put NAT on a port. It then lets the stub have the port,
+# and waits for NAT on the index of that port. It sends no commit and no reload. AC-7 allows 5
+# seconds. The test does not measure them, because a loaded machine would decide the verdict.
+#
+# Seen red with the binding left out: give bindTables nil in place of `all` in the pass of
+# internal/component/firewall/registry.go. NAT is then on port 1, which VPP calls uplink, before
+# the card is there.
+# Seen red at the arrival: return at the top of deviceWorker.look
+# (internal/component/firewall/device_worker.go). NAT then never comes, as long as the interface
+# component announces no late port that a mac match selects. Once it does, the follower of NAT
+# events loads the rules too, and only both cuts together are red.
+#
+# Not here: a card that goes and comes back under another name. The stub cannot take a port
+# away again.
+
+option=needs-linux
+
+cmd=foreground:seq=1:exec=le test fixture vpp/firewall-vpp-card-arrives:timeout=60s
+expect=exit:code=0
+expect=stderr:pattern=OK: NAT waited for the card of uplink, and was put on it with no commit when it arrived

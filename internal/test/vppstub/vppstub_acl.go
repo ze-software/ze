@@ -127,7 +127,7 @@ func (table *vppStubACLTable) addReplace(body []byte) (map[string]any, []byte, e
 
 	fields := map[string]any{
 		vppStubFieldACLIndex: reply.ACLIndex,
-		"tag":                tag,
+		vppStubFieldTag:      tag,
 		"rule_count":         len(rules),
 	}
 	encoded, err := reply.Marshal(nil)

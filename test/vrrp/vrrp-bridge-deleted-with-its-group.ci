@@ -1,0 +1,241 @@
+# Test: a virtual router without its network card blocks no commit
+#
+# QUESTION: a commit deletes the bridge `office` together with its VRRP group. Later the card
+# of the group on `lab` is gone, and a commit changes the address of `uplink`. Does Ze accept
+# both, are the bridge and its macvlan gone after the first, and is the address there after the
+# second?
+# WHY NOT A UNIT TEST: the fault is between two plugins. The interface component deletes the
+# bridge first, and VRRP has its macvlan registered until the commit is accepted. The unit tests
+# have a fake in the place of one or the other.
+#
+# VALIDATES: spec-vrrp-follows-a-commit AC-9.
+# PREVENTS:  a commit that is refused with `create owned macvlan`, and an operator who cannot
+#            change any interface until a card is back.
+#
+# RED before the fix: step 8. The reload is refused, because the interface component cannot make
+# the macvlan of `gateway` on a bridge that is gone.
+#
+# CHECK ON THE FIRST RUN: with the fix taken out, step 13 has to be red too, by itself. Delete
+# the steps 8 to 10 for that run.
+#
+# RUN: ./le test qemu ci test test/vrrp/vrrp-bridge-deleted-with-its-group.ci
+
+option=needs-linux:caps=net-admin,net-raw
+# The port of the bridge, with a far end that is up, so that the bridge has a carrier.
+option=netns-link:name=enp3s0:peer=host0
+# The cards of `lab` and of `uplink`.
+option=netns-link:name=enp5s0
+option=netns-link:name=enp7s0
+# Two daemons in one network namespace delete the macvlans of each other.
+option=exclusive:group=iface-owned-macvlan
+option=timeout:value=120s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.log.vrrp:value=info
+option=env:var=ze.log.interface:value=info
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+EOF_INIT
+
+tmpfs=ze-bgp.conf:terminator=EOF_CONF
+system {
+	authentication {
+		# bcrypt cost-4 hash of "testpass".
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+interface {
+	backend kernel;
+	ethernet desk {
+		os-name enp3s0;
+	}
+	ethernet lab {
+		os-name enp5s0;
+		unit 0 {
+			ipv4 {
+				address [ 198.51.100.251/24 ];
+				vrrp {
+					group guests {
+						vrid 20;
+						virtual-address [ 198.51.100.1 ];
+						priority 200;
+						advertise-interval-milliseconds 1000;
+					}
+				}
+			}
+		}
+	}
+	ethernet uplink {
+		os-name enp7s0;
+		unit 0 {
+			ipv4 {
+				address [ 203.0.113.2/24 ];
+			}
+		}
+	}
+	bridge office {
+		member [ desk ];
+		unit 0 {
+			ipv4 {
+				address [ 192.0.2.251/24 ];
+				vrrp {
+					group gateway {
+						vrid 10;
+						virtual-address [ 192.0.2.1 ];
+						priority 200;
+						advertise-interval-milliseconds 1000;
+					}
+				}
+			}
+		}
+	}
+}
+EOF_CONF
+
+# The same without the bridge, and so without its group.
+tmpfs=no-office.conf:terminator=EOF_NO_OFFICE
+system {
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+interface {
+	backend kernel;
+	ethernet desk {
+		os-name enp3s0;
+	}
+	ethernet lab {
+		os-name enp5s0;
+		unit 0 {
+			ipv4 {
+				address [ 198.51.100.251/24 ];
+				vrrp {
+					group guests {
+						vrid 20;
+						virtual-address [ 198.51.100.1 ];
+						priority 200;
+						advertise-interval-milliseconds 1000;
+					}
+				}
+			}
+		}
+	}
+	ethernet uplink {
+		os-name enp7s0;
+		unit 0 {
+			ipv4 {
+				address [ 203.0.113.2/24 ];
+			}
+		}
+	}
+}
+EOF_NO_OFFICE
+
+# The same again, with another address on `uplink`.
+tmpfs=moved.conf:terminator=EOF_MOVED
+system {
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+interface {
+	backend kernel;
+	ethernet desk {
+		os-name enp3s0;
+	}
+	ethernet lab {
+		os-name enp5s0;
+		unit 0 {
+			ipv4 {
+				address [ 198.51.100.251/24 ];
+				vrrp {
+					group guests {
+						vrid 20;
+						virtual-address [ 198.51.100.1 ];
+						priority 200;
+						advertise-interval-milliseconds 1000;
+					}
+				}
+			}
+		}
+	}
+	ethernet uplink {
+		os-name enp7s0;
+		unit 0 {
+			ipv4 {
+				address [ 203.0.113.3/24 ];
+			}
+		}
+	}
+}
+EOF_MOVED
+
+cmd=foreground:seq=1:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=2:exec=ze start ze-bgp.conf:name=daemon:ready=Ze running.
+reject=stderr:pattern=panic
+
+# zv4- starts the name of a device that Ze makes for a group of IPv4. The address is there
+# only while this router is Active.
+cmd=foreground:seq=3:exec=le test fixture iface/await-output 10 zv4- ip -4 -o address show to 192.0.2.1/32:exit=0
+cmd=foreground:seq=4:exec=le test fixture iface/await-output 10 zv4- ip -4 -o address show to 198.51.100.1/32:exit=0
+cmd=foreground:seq=5:exec=ip link show dev office:exit=0
+# The MAC address of VRID 10 is there, so the check of step 10 can see a device.
+cmd=foreground:seq=6:exec=ip -o link show type macvlan:exit=0
+expect=stdout:contains=00:00:5e:00:01:0a
+
+# The bridge goes with its group.
+cmd=foreground:seq=8:exec=le test fixture plugin/bus-sighup-reload no-office.conf ze-bgp.conf no-office.done:exit=0
+expect=stdout:contains=OK: SIGHUP reload no-office.conf applied
+cmd=foreground:seq=9:exec=ip link show dev office:exit=1
+cmd=foreground:seq=10:exec=le test fixture runner/run-to-file stdout after.links run ip -o link show type macvlan:exit=0
+expect=file:path=after.links:contains=00:00:5e:00:01:14
+expect=file:path=after.links:not-contains=00:00:5e:00:01:0a
+
+# The card of `lab` is pulled out, and its macvlan goes with it.
+cmd=foreground:seq=11:exec=ip link delete dev enp5s0:exit=0
+cmd=foreground:seq=12:exec=le test fixture daemon/await-answer-all "show doctor | json" doctor-vrrp-group-waiting "guests (VRID 20) on lab unit 0 does not run: lab has no network card":exit=0
+cmd=foreground:seq=13:exec=le test fixture plugin/bus-sighup-reload moved.conf ze-bgp.conf moved.done:exit=0
+expect=stdout:contains=OK: SIGHUP reload moved.conf applied
+cmd=foreground:seq=14:exec=le test fixture runner/run-to-file stdout after.addresses run ip -4 -o address show dev enp7s0:exit=0
+expect=file:path=after.addresses:contains=203.0.113.3/24
+expect=file:path=after.addresses:not-contains=203.0.113.2/24
+
+cmd=stop:seq=15:name=daemon:signal=term

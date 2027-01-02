@@ -5,6 +5,7 @@
 // Related: vpp_fixture_firewall_wait_log.go -- pure stub JSONL log parsers and ordering assertions
 // Related: vpp_fixture_firewall_wait_drivers.go -- boot, commit, restart, pending, and plugin-restart drivers
 // Related: vpp_fixture_firewall_wait_fault_drivers.go -- late-refusal, Ze-started VPP, and unanswered-ACL drivers
+// Related: vpp_fixture_firewall_mac_match.go -- drivers for an interface that finds its port by mac match
 
 package fixture
 
@@ -104,7 +105,16 @@ type vppFWStartOpts struct {
 	body         string
 	vppExtra     string
 	inject       []string
+	ports        []vppFWStubPort
 	withObserver bool
+}
+
+// vppFWStubPort is a port of VPP that Ze did not make: it has the name that VPP gives it, a
+// MAC address, and no tag of Ze.
+type vppFWStubPort struct {
+	name string
+	// late says that VPP has the port only once the fixture writes vppFWRig.latePortFile.
+	late bool
 }
 
 // vppFWRig owns one ze daemon connected to a restartable Go VPP stub for the
@@ -163,6 +173,13 @@ func startVPPFWRig(ctx context.Context, opts vppFWStartOpts) (rig *vppFWRig, sto
 	cleanups = append(cleanups, func() { created.stopStub() })
 
 	stubArgs := vppFWInjectArgs(opts.inject)
+	for _, port := range opts.ports {
+		there := dir // It exists, so the first dump has the port.
+		if port.late {
+			there = created.latePortFile()
+		}
+		stubArgs = append(stubArgs, "--late-iface", port.name+":when="+there)
+	}
 	bundle, err := installVPPStubBundle(dir, socket, "", logPath, vppFWStubLifetime, false, stubArgs...)
 	if err != nil {
 		return nil, nil, err
@@ -215,6 +232,11 @@ func vppFWInjectArgs(specs []string) []string {
 
 func (rig *vppFWRig) addressFile() string {
 	return filepath.Join(rig.dir, "ssh.addr")
+}
+
+// latePortFile is the file whose presence puts the late ports of the rig into VPP.
+func (rig *vppFWRig) latePortFile() string {
+	return filepath.Join(rig.dir, "late-port")
 }
 
 // config renders the full daemon configuration around body.

@@ -1,0 +1,35 @@
+# Test: the VPP firewall acts on the port that has the MAC address of an interface
+#
+# QUESTION: `ethernet uplink` and `ethernet printer` find their ports by `mac match`, and VPP
+# calls those ports GigabitEthernet0/8/0 and GigabitEthernet0/9/0. At a start, does Ze put the
+# masquerade and the port forward of uplink on the first, and the filter of the network
+# instance of printer on the second? Two other ports that VPP calls uplink and printer have
+# other MAC addresses: do they get none of it?
+# WHY NOT A UNIT TEST: TestVPPFindsThePortOfAMacMatch (internal/plugins/firewall/vpp) gives the
+# tables a binding by hand. Nothing there asks the interface component which port has the MAC
+# address, at the moment when Ze loads the rules. Only a running daemon joins the selector that
+# the interface component published, the dump of VPP, the binding of the load, and the index in
+# the request.
+#
+# VALIDATES: spec-firewall-follows-the-interface-name AC-2 on VPP.
+# PREVENTS:  NAT that waits for ever for a port called uplink, and NAT or a filter on the port
+#            of another card that VPP calls uplink or printer.
+#
+# Method: the verdict is the sw_if_index in the requests that the stub received. The stub logs
+# the name, the index and the MAC address of each port it offers, and the fixture refuses to
+# judge when they are not those of the configuration. A load writes the port forward last, so
+# the ports are compared once it is there. No port carries a tag of Ze.
+#
+# A static mapping of VPP names an address and no port, so the port forward shows that Ze found
+# the port of uplink, and not which port it is on. The masquerade shows that.
+#
+# Seen red with the binding left out: give bindTables nil in place of `all` in the pass of
+# internal/component/firewall/registry.go. NAT is then on port 2, which VPP calls uplink.
+#
+# Not here: packets. The stub forwards none.
+
+option=needs-linux
+
+cmd=foreground:seq=1:exec=le test fixture vpp/firewall-vpp-follows-mac-match:timeout=60s
+expect=exit:code=0
+expect=stderr:pattern=OK: NAT and the instance filter are on the ports with the MAC addresses of uplink and printer, and on no other port

@@ -1,0 +1,197 @@
+# Test: a firewall rule on an interface with mac match takes the packets of its card
+#
+# QUESTION: `ethernet uplink` finds its card by `mac match`, Linux calls that card enp3s0, and
+# a rule drops telnet on `input-interface uplink`. Does the kernel drop a telnet packet that
+# arrives on enp3s0? And does a rule on `printer`, whose card is missing, leave alone the
+# packets of another card that Linux calls printer?
+# WHY NOT A UNIT TEST: a unit test sees the name in the rule that Ze asks for. Only the kernel
+# compares that name with the device a packet arrives on, and only a running interface
+# component knows which card has the MAC address.
+#
+# VALIDATES: spec-firewall-follows-the-interface-name AC-1 at a start, AC-3 for a missing card
+#            in an input chain, and AC-12 for `show firewall ruleset` and the drift check.
+# PREVENTS:  a rule for iifname "uplink", which no device has: the start succeeds and port 23
+#            is open. A rule for iifname "printer", which judges a card nobody named.
+#
+# Method: host0 and host1 are the far ends of the two cards, in a namespace of their own.
+# Nothing listens on the router, so a connection that arrives is refused at once, and one that
+# the firewall drops gets no answer. The address of enp3s0 comes from Ze alone, so the refused
+# connection to port 24 also shows that Ze found the card, before any rule is judged.
+# Nobody declares the card that Linux calls printer, so the runner gives it its address.
+#
+# Not here: the time at a commit, the other forms of a rule, and packets that the router
+# sends. TestFirewallLooksAtDevicesAgain and TestBoundNamesReachTheKernelRule have them.
+#
+# daemon=root: `ip netns add` mounts a file, which needs root and not only a capability.
+
+option=needs-linux:caps=net-admin,sys-admin:daemon=root
+option=netns-link:name=enp3s0:peer=host0
+option=netns-link:name=printer:peer=host1:address=10.0.1.2/24
+# No step has a timeout=: the runner takes one on a step as the limit of the whole test.
+option=timeout:value=90s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+EOF_INIT
+
+# No card has the MAC address of printer.
+tmpfs=uplink.conf:terminator=EOF_CONF
+system {
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+interface {
+	backend kernel;
+	ethernet uplink {
+		mac {
+			match 02:00:00:5e:10:01;
+		}
+		unit 0 {
+			ipv4 {
+				address [ 10.0.0.2/24 ];
+			}
+		}
+	}
+	ethernet printer {
+		mac {
+			match 02:00:00:5e:10:09;
+		}
+	}
+}
+firewall {
+	backend kernel;
+	table web {
+		family inet;
+		chain input {
+			type filter;
+			hook input;
+			priority 0;
+			policy accept;
+			term no-telnet {
+				when {
+					input-interface uplink;
+					protocol tcp;
+					destination-port 23;
+				}
+				then {
+					drop;
+				}
+			}
+			term no-mail {
+				when {
+					input-interface printer;
+					protocol tcp;
+					destination-port 25;
+				}
+				then {
+					drop;
+				}
+			}
+			term time-here {
+				when {
+					input-interface printer;
+					protocol tcp;
+					destination-port 37;
+				}
+				then {
+					accept;
+				}
+			}
+			term no-time-elsewhere {
+				when {
+					protocol tcp;
+					destination-port 37;
+				}
+				then {
+					drop;
+				}
+			}
+		}
+	}
+}
+EOF_CONF
+
+tmpfs=rules.checks:terminator=EOF_CHECKS
+rule iifname "enp3s0" && dport 23 count 1
+rule iifname "enp3s0" && dport 23 packets nonzero
+rule iifname && dport 25 count 1
+rule iifname && dport 25 packets zero
+rule iifname && dport 37 count 1
+rule iifname && dport 37 packets zero
+rule dport 37 && not iifname packets nonzero
+chain input order iifname && dport 25 < iifname && dport 37
+chain input order iifname && dport 37 < dport 37 && not iifname
+table lacks "uplink"
+table lacks "printer"
+EOF_CHECKS
+
+cmd=foreground:seq=1:exec=ip link set dev enp3s0 address 02:00:00:5e:10:01:exit=0
+cmd=foreground:seq=2:exec=ip netns add zefmm$PORT:exit=0
+cmd=foreground:seq=3:exec=ip link set dev host0 netns zefmm$PORT:exit=0
+cmd=foreground:seq=4:exec=ip link set dev host1 netns zefmm$PORT:exit=0
+cmd=foreground:seq=5:exec=ip -n zefmm$PORT address add 10.0.0.5/24 dev host0:exit=0
+cmd=foreground:seq=6:exec=ip -n zefmm$PORT address add 10.0.1.5/24 dev host1:exit=0
+cmd=foreground:seq=7:exec=ip -n zefmm$PORT link set dev host0 up:exit=0
+cmd=foreground:seq=8:exec=ip -n zefmm$PORT link set dev host1 up:exit=0
+
+cmd=foreground:seq=9:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=10:exec=ze start uplink.conf:name=daemon:ready=Ze running.
+reject=stderr:pattern=panic
+
+# Ze found the card, and no rule is about port 24.
+cmd=foreground:seq=11:exec=ip netns exec zefmm$PORT ze-containerprobe refused 10.0.0.2 24:exit=0
+expect=stdout:contains=probe: the connection to 10.0.0.2:24 was refused
+reject=stdout:contains=probe: FAIL
+
+# The daemon answers a rule only once the kernel has it, so no connection is judged before.
+cmd=foreground:seq=12:exec=le test fixture daemon/await-answer-all "show firewall ruleset | limit name web | json compact" "no-telnet":exit=0
+
+# The rule on uplink drops telnet on enp3s0.
+cmd=foreground:seq=13:exec=ip netns exec zefmm$PORT ze-containerprobe blocked 10.0.0.2 23:exit=0
+expect=stdout:contains=probe: the connection to 10.0.0.2:23 got no answer
+reject=stdout:contains=probe: FAIL
+
+# The drop on the missing printer does not touch the card that Linux calls printer.
+cmd=foreground:seq=14:exec=ip netns exec zefmm$PORT ze-containerprobe refused 10.0.1.2 25:exit=0
+expect=stdout:contains=probe: the connection to 10.0.1.2:25 was refused
+reject=stdout:contains=probe: FAIL
+# Its accept does not either, so the rule after it drops the packet.
+cmd=foreground:seq=15:exec=ip netns exec zefmm$PORT ze-containerprobe blocked 10.0.1.2 37:exit=0
+expect=stdout:contains=probe: the connection to 10.0.1.2:37 got no answer
+reject=stdout:contains=probe: FAIL
+
+cmd=foreground:seq=16:exec=le test fixture netfilter/nft-check ze_web rules.checks:exit=0
+expect=stdout:contains=OK: 11 checks of rules.checks
+
+# What the operator reads has the names of the configuration, and the kernel holds no drift.
+# The ruleset lists rules and counters and no interface. The trace takes an interface.
+cmd=foreground:seq=17:exec=ze cli -c "show firewall trace table web chain input input-interface uplink protocol tcp destination-port 23 | json compact":exit=0
+expect=stdout:contains="matched-term":"no-telnet"
+reject=stdout:contains=enp3s0
+cmd=foreground:seq=18:exec=ze cli -c "show firewall ruleset | limit name web | json compact":exit=0
+expect=stdout:contains=no-telnet
+reject=stdout:contains=enp3s0
+cmd=foreground:seq=19:exec=ze cli -c "show system drift | limit subsystem firewall | json":exit=0
+expect=stdout:pattern="status":\s*"clean"
+expect=stdout:pattern="drifted-count":\s*0
+
+cmd=stop:seq=20:name=daemon:signal=term
+cmd=foreground:seq=21:exec=ip netns delete zefmm$PORT:exit=0

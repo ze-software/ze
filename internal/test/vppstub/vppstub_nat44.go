@@ -299,7 +299,12 @@ func (table *vppStubNAT44Table) mutateStaticMapping(body []byte) (map[string]any
 	table.mu.Unlock()
 
 	encoded, err := reply.Marshal(nil)
-	return map[string]any{vppStubFieldIsAdd: request.IsAdd, vppStubFieldVrfID: request.VrfID}, encoded, err
+	return map[string]any{
+		vppStubFieldIsAdd:      request.IsAdd,
+		vppStubFieldVrfID:      request.VrfID,
+		vppStubFieldTag:        strings.TrimRight(request.Tag, "\x00"),
+		"external_sw_if_index": request.ExternalSwIfIndex,
+	}, encoded, err
 }
 
 func (table *vppStubNAT44Table) mutateOutputIface(body []byte) (map[string]any, []byte, error) {

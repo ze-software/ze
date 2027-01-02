@@ -3,6 +3,7 @@
 // Related: vpp_fixture_firewall_wait_log.go -- stub JSONL log parsers and ordering assertions
 // Related: vpp_fixture_firewall_wait_drivers.go -- boot, commit, restart, pending, and plugin-restart drivers
 // Related: vpp_fixture_firewall_wait_fault_drivers.go -- late-refusal, external-VPP, and unanswered-ACL drivers
+// Related: vpp_fixture_firewall_mac_match.go -- drivers for an interface that finds its port by mac match
 
 package fixture
 
@@ -16,5 +17,7 @@ func init() {
 	Register("vpp/vpp-firewall-links-wait-plugin-restart", vppFWLinksWaitPluginRestart)
 	Register("vpp/vpp-firewall-external-commits", vppFWExternalCommits)
 	Register("vpp/vpp-firewall-one-unanswered", vppFWOneUnanswered)
+	Register("vpp/firewall-vpp-follows-mac-match", vppFWFollowsMACMatch)
+	Register("vpp/firewall-vpp-card-arrives", vppFWCardArrives)
 	Register(vppFWObserverFixture, vppFWIfaceObserver)
 }

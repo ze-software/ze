@@ -1,0 +1,145 @@
+# Test: an interface that gets another name keeps the virtual device of its group
+#
+# QUESTION: Ze is the Active router of the group `gateway` on the interface `lan`. A commit
+# gives that card the name `office`, with the same group. Does the group of `office` run and
+# serve the address, and did the kernel keep the macvlan the whole time?
+# WHY NOT A UNIT TEST: the macvlan belongs to the interface component, which makes and deletes
+# it in passes of its own. The unit test has a fake in its place.
+#
+# VALIDATES: spec-vrrp-follows-a-commit AC-14, without the peer.
+# PREVENTS:  a group with sockets on a device that the interface component deleted.
+#
+# Method: `ip monitor link` runs from before the start of Ze, so it shows the macvlan when it
+# comes, and a line with `Deleted` if it ever goes. It stops before Ze does.
+#
+# RED before the fix: only when a pass of the interface component comes between the end of the
+# old group and the start of the new one, so one green run without the fix proves nothing.
+# TestVRRPHandsTheDeviceToARenamedInterface is red without the fix each time.
+#
+# RUN: ./le test qemu ci test test/vrrp/vrrp-interface-renamed.ci
+
+option=needs-linux:caps=net-admin,net-raw
+# The card of `lan`, with a far end that is up, so that it has a carrier.
+option=netns-link:name=enp3s0:peer=host0
+# Two daemons in one network namespace delete the macvlans of each other.
+option=exclusive:group=iface-owned-macvlan
+option=timeout:value=120s
+option=env:var=ZE_CONFIG_DIR:value=.
+option=env:var=XDG_DATA_HOME:value=.
+option=env:var=ze.ssh.password:value=testpass
+option=env:var=ze.log.vrrp:value=info
+
+stdin=init-answers:terminator=EOF_INIT
+admin
+testpass
+127.0.0.1
+$PORT2
+EOF_INIT
+
+tmpfs=ze-bgp.conf:terminator=EOF_CONF
+system {
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+interface {
+	backend kernel;
+	ethernet lan {
+		os-name enp3s0;
+		unit 0 {
+			ipv4 {
+				address [ 192.0.2.251/24 ];
+				vrrp {
+					group gateway {
+						vrid 10;
+						virtual-address [ 192.0.2.1 ];
+						priority 200;
+						advertise-interval-milliseconds 1000;
+					}
+				}
+			}
+		}
+	}
+}
+EOF_CONF
+
+# The same card, with another name in the config.
+tmpfs=renamed.conf:terminator=EOF_RENAMED
+system {
+	authentication {
+		user admin {
+			password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+		}
+	}
+}
+environment {
+	ssh {
+		enabled true;
+		server main {
+			ip 127.0.0.1;
+			port $PORT2;
+		}
+	}
+}
+interface {
+	backend kernel;
+	ethernet office {
+		os-name enp3s0;
+		unit 0 {
+			ipv4 {
+				address [ 192.0.2.251/24 ];
+				vrrp {
+					group gateway {
+						vrid 10;
+						virtual-address [ 192.0.2.1 ];
+						priority 200;
+						advertise-interval-milliseconds 1000;
+					}
+				}
+			}
+		}
+	}
+}
+EOF_RENAMED
+
+cmd=background:seq=1:exec=ip -o monitor link:name=links
+expect=stdout:contains=zv4-
+reject=stdout:pattern=Deleted [0-9]+. zv4-
+
+cmd=foreground:seq=2:exec=ze init:stdin=init-answers:exit=0
+cmd=background:seq=3:exec=ze start ze-bgp.conf:name=daemon:ready=Ze running.
+reject=stderr:contains=vrrp: instance create failed
+reject=stderr:pattern=panic
+
+# zv4- starts the name of a device that Ze makes for a group of IPv4. The address is there
+# only while this router is Active.
+cmd=foreground:seq=4:exec=le test fixture iface/await-output 10 zv4- ip -4 -o address show to 192.0.2.1/32:exit=0
+expect=stdout:contains=OK: zv4- after
+
+cmd=foreground:seq=5:exec=le test fixture plugin/bus-sighup-reload renamed.conf ze-bgp.conf renamed.done:exit=0
+expect=stdout:contains=OK: SIGHUP reload renamed.conf applied
+
+# The old group is gone from `show vrrp` when the new one is there, so `master` is the state
+# of `office`. Without this wait, step 7 could read the address that the old group left.
+cmd=foreground:seq=6:exec=le test fixture daemon/await-answer-all "show vrrp | json compact" office master:timeout=40s:exit=0
+expect=stdout:contains=OK:
+
+cmd=foreground:seq=7:exec=le test fixture iface/await-output 10 zv4- ip -4 -o address show to 192.0.2.1/32:exit=0
+expect=stdout:contains=OK: zv4- after
+
+cmd=foreground:seq=8:exec=ip -o link show type macvlan:exit=0
+expect=stdout:contains=00:00:5e:00:01:0a
+
+cmd=stop:seq=9:name=links:signal=term
+cmd=stop:seq=10:name=daemon:signal=term
