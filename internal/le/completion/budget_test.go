@@ -21,6 +21,10 @@ const budget = 100 * time.Millisecond
 // buildTagLE is the tag that links le into the ze program.
 const buildTagLE = "ze_le"
 
+// buildTagZoneScoped matches bin/le's default completion build, which excludes
+// ze-zone bridge packages that completion words never dispatches into.
+const buildTagZoneScoped = "zone_scoped"
+
 // VALIDATES: AC-37 -- the callback answers within budget on a warm binary:
 // the median of ten runs of `le completion words spec cl` is under 100 ms.
 // It measures the le binary built from this tree, the way the functional
@@ -39,7 +43,7 @@ func TestCompletionCallbackAnswersWithinBudget(t *testing.T) {
 		t.Fatalf("read the feature manifest: %v", err)
 	}
 	binary := filepath.Join(t.TempDir(), "le")
-	tags := strings.Join(append([]string{buildTagLE}, gates...), ",")
+	tags := strings.Join(append([]string{buildTagLE, buildTagZoneScoped}, gates...), ",")
 	build := exec.CommandContext(t.Context(), "go", "build", "-tags", tags, "-o", binary, "./cmd/ze") //nolint:gosec // the test chooses the program and its arguments
 	build.Dir = root
 	var buildOutput bytes.Buffer
