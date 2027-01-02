@@ -8,7 +8,7 @@
 | Subsystem | ipsec |
 | Release reason | On Linux a stop, `systemctl restart ze` and each upgrade of the package send the traffic of the tunnels in the clear. So does a route-based tunnel whose route is withdrawn |
 | RFC gaps | - |
-| Depends | `spec-ipsec-tunnel-traffic-never-in-clear` (the rules of the boot, and the refusal of an unnamed tunnel) |
+| Depends | `spec-ipsec-holds-at-a-boot` (the rules of the boot), `spec-ipsec-tunnel-traffic-never-in-clear` (the refusal of an unnamed tunnel) |
 | Split from | `spec-ipsec-tunnel-traffic-never-in-clear` |
 | Phase | - |
 | Handoff | - |

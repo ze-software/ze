@@ -28,7 +28,7 @@ Thomas was asked about exactly this restart beside VPP, and answered (voice-tran
 
 **Words.** A *tunnel entry* sends packets into a tunnel. A *hold* drops the traffic of a tunnel that is down (`docs/architecture/ike/ipsec-8-ikev2-child-xfrm.md`, "The holds"). An *operator entry* comes from `vpn ipsec policy`, and the *final entry* from `vpn ipsec unmatched`. *Old* is what an earlier engine left.
 
-**Siblings of the same split:** a later `bypass`, unnamed tunnels, the boot, holds on VPP and refused commits are in `spec-ipsec-tunnel-traffic-never-in-clear`. A stop on Linux and route-based tunnels are in `spec-ipsec-stop-and-route-based-tunnels`.
+**Siblings of the same split:** a later `bypass`, unnamed tunnels and holds on VPP are in `spec-ipsec-tunnel-traffic-never-in-clear`. Refused commits are in `spec-ipsec-refused-commits-keep-the-rules`, and the boot is in `spec-ipsec-holds-at-a-boot`. A stop on Linux and route-based tunnels are in `spec-ipsec-stop-and-route-based-tunnels`.
 
 ## Required Reading
 
@@ -438,10 +438,10 @@ Each phase lands alone, with its pages.
 ## Known Limitations
 - **`systemctl restart ze`, and so each upgrade of a package, is an announced stop on Linux.** The rules go, and the traffic leaves in the clear until the new Ze has applied. `spec-ipsec-stop-and-route-based-tunnels` owns it.
 - **A tunnel without a hold,** once the next engine has applied and until the tunnel is up: unnamed, in transport mode, route-based, or on VPP under `unmatched bypass` where no old rule tells its traffic. The sibling specs own them.
-- **A commit that deletes `vpn ipsec` and is refused after the plugins committed** takes the rules out until the earlier configuration is applied again. Until then tunnel traffic can leave in the clear. That is a defect, and `spec-ipsec-tunnel-traffic-never-in-clear` owns it (phase "Refused commits", AC-4). Its A-3 assumes that the engine gets `config-complete` before its process ends. In `internal/component/plugin/server/reload.go`, `stopCollectedProcesses` runs after the transaction committed and sends `bye` with the reason `removed`, so the process ends first. The author of that spec has to check it.
-- **A commit that adds the first `vpn ipsec` beside old rules, and is refused after `ike` ran.** Everything goes then, the old rules too, so traffic that they dropped before leaves in the clear. `spec-ipsec-tunnel-traffic-never-in-clear` owns it (phase "Refused commits").
+- **A commit that deletes `vpn ipsec` and is refused after the plugins committed** takes the rules out until the earlier configuration is applied again. Until then tunnel traffic can leave in the clear. That is a defect, and `spec-ipsec-refused-commits-keep-the-rules` owns it. It says how the process ends before the commit is decided.
+- **A commit that adds the first `vpn ipsec` beside old rules, and is refused after `ike` ran.** Everything goes then, the old rules too, so traffic that they dropped before leaves in the clear. `spec-ipsec-refused-commits-keep-the-rules` owns it.
 - **A commit that adds the first `vpn ipsec` beside old rules, and is refused before `ike` was in service.** The old rules come back, and the old SAs do not. After a kill the old tunnels carried traffic until their keys expired. From that commit on they drop it. On Linux the old entries of XFRM interfaces can be gone too. Such an interface drops a packet without an SA.
-- **`ze uninstall all` and `ze uninstall systemd` do not run the command.** They reach IPsec only through a registration that does not exist yet, and `spec-ipsec-tunnel-traffic-never-in-clear` adds it. After a kill with no start since, run `sudo ze ipsec hold remove` first. Without Ze on the host: `sudo ip xfrm policy deleteall`, `sudo ip xfrm state deleteall` and `sudo ip xfrm policy setdefault fwd accept`, which also delete what another program has there.
+- **`ze uninstall all` and `ze uninstall systemd` do not run the command.** They reach IPsec only through a registration that does not exist yet, and `spec-ipsec-holds-at-a-boot` adds it. After a kill with no start since, run `sudo ze ipsec hold remove` first. Without Ze on the host: `sudo ip xfrm policy deleteall`, `sudo ip xfrm state deleteall` and `sudo ip xfrm policy setdefault fwd accept`, which also delete what another program has there.
 
 ## RFC Documentation (Scope: protocol)
 
