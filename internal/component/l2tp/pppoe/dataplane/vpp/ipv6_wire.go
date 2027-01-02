@@ -32,7 +32,7 @@ func (s *controlSocket) dispatchIPv6(packet []byte) {
 	s.carrierMu.RLock()
 	defer s.carrierMu.RUnlock()
 	c := s.carrier
-	// RFC 1661 Section 3.5: "Any supported network-layer protocol packets
+	// RFC 1661 Section 3.6: "Any supported network-layer protocol packets
 	// received when the corresponding NCP is not in the Opened state MUST be
 	// silently discarded."
 	if c == nil {

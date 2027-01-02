@@ -4,21 +4,65 @@
     "polarity": "positive",
     "unit": "internal/component/l2tp/ppp/rfc1332_mtu_test.go::TestIPMTUInstalledFromNegotiatedMRU",
     "unit-sha": "f75f6b995ab6b166",
-    "claim-sha": "70a8fb86a2d8a45c",
+    "claim-sha": "8f91424e7e5908a5",
     "route": "mutant",
     "producer": "internal/component/l2tp/ppp/session_run.go::activateNetwork",
-    "producer-sha": "57262856c8c12315",
-    "break": "line 949: \"s.dataplane.SetMTU(int(mru))\" -\u003e \"s.dataplane.SetMTU(int(MaxFrameLen))\""
+    "producer-sha": "464d06ca2e2054fb",
+    "break": "line 1027: \"s.dataplane.SetMTU(int(mtu))\" -\u003e \"s.dataplane.SetMTU(int(MaxFrameLen))\""
   },
   {
     "rid": "RFC1332-2.1-3",
     "polarity": "negative",
-    "unit": "internal/component/l2tp/ppp/rfc1332_mtu_test.go::TestIPMTUInstalledFromNegotiatedMRU",
-    "unit-sha": "f75f6b995ab6b166",
-    "claim-sha": "d161b75488e1c80e",
+    "unit": "internal/component/l2tp/pppoe/rfc1332_mtu_test.go::TestRFC1332ServerAsksForNoMoreThanPPPoEAllows",
+    "unit-sha": "a201ebf9acf95bc6",
+    "claim-sha": "8da2b0cf85b82ddb",
+    "route": "mutant",
+    "producer": "internal/component/l2tp/pppoe/server.go::handlePADR",
+    "producer-sha": "0b43f4d0c6cdc5a4",
+    "break": "line 490: \"PPPoEMaxMTU\" -\u003e \"EthMaxData\""
+  },
+  {
+    "rid": "RFC1332-2.1-3",
+    "polarity": "negative",
+    "unit": "internal/component/l2tp/pppoeclient/rfc1332_mtu_test.go::TestRFC1332ClientAsksForNoMoreThanTheServersMRU",
+    "unit-sha": "e8efe1c90c65d827",
+    "claim-sha": "72fd9df36e0f0acd",
+    "route": "mutant",
+    "producer": "internal/component/iface/pppoe_client.go::runSession",
+    "producer-sha": "471cd80462e51ce0",
+    "break": "line 424: \"int(sess.NegMTU)\" -\u003e \"max(int(sess.NegMTU), 1492)\""
+  },
+  {
+    "rid": "RFC1332-2.1-3",
+    "polarity": "positive",
+    "unit": "internal/component/l2tp/pppoeclient/rfc1332_mtu_test.go::TestRFC1332ClientAsksForTheLargestPPPoEMTU",
+    "unit-sha": "d86382351349263b",
+    "claim-sha": "c216d2edb304e52d",
+    "route": "mutant",
+    "producer": "internal/component/l2tp/pppoeclient/phases.go::negotiatePhases",
+    "producer-sha": "893729c68284d22a",
+    "break": "line 104: \"negMTU = ppp.MaxFrameLen\" -\u003e \"negMTU = 1400\""
+  },
+  {
+    "rid": "RFC1332-2.1-3",
+    "polarity": "positive",
+    "unit": "internal/component/l2tp/rfc1332_mtu_integration_linux_test.go::TestRFC1332DefaultMRUCarries1500Whole",
+    "unit-sha": "4c6057607ccc76dd",
+    "claim-sha": "dda9f67fd6563860",
+    "route": "mutant",
+    "producer": "internal/component/l2tp/ppp/session_run.go::handleLCPPacket",
+    "producer-sha": "51e447f5353574cd",
+    "break": "line 2064: \"mru = MaxFrameLen\" -\u003e \"mru = 1400\""
+  },
+  {
+    "rid": "RFC1332-2.1-3",
+    "polarity": "negative",
+    "unit": "internal/component/l2tp/rfc1332_mtu_integration_linux_test.go::TestRFC1332NothingAboveNegotiatedMRUIsSent",
+    "unit-sha": "d3c4d8fc149a7e7f",
+    "claim-sha": "687ac428dc5ab7cc",
     "route": "mutant",
     "producer": "internal/component/l2tp/ppp/session_run.go::activateNetwork",
-    "producer-sha": "57262856c8c12315",
-    "break": "line 949: \"s.dataplane.SetMTU(int(mru))\" -\u003e \"s.dataplane.SetMTU(int(MaxFrameLen))\""
+    "producer-sha": "464d06ca2e2054fb",
+    "break": "line 1027: \"s.dataplane.SetMTU(int(mtu))\" -\u003e \"s.dataplane.SetMTU(int(MaxFrameLen))\""
   }
 ]

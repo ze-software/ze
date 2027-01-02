@@ -57,6 +57,28 @@
   {
     "rid": "RFC1661-2-1",
     "polarity": "negative",
+    "unit": "internal/component/l2tp/pppoe/dataplane/vpp/rfc1661_ipv6_protocol_test.go::TestRFC1661VPPReaderTakesNoNonCompliantIPv6Protocol",
+    "unit-sha": "cbe99a6e18869727",
+    "claim-sha": "86391825a7252f3c",
+    "route": "mutant",
+    "producer": "internal/component/l2tp/pppoe/dataplane/vpp/socket.go::Read",
+    "producer-sha": "d0f7a8c9dc020da8",
+    "break": "line 55: \"binary.BigEndian.Uint16(buf[:2]) == ppp.ProtoIPv6\" -\u003e \"binary.BigEndian.Uint16(buf[:2])\u0026^0x0101 == ppp.ProtoIPv6\u0026^0x0101\""
+  },
+  {
+    "rid": "RFC1661-2-1",
+    "polarity": "positive",
+    "unit": "internal/component/l2tp/pppoe/dataplane/vpp/rfc1661_ipv6_protocol_test.go::TestVPPIPv6CarrierWritesLiteralDHCPv6",
+    "unit-sha": "33870b9ad03a6a74",
+    "claim-sha": "da69f0a4af55cc48",
+    "route": "mutant",
+    "producer": "internal/component/l2tp/pppoe/dataplane/vpp/ipv6_wire.go::writeIPv6Control",
+    "producer-sha": "32f9e33e35776572",
+    "break": "line 184: \"ppp.ProtoIPv6\" -\u003e \"ppp.ProtoIPv6^0x0100\""
+  },
+  {
+    "rid": "RFC1661-2-1",
+    "polarity": "negative",
     "unit": "internal/component/l2tp/pppoeclient/rfc1661_noncompliant_protocol_test.go::TestRFC1661ClientIgnoresNonCompliantProtocols",
     "unit-sha": "fd706a34e60b7d01",
     "claim-sha": "f386feb26452d566",

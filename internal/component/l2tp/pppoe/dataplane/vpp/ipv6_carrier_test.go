@@ -195,30 +195,6 @@ func TestVPPIPv6CarrierRequiresNegotiatedPair(t *testing.T) {
 	}
 }
 
-// The response vector independently fixes UDP ports, source, target, length
-// and the pseudoheader checksum, including the padded final odd octet.
-func TestVPPIPv6CarrierWritesLiteralDHCPv6(t *testing.T) {
-	_, carrier, endpoint := ipv6Fixture(t)
-	payload := []byte{7, 0, 0, 1, 255}
-	n, err := carrier.WriteDHCPv6(payload, netip.MustParseAddrPort("[fe80::2]:546"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if n != len(payload) {
-		t.Fatalf("write count %d", n)
-	}
-	expected := ipv6Vector(t, "005760000000000d1101fe800000000000000000000000000001fe80000000000000000000000000000202230222000df88807000001ff")
-	if !bytes.Equal(endpoint.writes[0], expected) {
-		t.Fatalf("DHCPv6 %x, want %x", endpoint.writes[0], expected)
-	}
-	if _, err := carrier.WriteDHCPv6(payload, netip.MustParseAddrPort("[ff02::1]:546")); err == nil {
-		t.Fatal("multicast reply target accepted")
-	}
-	if err := carrier.WriteRA(make([]byte, 16), 64); err == nil {
-		t.Fatal("invalid RA accepted")
-	}
-}
-
 // UDP admission enforces each boundary before queueing; corruption cannot
 // turn a truncated or foreign datagram into a DHCPv6 request.
 func TestVPPIPv6CarrierRejectsInvalidDHCPv6(t *testing.T) {

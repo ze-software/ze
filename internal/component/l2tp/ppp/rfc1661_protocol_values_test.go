@@ -49,8 +49,10 @@ func requireRecordedProtocol(t *testing.T, rec *frameRecorder, packet string, wa
 // the recorded octets. The expected values are literals, so a wrong constant in
 // frame.go fails as a wrong argument at a call of WriteFrame does.
 //
-// The kernel writes the Protocol field of IPv4 and IPv6 packets, so Ze
-// transmits neither value.
+// The session writes no IPv4 or IPv6 packet, so neither value is here. The
+// kernel, or VPP, writes the Protocol field of a packet it forwards. On a VPP
+// PPPoE session Ze itself writes 0x0057, for Router Advertisements and DHCPv6
+// replies: pppoe/dataplane/vpp/rfc1661_ipv6_protocol_test.go reads that value.
 //
 // VALIDATES: RFC 1661 Section 2, both parity rules on what the session sends.
 // PREVENTS: a writer of pap.go, chap.go or ncp.go that puts an illegal Protocol

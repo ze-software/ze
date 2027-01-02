@@ -45,8 +45,10 @@ func requireOneProtocolFrame(t *testing.T, frames [][]byte, packet string, want 
 // recorded octets. The expected values are literals, so a wrong constant in
 // ppp/frame.go fails as a wrong argument at a call of WriteFrame does.
 //
-// The kernel writes the Protocol field of IPv4 and IPv6 packets, so the client
-// transmits neither value.
+// The client attaches its session to a PPP unit of the Linux kernel and has no
+// VPP dataplane. The kernel writes the Protocol field of IPv4 and IPv6 packets
+// there, so the client transmits neither value. The PPPoE server differs on VPP:
+// pppoe/dataplane/vpp/rfc1661_ipv6_protocol_test.go reads the 0x0057 it writes.
 //
 // VALIDATES: RFC 1661 Section 2, both parity rules on what the client sends.
 // PREVENTS: a client writer that puts an illegal Protocol on the wire while

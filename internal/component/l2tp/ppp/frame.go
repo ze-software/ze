@@ -21,8 +21,8 @@ const (
 	ProtoIPCP   uint16 = 0x8021 // RFC 1332
 	ProtoIPv6CP uint16 = 0x8057 // RFC 5072
 	ProtoCCP    uint16 = 0x80FD // RFC 1962 (out of umbrella scope)
-	ProtoIPv4   uint16 = 0x0021 // kernel-handled
-	ProtoIPv6   uint16 = 0x0057 // kernel-handled
+	ProtoIPv4   uint16 = 0x0021 // handled by the dataplane (the kernel or VPP)
+	ProtoIPv6   uint16 = 0x0057 // the same, but on VPP Ze itself handles its control packets
 )
 
 // MaxFrameLen is the largest Information field ze accepts or produces:
@@ -59,10 +59,10 @@ var errFrameTooLong = errors.New("ppp: information field exceeds 1500 octets")
 // auto-detected on receive even when the LCP option is negotiated:
 // every protocol the userspace control plane handles (LCP 0xC021,
 // PAP 0xC023, CHAP 0xC223, IPCP 0x8021, IPv6CP 0x8057) has a
-// non-zero high byte and is NEVER eligible for PFC. Data plane
-// protocols that ARE PFC-eligible (IPv4 0x0021, IPv6 0x0057) never
-// reach userspace -- the kernel intercepts them on the unit fd. So
-// PFC parsing would only encounter buggy peers; rejecting cleanly
+// non-zero high byte and is NEVER eligible for PFC. The protocols
+// that ARE PFC-eligible (IPv4 0x0021, IPv6 0x0057) do not reach it: the
+// kernel takes them on the unit fd, and the VPP socket takes IPv6 first.
+// So PFC parsing would only encounter buggy peers; rejecting cleanly
 // is safer than guessing.
 //
 // Returns the protocol value, the payload sub-slice, and the number

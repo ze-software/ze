@@ -1,24 +1,24 @@
 [
   {
     "rid": "RFC1332-2.1-4",
-    "polarity": "positive",
-    "unit": "internal/component/l2tp/ppp/rfc1332_mtu_test.go::TestIPMTUInstalledFromNegotiatedMRU",
-    "unit-sha": "f75f6b995ab6b166",
-    "claim-sha": "102885fcae66997e",
+    "polarity": "negative",
+    "unit": "internal/component/l2tp/rfc1332_mtu_integration_linux_test.go::TestRFC1332DatagramThatFitsIsNotFragmented",
+    "unit-sha": "fb3ff2bc9cb01c01",
+    "claim-sha": "9547405624032dd7",
     "route": "mutant",
     "producer": "internal/component/l2tp/ppp/session_run.go::activateNetwork",
-    "producer-sha": "57262856c8c12315",
-    "break": "line 949: \"s.dataplane.SetMTU(int(mru))\" -\u003e \"s.dataplane.SetMTU(int(MaxFrameLen))\""
+    "producer-sha": "464d06ca2e2054fb",
+    "break": "line 1027: \"s.dataplane.SetMTU(int(mtu))\" -\u003e \"s.dataplane.SetMTU(int(mtu) - 20)\""
   },
   {
     "rid": "RFC1332-2.1-4",
-    "polarity": "negative",
-    "unit": "internal/component/l2tp/ppp/rfc1332_mtu_test.go::TestIPMTUInstalledFromNegotiatedMRU",
-    "unit-sha": "f75f6b995ab6b166",
-    "claim-sha": "c3d7ae58bf224aec",
+    "polarity": "positive",
+    "unit": "internal/component/l2tp/rfc1332_mtu_integration_linux_test.go::TestRFC1332LinuxFragmentsAboveNegotiatedMRU",
+    "unit-sha": "0892bd99488867ab",
+    "claim-sha": "77118145f1ed9f61",
     "route": "mutant",
     "producer": "internal/component/l2tp/ppp/session_run.go::activateNetwork",
-    "producer-sha": "57262856c8c12315",
-    "break": "line 949: \"s.dataplane.SetMTU(int(mru))\" -\u003e \"s.dataplane.SetMTU(int(MaxFrameLen))\""
+    "producer-sha": "464d06ca2e2054fb",
+    "break": "line 1027: \"s.dataplane.SetMTU(int(mtu))\" -\u003e \"s.dataplane.SetMTU(int(MaxFrameLen))\""
   }
 ]
