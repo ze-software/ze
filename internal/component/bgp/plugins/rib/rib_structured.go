@@ -321,6 +321,7 @@ func (r *RIBManager) handleReceivedStructured(se *rpc.StructuredEvent) {
 			// A refused route counts as applied (insertPoolNLRIs). Each insert below
 			// parses the attributes again, and is refused and counted.
 			if !storage.RefusedForRoom(parseErr) {
+				r.noteReceivedDrop(receivedDropAttributes, peerRIB.PeerAddr(), parseErr)
 				valid = false
 			}
 		}
@@ -363,7 +364,10 @@ func (r *RIBManager) handleReceivedStructured(se *rpc.StructuredEvent) {
 				} else {
 					insertErr = peerRIB.InsertAt(ipv4Family, attrBytes, wirePrefix, changedAt)
 				}
-				if !r.refusedForRoom(peerRIB, ipv4Family, insertErr) {
+				if insertErr != nil && !r.refusedForRoom(peerRIB, ipv4Family, insertErr) {
+					continue // the older route stays as it was (storage.FamilyRIB.InsertAt)
+				}
+				if insertErr == nil {
 					peerRIB.ModifyFamilyEntry(ipv4Family, wirePrefix, func(entry *storage.RouteEntry) {
 						entry.MsgID = msg.MessageID
 						entry.SourcePolicyEpoch = msg.SourcePolicyEpoch
@@ -416,7 +420,10 @@ func (r *RIBManager) handleReceivedStructured(se *rpc.StructuredEvent) {
 						} else {
 							insertErr = peerRIB.InsertAt(fam, attrBytes, wirePrefix, changedAt)
 						}
-						if !r.refusedForRoom(peerRIB, fam, insertErr) {
+						if insertErr != nil && !r.refusedForRoom(peerRIB, fam, insertErr) {
+							continue // the older route stays as it was (storage.FamilyRIB.InsertAt)
+						}
+						if insertErr == nil {
 							peerRIB.ModifyFamilyEntry(fam, wirePrefix, func(entry *storage.RouteEntry) {
 								entry.MsgID = msg.MessageID
 								entry.SourcePolicyEpoch = msg.SourcePolicyEpoch
@@ -1112,9 +1119,12 @@ func (r *RIBManager) storeWithLabels(peerRIB *storage.PeerRIB, fam family.Family
 		r.refuseRoute(peerRIB, fam, cidrBytes, err)
 		return true, true
 	}
-	if r.refusedForRoom(peerRIB, fam, insert()) {
+	if err := insert(); err != nil {
 		pool.ReleaseLabels(ref)
-		return true, true
+		// Refused for room, the older route is gone. Otherwise it stays as it was,
+		// with its labels, and nothing has to be elected.
+		refused = r.refusedForRoom(peerRIB, fam, err)
+		return refused, refused
 	}
 	peerRIB.ModifyFamilyEntry(fam, cidrBytes, stamp)
 	if peerRIB.SetLabelsIfRouteExists(fam, cidrBytes, ref) {

@@ -261,6 +261,20 @@ func (o *otherRoutes) store(first uint32, count int) otherBatch {
 	return batch
 }
 
+// leftByReaders frees everything that was released, and answers how much a reader
+// still keeps. A worker of the plugin can read for a moment meanwhile, so this waits
+// for it. A reader that the test has stopped keeps its mark through the whole wait.
+// After a failure it does not wait, so that the test ends and says what was wrong.
+func leftByReaders(t testing.TB) int {
+	t.Helper()
+	const wait = 5 * time.Second
+	left := pool.DrainForTest()
+	for end := time.Now().Add(wait); left != 0 && !t.Failed() && time.Now().Before(end); left = pool.DrainForTest() {
+		time.Sleep(time.Millisecond)
+	}
+	return left
+}
+
 // turn frees everything that was released, and lets other routes take the
 // positions. In an ordinary build it fails when none of them got the position of
 // another value, and in a debug build when one did.
@@ -276,7 +290,7 @@ func (o *otherRoutes) turn() {
 		sent[ref] = struct{}{}
 	}
 	o.held.release()
-	assert.Zero(o.t, pool.DrainForTest(), "a reader calls out of the plugin under a mark")
+	assert.Zero(o.t, leftByReaders(o.t), "a reader calls out of the plugin under a mark")
 	o.held = o.store(o.next, reuseOthers)
 	o.next += reuseOthers
 
@@ -521,7 +535,7 @@ func TestFlowSpecRulesUnderAttributeReuse(t *testing.T) {
 		r.handleReceivedStructured(peer.update(buildTestIPv4UpdateBody(cover, nil, nil)))
 	}
 	require.Equal(t, reuseRounds, others.turns)
-	require.Zero(t, pool.DrainForTest(), "a reader left its mark")
+	require.Zero(t, leftByReaders(t), "a reader left its mark")
 }
 
 // leakedRow is what this test reads of one row of `show rib bgp | best`.
@@ -683,7 +697,7 @@ func TestVRFLeaksUnderAttributeReuse(t *testing.T) {
 	require.NoError(t, err)
 	judge(rows, -1, 0)
 	require.Greater(t, olderHeld, reuseRounds*reuseRoutes/2, "red must have the older route in most turns")
-	require.Zero(t, pool.DrainForTest(), "a reader left its mark")
+	require.Zero(t, leftByReaders(t), "a reader left its mark")
 }
 
 // reuseSink is the engine side of the L3VPN controller.
@@ -795,7 +809,7 @@ func TestL3VPNExportUnderAttributeReuse(t *testing.T) {
 		}
 	}
 	require.Equal(t, reuseRounds, others.turns)
-	require.Zero(t, pool.DrainForTest(), "a reader left its mark")
+	require.Zero(t, leftByReaders(t), "a reader left its mark")
 }
 
 // sentRoutesUnderReuse is a neighbor that was sent routes, and is sent them again.
@@ -932,7 +946,7 @@ func TestPeerUpReplayUnderAttributeReuse(t *testing.T) {
 		s.round(round, func() { s.state(rpc.SessionStateUp) })
 	}
 	require.Equal(t, reuseRounds, s.others.turns)
-	require.Zero(t, pool.DrainForTest(), "a reader left its mark")
+	require.Zero(t, leftByReaders(t), "a reader left its mark")
 }
 
 // TestRouteRefreshUnderAttributeReuse has a neighbor ask for its routes again, with a
@@ -957,7 +971,7 @@ func TestRouteRefreshUnderAttributeReuse(t *testing.T) {
 		})
 	}
 	require.Equal(t, reuseRounds, s.others.turns)
-	require.Zero(t, pool.DrainForTest(), "a reader left its mark")
+	require.Zero(t, leftByReaders(t), "a reader left its mark")
 }
 
 // TestVPNImportWithoutBGPUnderAttributeReuse imports two routes for one prefix into an

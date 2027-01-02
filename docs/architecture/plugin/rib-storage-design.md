@@ -2044,6 +2044,14 @@ back when its neighbor announces it again, which a session reset makes it do.
 <!-- test: internal/component/bgp/plugins/rib/attribute_tables_test.go TestRIBRefusedReplacementRemovesTheOldRoute -->
 <!-- test: internal/component/bgp/plugins/adj_rib_in/compact_limits_test.go TestCompactStorePoolExhaustionFailsClosed -->
 
+An UPDATE whose attributes `bgp-rib` cannot read stores nothing, and the older route
+stays as it was, with its own message, source and labels. The session has taken such an
+UPDATE of a BGP neighbor apart before (RFC 7606), so only a defect of Ze brings one here.
+`ze doctor` then reports `doctor-bgp-received-update-dropped`.
+<!-- source: internal/component/bgp/plugins/rib/rib_structured.go -- handleReceivedStructured, storeWithLabels -->
+<!-- source: internal/component/bgp/plugins/rib/rib_received_drop.go -- noteReceivedDrop, receivedDropAttributes -->
+<!-- test: internal/component/bgp/plugins/rib/rib_unreadable_update_test.go TestUnreadableUpdateLeavesTheOlderRouteAsItWas, TestUnreadableTextEventIsReported -->
+
 **Ze does not repair everything that a full table causes.** These stay as they are until the
 session of the neighbor is reset or the route changes:
 

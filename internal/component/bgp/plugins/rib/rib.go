@@ -1823,6 +1823,7 @@ func (r *RIBManager) insertPoolNLRIs(peerRIB *storage.PeerRIB, fam family.Family
 		if storage.RefusedForRoom(parseErr) {
 			return r.refuseSection(peerRIB, fam, nlriBytes, addPath, parseErr)
 		}
+		r.noteReceivedDrop(receivedDropAttributes, peerRIB.PeerAddr(), parseErr)
 		return false
 	}
 	defer parsed.Release()
