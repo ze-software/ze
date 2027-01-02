@@ -532,7 +532,7 @@
         {
           "title": "bgp-adj-rib-in",
           "slug": "bgp-adj-rib-in",
-          "summary": "Per-peer Adj-RIB-In store with raw hex replay for forensic analysis and route server convergence."
+          "summary": "Per-peer Adj-RIB-In store with compact binary storage and replay for forensic analysis and route server convergence."
         },
         {
           "title": "bgp-rs",
