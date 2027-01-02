@@ -10,6 +10,7 @@ package ifacenetlink
 import (
 	"context"
 	"net"
+	"os"
 	"testing"
 	"time"
 
@@ -37,6 +38,21 @@ func TestIntegrationNeighbourWatchSeesPreexistingEntry(t *testing.T) {
 	veth := &netlink.Veth{Name: "w0", PeerName: "w1"}
 	if err := netlink.LinkAdd(veth); err != nil {
 		t.Fatalf("add veth: %v", err)
+	}
+	// Silence unsolicited kernel IPv6 ND/RS/DAD/MLD chatter on the veth pair
+	// while keeping IPv6 enabled on w0 for the neighbor table watch under test.
+	sysctls := [][2]string{
+		{"/proc/sys/net/ipv6/conf/w1/disable_ipv6", "1"},
+		{"/proc/sys/net/ipv6/conf/w0/addr_gen_mode", "1"},
+		{"/proc/sys/net/ipv6/conf/w0/accept_ra", "0"},
+		{"/proc/sys/net/ipv6/conf/w0/autoconf", "0"},
+		{"/proc/sys/net/ipv6/conf/w0/router_solicitations", "0"},
+		{"/proc/sys/net/ipv6/conf/w0/dad_transmits", "0"},
+	}
+	for _, kv := range sysctls {
+		if err := os.WriteFile(kv[0], []byte(kv[1]), 0o600); err != nil {
+			t.Fatalf("write %s: %v", kv[0], err)
+		}
 	}
 	for _, name := range []string{"w0", "w1"} {
 		link, err := netlink.LinkByName(name)
