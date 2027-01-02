@@ -328,6 +328,10 @@ No message and no key changes. `show vpn ipsec dataplane policy` lists `tunnel-h
 | `TestBackupTunnelCarriesTheTrafficOfATunnelThatIsDown` (`engine`, integration) | AC-7, for what another spoke brings: C at 3000, with a half of A's network and with exactly A's selector. C is not up yet, up, and down again | passes on kernel 7.4.0-ze at 41b57f9880 with the new test files. Red with the code broken: not recorded |
 | `TestHeadOfficeTakesWhatASpokeSendsToTheLAN` (`engine`, integration) | The packets of AC-8: H down and up, without and with the `bypass` | the same |
 | `TestICMPErrorFromOneTunnelMeetsTheHoldOfAnother` (`engine`, integration) | "An ICMP error that a hold names" | the same |
+| `TestTunnelThatTheFarEndNarrowed` (`engine`, integration) | AC-2 for a tunnel that the far end narrowed, for what another tunnel brings and for a host behind Ze, under both values of `unmatched` | written, not compiled and not run |
+| `TestRekeyLetsNoPacketOutInTheClear` (`engine`, integration) | AC-2 during a rekey that Ze starts, whole and narrowed. A rekey that the far end starts is not tested | written, not compiled and not run |
+| `TestRoutedTunnelTakesTheTrafficOfATunnelThatIsDown` (`engine`, integration) | AC-9 for a forwarded IPv6 packet and an IPv4 packet of the hub, through a real XFRM interface, under both values of `unmatched` | written, not compiled and not run |
+| `TestUnnamedTunnelThatIsUp` (`engine`, integration) | AC-13 for the packets while A is up, with B at 2000 and at 1000 | written, not compiled and not run |
 | `TestPacketReachesATunnelThatRanksBeforeItsOwn` | AC-5 while A is up | with A behind B it passed, with A before B it failed (R-4). It moved to `spec-ipsec-forward-entry-hides-another-tunnel` |
 
 ### Functional Tests (when operator-facing)
@@ -451,7 +455,7 @@ The wider spec owns the first four.
 
 ## Checklist
 
-- [ ] Tests written. Open, with no test that is named in this spec: AC-2 for a tunnel that the far end narrowed, and during a rekey. AC-9 for an IPv6 packet and for a packet of the hub itself. AC-13 for the packets while A is up
+- [ ] Tests written. Open: the first run of the four packet tests that the test plan lists as not run (AC-2, AC-9, AC-13), and a red run of each with the code broken
 - [ ] Tests FAIL (paste output)
 - [ ] Tests PASS (paste output)
 - [ ] Scoped verification run by main thread: `./le test unit pkg path internal/component/ike/engine/`, `./le test unit pkg path internal/component/ike/dataplane/` and `./le go lint run scope "./internal/component/ike/..."`

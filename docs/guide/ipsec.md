@@ -1572,6 +1572,43 @@ that a route-based backup would carry, and a question to a name server behind th
 <!-- source: internal/component/ike/dataplane/forward_template_linux.go -- forwardEntryTemplates -->
 <!-- source: internal/component/ike/dataplane/dataplane.go -- PriorityChildSA -->
 
+### All traffic of a LAN through one tunnel
+
+On the Linux kernel, a policy-based tunnel (no `vti bind`) can carry everything that the hosts
+of a LAN send, to the other office and to the Internet. Name the LAN as the local side. With the
+LAN `10.0.0.0/24`:
+
+```ze
+set vpn ipsec site-to-site peer head-office traffic-selector 1 local prefix 10.0.0.0/24
+set vpn ipsec site-to-site peer head-office traffic-selector 1 remote prefix 0.0.0.0/0
+set vpn ipsec site-to-site peer head-office icmp-error-check false
+set vpn ipsec policy lan-stays-here action bypass
+set vpn ipsec policy lan-stays-here order 900
+set vpn ipsec policy lan-stays-here local prefix 10.0.0.0/24
+set vpn ipsec policy lan-stays-here remote prefix 10.0.0.0/24
+```
+
+The `bypass` keeps the LAN and this router in reach of each other: `0.0.0.0/0` contains the LAN
+too, so without it the tunnel takes what this router sends to the LAN, and Ze drops what the LAN
+sends to this router, such as SSH and DNS. Its `order` has to be lower than the
+`policy-priority` of the peer, which is 2000 by default. The commit refuses this `bypass` unless
+the peer has `icmp-error-check false` (see [ICMP error messages](#icmp-error-messages)).
+
+The far end has to accept the same two prefixes, in the other order. What this router itself
+sends to the Internet is not in the tunnel, and follows `vpn ipsec unmatched`.
+
+This was tested with IPv4 packets on Linux 7.4, under both values of `unmatched`: the LAN
+reached a host behind the tunnel and the Internet, the answers arrived, and a clear packet from
+the WAN with a source address behind the tunnel was dropped. It was not tested with IPv6.
+
+**Do not write `0.0.0.0/0` on both sides of such a tunnel**, and do not leave the
+`traffic-selector` out when the far end accepts every address. Linux then cannot tell what your
+LAN sends from what the tunnel brings. While that tunnel is up, Ze drops what the LAN sends, and
+the LAN and this router no longer reach each other.
+<!-- source: internal/component/ike/engine/icmp_overlap.go -- refuseICMPErrorBypass -->
+<!-- source: internal/component/ike/engine/child.go -- appendChildOutboundForwardPolicy, appendChildDeliveryPolicy -->
+<!-- test: internal/component/ike/engine/tunnel_every_address_integration_linux_test.go TestAllTrafficOfALANThroughATunnel, TestTunnelForEveryAddressCutsTheLANOff -->
+
 ### When Ze restarts or stops
 
 This section is about the Linux kernel. For `vpn ipsec backend vpp`, see
