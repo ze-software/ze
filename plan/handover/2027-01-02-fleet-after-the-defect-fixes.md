@@ -1,22 +1,26 @@
 # Handover: fleet work after the defect fixes (2027-01-02)
 
-**Spec:** none claimed. Next one: `plan/post-release/features/spec-fleet-2-config-templates.md`
+**Spec:** `plan/post-release/features/spec-fleet-2-config-templates.md` (`in-progress`).
 **Branch:** `main`
 **Goal:** finish the open fleet specs, and show Thomas the fleet pages with a real router.
 
-## Ask Thomas first
+## Owner answers (2027-01-02)
 
-These were put to him and have no answer yet.
+Thomas answered **"yes to all"** to every question below on 2027-01-02:
 
-| Question | Recommendation | What the answer changes |
-|----------|----------------|-------------------------|
-| May the next session continue `spec-fleet-2`? | Yes | He was told that it would not start before he answers |
-| Should a device also refuse a hub that WRITES the local administrator's login? It already refuses a removal | Yes: a bad value, such as a password that is no hash, leaves the device with no local administrator, as a removal did | Item 1 below |
-| Shall the agent set up a second Ze on the Mac as the test router `edge-lon`? | Yes | Item 2 below |
-| Publish the website? It waited for `commit monitored`, which is committed (`ad4957671d`) | His choice | Website only |
+| Question | Recommendation | Answer (2027-01-02) & Status |
+|----------|----------------|------------------------------|
+| May the next session continue `spec-fleet-2`? | Yes | **Yes** — claimed; Packages 3 & 12 committed (`efb54887e7`), Packages 16 & 17 committed (`a20dfa19c3`, `184621b9ab`) |
+| Should a device also refuse a hub that WRITES the local administrator's login? It already refuses a removal | Yes: a bad value, such as a password that is no hash, leaves the device with no local administrator, as a removal did | **Yes** — Item 1 landed (`402fc77cb7`) |
+| Shall the agent set up a second Ze on the Mac as the test router `edge-lon`? | Yes | **Yes** — Item 2 running locally (`./zem` + `edge-lon`, connected and current) |
+| Publish the website? It waited for `commit monitored`, which is committed (`ad4957671d`) | His choice | **Yes** — `main` verified complete; Win 5 owns `../gh-pages` rebuild/publication |
 
 ## Done
 
+- Handover Item 1 (refuse hub writes to `meta/auth/local/`): committed `402fc77cb7`.
+- `spec-fleet-2-config-templates` Packages 3 & 12: committed `efb54887e7`.
+- `spec-fleet-2-config-templates` Packages 16 & 17: committed `a20dfa19c3` (follow-up lint fix `184621b9ab`).
+- Handover Item 2 (`./zem` + local `edge-lon`): both daemons running locally (`https://127.0.0.1:7443/fleet/`); `./zem show fleet devices` verified `edge-lon` `connected: true` and `current` at `2c025275d4ff11eb`.
 - `spec-fleet-9`, `spec-fleet-ui-2`, `spec-fleet-ui-3` and `spec-fleet-ui-9` are closed.
 - Six fresh reviews of that work found 31 defects. They are fixed, apart from item 3
   below and one that proved to be no defect. Commits: `0ccb849308`, `049a564dd5`,
@@ -26,9 +30,8 @@ These were put to him and have no answer yet.
 
 ## In progress
 
-Nothing of this session. Eight uncommitted files of `spec-fleet-2` are in the shared
-checkout, left by an older session that has ended. The spec lists them in "State of
-the packages on 2027-01-02". Do not delete them or overwrite them.
+`plan/post-release/features/spec-fleet-2-config-templates.md` is claimed (`in-progress`)
+for Package 4 onward. Local `./zem` and `edge-lon` daemons remain running for inspection.
 
 ## Remaining, owned by specs
 
@@ -44,19 +47,11 @@ The cap of 12 specs in progress is full. fleet-2 and fleet-ui-6 already count in
 
 ## Remaining, owned by no spec
 
-### 1. The local login of a device (only if Thomas says yes)
+### 1. The local login of a device (Done in `402fc77cb7`)
 
-- `internal/component/config/storage/cli/data_rpc_relayed.go`,
-  `localLoginFromHubError`: it refuses a removal only, and its text says "remove".
-  Make it serve a write too.
-- In `data_rpc.go`, `handleDataKeyDelete` calls it. The handler of `update data key`
-  calls only `hubLinkFromHubError`: add the call there.
-- `docs/architecture/fleet-config.md`: move the write from "What outlasts the grant"
-  to "What the handlers refuse".
-- `data_rpc_relayed_test.go`: a test beside `TestLocalLoginRemovalRefusedToAHub`,
-  seen red first.
+- Landed in `402fc77cb7` (`data_rpc_relayed.go`, `data_rpc.go`, `data_rpc_relayed_test.go`, `docs/architecture/fleet-config.md`, `docs/guide/fleet-config.md`).
 
-### 2. The fleet pages with a real router
+### 2. The fleet pages with a real router (Running locally)
 
 Thomas asked how to see the interface "now with a real router". He was told to run
 `./zem` in the checkout and open [the fleet pages](https://127.0.0.1:7443/fleet/),
