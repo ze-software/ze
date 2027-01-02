@@ -149,6 +149,17 @@ func ownedMacvlans() (specs map[string]MacvlanSpec, owners map[string]string) {
 	return specs, owners
 }
 
+// askForDevicePass asks for a pass over the registered devices when no registration changed. The
+// caller MUST NOT hold reconcileMu.
+func askForDevicePass() {
+	deviceOwnerMu.Lock()
+	trigger := deviceOwnerTrigger
+	deviceOwnerMu.Unlock()
+	if trigger != nil {
+		trigger()
+	}
+}
+
 // yieldedMacvlans holds the registered names that a config which came back took for a device of
 // its own. The device pass leaves such a name alone until its owner registers or unregisters it,
 // which the owner does when its own config is back. Guarded by deviceOwnerMu.

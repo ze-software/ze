@@ -3062,6 +3062,7 @@ func reconcileOnVPPEvent(activeCfg *atomic.Pointer[ifaceConfig], reloadBackend b
 			dataplaneEpoch.Add(1)
 			oweFullApply(cfg)
 		}
+		stopActiveMonitor()
 		if err := LoadBackend(vppBackendName); err != nil {
 			log.Warn("iface: reload vpp backend on reconnect", "err", err)
 		}

@@ -684,8 +684,11 @@ func deleteOwnedDevicesOnStop(b Backend) error {
 
 // closeBackendAfterOwnedDevices is the end of the interface engine's ordered
 // stop: it deletes the owned devices, then closes the backend, both under
-// reconcileMu, so no owned-device request lands between the two.
+// reconcileMu, so no owned-device request lands between the two. The monitor ends first: each
+// deletion is a link change that it would announce during the close (stopActiveMonitor). The
+// caller MUST have ended every worker that starts a monitor.
 func closeBackendAfterOwnedDevices() (ownedErr, closeErr error) {
+	stopActiveMonitor()
 	reconcileMu.Lock()
 	defer reconcileMu.Unlock()
 	if b := GetBackend(); b != nil {

@@ -1800,6 +1800,17 @@ device: VRRP does with `doctor-vrrp-group-waiting`. Any other refusal still fail
 <!-- source: internal/component/iface/owned_macvlan.go -- makeOwnedMacvlan, deleteOrphanDevices -->
 <!-- test: internal/component/iface/owned_macvlan_test.go -- TestOwnedPassDeletesBeforeItMakes, TestOwnedMacvlanWaitsForItsParent, TestOwnedPassOnABackendWithoutMacvlans -->
 
+**When the interface backend changes.** A commit that leaves the kernel backend deletes the
+macvlans with the `ze:owned:` alias first, because VPP does not see the devices of Linux. One that stayed
+would hold the virtual address in Linux beside the group that VPP runs. When the new backend
+does not load, or the commit is refused later, the macvlans are made again, and VRRP opens its
+sockets on the new ones. Ze watches the links of the backend that is active after the switch,
+or after its undo. When it cannot, `ze doctor` reports `doctor-iface-monitor`.
+<!-- source: internal/component/iface/backend_switch.go -- takeBackend, watchLinksOf -->
+<!-- source: internal/component/iface/owned_macvlan.go -- removeOwnedMacvlans -->
+<!-- test: internal/component/iface/owned_macvlan_test.go -- TestABackendIsLeftWithoutOwnedMacvlans -->
+<!-- test: internal/component/iface/backend_watch_test.go -- TestBackendOfACommitIsWatched -->
+
 A `ze doctor` check (`doctor-iface-macvlan`) probes kernel macvlan capability
 (create + delete a throwaway device pair), and the gauge
 `ze_iface_owned_devices{owner}` tracks the registry.

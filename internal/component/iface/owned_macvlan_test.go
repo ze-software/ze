@@ -226,3 +226,55 @@ func TestOwnedPassOnABackendWithoutMacvlans(t *testing.T) {
 		})
 	}
 }
+
+// TestABackendIsLeftWithoutOwnedMacvlans proves that a commit that changes the backend deletes
+// the macvlans of the plugins from the one it leaves, and nothing else.
+//
+// VALIDATES: spec-vrrp-follows-a-commit AC-16, and A-5, which was false.
+// PREVENTS: a virtual device that holds the gateway address in Linux while VPP runs the group.
+// MUTATION: call LoadBackend in place of takeBackend in backendFor.
+func TestABackendIsLeftWithoutOwnedMacvlans(t *testing.T) {
+	const name = "zv4-9-10"
+	errBroken := errors.New("this backend does not start")
+	for _, tc := range []struct {
+		title      string
+		loadErr    error
+		alias      string
+		registered bool
+		gone       bool
+		asksAgain  bool
+	}{
+		{"the macvlan of a plugin goes", nil, ownedDeviceAliasPrefix + waitOwner, true, true, false},
+		{"one that its plugin just gave up goes too", nil, ownedDeviceAliasPrefix + waitOwner, false, true, false},
+		{"a device without the mark stays", nil, "", false, false, false},
+		{"a switch that fails asks for it again", errBroken, ownedDeviceAliasPrefix + waitOwner, true, true, true},
+	} {
+		t.Run(tc.title, func(t *testing.T) {
+			fb := setupFakeBackendForTest(t)
+			fb.ensureMaps()
+			fb.ifaces["enp3s0"] = fakeIface{name: "enp3s0", linkType: "ethernet", index: 9}
+			fb.ifaces[name] = fakeIface{name: name, linkType: zeTypeMacvlan, index: 10, parentIndex: 9, mac: waitMAC, alias: tc.alias}
+			resetDeviceOwners(t)
+			if tc.registered {
+				registerWaiting(t, name)
+			}
+			asked := 0
+			setDeviceOwnerReconcileTrigger(func() {
+				reconcileMu.Lock() // A pass takes it, so the switch has to be over.
+				defer reconcileMu.Unlock()
+				asked++
+			})
+			next := t.Name()
+			require.NoError(t, RegisterBackend(next, func() (Backend, error) { return &fakeBackend{}, tc.loadErr }))
+
+			_, loaded, err := backendFor(&ifaceConfig{Backend: next}, &ifaceConfig{Backend: ActiveBackendName()})
+
+			require.ErrorIs(t, err, tc.loadErr)
+			assert.Equal(t, tc.loadErr == nil, loaded)
+			_, there := fb.ifaces[name]
+			assert.Equal(t, tc.gone, !there, "the macvlan is gone")
+			assert.Contains(t, fb.ifaces, "enp3s0")
+			assert.Equal(t, tc.asksAgain, asked > 0, "a pass was asked for")
+		})
+	}
+}

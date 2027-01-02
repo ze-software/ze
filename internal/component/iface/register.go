@@ -205,6 +205,9 @@ func init() {
 	if err := diagnostic.RegisterEventCode(diagnostic.EventCode{Code: codeDoctorIfaceVPPRestore}); err != nil {
 		panic("BUG: iface vpp-restore event code registration refused: " + err.Error())
 	}
+	if err := diagnostic.RegisterEventCode(diagnostic.EventCode{Code: codeDoctorIfaceMonitor}); err != nil {
+		panic("BUG: iface monitor event code registration refused: " + err.Error())
+	}
 	if err := diagnostic.RegisterEventCode(diagnostic.EventCode{Code: codeDoctorIfaceSysctlEmit}); err != nil {
 		panic("BUG: iface sysctl-emit event code registration refused: " + err.Error())
 	}

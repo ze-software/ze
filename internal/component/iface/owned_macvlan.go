@@ -1,6 +1,7 @@
 // Design: docs/features/interfaces.md -- plugin-owned devices (macvlan)
 // Related: config_apply.go -- reconcileOwnedDevices, the pass these steps belong to
 // Related: device_owner.go -- the registry of macvlans
+// Related: backend_switch.go -- takeBackend, which leaves a backend without them
 // Related: backend.go -- ErrMacvlanUnsupported
 
 package iface
@@ -127,4 +128,34 @@ func deleteOrphanDevices(b Backend, journal *sdk.Journal, infos []InterfaceInfo,
 		loggerPtr.Load().Info("iface owned-device: deleted orphan device", "name", name, "type", info.Type, "alias", info.Alias)
 	}
 	return true
+}
+
+// removeOwnedMacvlans deletes each macvlan of b that has the mark of an owner, and keeps the
+// registrations. It goes by the mark, because the pass that deletes a macvlan whose registration
+// was just dropped can still be to come. removed reports that one was deleted, also beside an
+// error. The caller MUST hold reconcileMu, and MUST ask for a device pass when b stays. b can
+// be nil.
+func removeOwnedMacvlans(b Backend) (removed bool, err error) {
+	if b == nil {
+		return false, nil
+	}
+	infos, err := b.ListInterfaces()
+	if err != nil {
+		return false, fmt.Errorf("list the interfaces to delete the owned macvlans: %w", err)
+	}
+	for i := range infos {
+		info := &infos[i]
+		if info.Type != zeTypeMacvlan {
+			continue
+		}
+		if !strings.HasPrefix(info.Alias, ownedDeviceAliasPrefix) {
+			continue
+		}
+		if err := deleteIfThere(b, info.Name); err != nil {
+			return removed, fmt.Errorf("delete the owned macvlan %s: %w", info.Name, err)
+		}
+		removed = true
+		loggerPtr.Load().Info("iface owned-device: deleted a macvlan, because the interface backend changes", "name", info.Name)
+	}
+	return removed, nil
 }

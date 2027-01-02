@@ -2,6 +2,7 @@
 // Related: instance_validate.go -- refuseInstanceBackend, the refusal this settles
 // Related: freed_names.go -- verifyPendingOperation, which settles it before the first change
 // Related: instance_undo.go -- configUndo.run, which goes back to the backend before
+// Related: owned_macvlan.go -- removeOwnedMacvlans, which runs before the backend goes
 // Related: operation.go -- the plan, which leaves the new devices to the configure operation
 
 package iface
@@ -11,6 +12,7 @@ import (
 	"fmt"
 
 	tx "github.com/ze-software/ze/internal/component/config/transaction"
+	"github.com/ze-software/ze/internal/core/report"
 )
 
 // comesBack reports whether a reload for origin brings a config from before a commit of r back.
@@ -57,6 +59,9 @@ func (cfg *ifaceConfig) settleBackend(origin tx.ReloadOrigin) error {
 	return cfg.backendRefusal
 }
 
+// monitorSubject is the subject of codeDoctorIfaceMonitor. One monitor runs at a time.
+const monitorSubject = "monitor"
+
 // changesBackend reports whether cfg runs on another backend than previous, a config that ran.
 func (cfg *ifaceConfig) changesBackend(previous *ifaceConfig) bool {
 	return previous != nil && previous.Backend != cfg.Backend
@@ -70,7 +75,7 @@ func backendFor(cfg, previous *ifaceConfig) (b Backend, loaded bool, err error) 
 		was = previous.Backend
 	}
 	if cfg.Backend != was && cfg.Backend != "" {
-		if err := LoadBackend(cfg.Backend); err != nil {
+		if err := takeBackend(cfg.Backend); err != nil {
 			return nil, false, fmt.Errorf("interface backend switch to %q: %w", cfg.Backend, err)
 		}
 		loaded = true
@@ -80,6 +85,76 @@ func backendFor(cfg, previous *ifaceConfig) (b Backend, loaded bool, err error) 
 		return nil, loaded, errInterfaceConfigApplyNoBackendLoaded
 	}
 	return b, loaded, nil
+}
+
+// takeBackend loads the backend name in the place of the active one, and watches the links of
+// the one that is active afterwards. The macvlans of the plugins are deleted first: only the
+// backend that made them can do it, and one that stays holds its address in Linux beside the
+// router that the new backend runs. When the switch fails, the next device pass makes them
+// again, and it is asked for here.
+//
+// The caller MUST hold the operations of the component (operationMu), because nothing else keeps
+// two starts of a monitor apart.
+func takeBackend(name string) error {
+	stopActiveMonitor()
+	removed, err := replaceBackend(name)
+	watchLinksOf(GetBackend())
+	if err != nil && removed {
+		askForDevicePass()
+	}
+	return err
+}
+
+// stopActiveMonitor ends the monitor of the active backend, and waits for its end. It MUST run
+// before LoadBackend or CloseBackend, with no lock of this package held. Both close the backend
+// under backendsMu, the close waits for the monitor, and the monitor calls subscribers that take
+// backendsMu. A backend without a running monitor does nothing.
+func stopActiveMonitor() {
+	if b := GetBackend(); b != nil {
+		b.StopMonitor()
+	}
+}
+
+// replaceBackend is the part of takeBackend that no device pass can come between. removed
+// reports that it deleted a macvlan, also beside an error.
+func replaceBackend(name string) (removed bool, err error) {
+	reconcileMu.Lock()
+	defer reconcileMu.Unlock()
+	// The same backend keeps its devices, and VPP makes no macvlan. VPP is not asked, because
+	// one that does not answer must not hold a commit that leaves it.
+	if active := ActiveBackendName(); active != name && active != vppBackendName {
+		if removed, err = removeOwnedMacvlans(GetBackend()); err != nil {
+			return removed, err
+		}
+	}
+	return removed, LoadBackend(name)
+}
+
+// watchLinksOf starts the monitor of b, whose monitor MUST NOT run. VPP that does not answer yet
+// gets it when it connects (reconcileOnVPPEvent). Any other failure does not fail the commit,
+// whose interfaces can be made without it, and ze doctor says what Ze does not hear.
+func watchLinksOf(b Backend) {
+	if b == nil {
+		return
+	}
+	eb := GetEventBus()
+	if eb == nil {
+		return
+	}
+	err := b.StartMonitor(eb)
+	if err == nil {
+		report.ClearWarning(reportSourceIface, codeDoctorIfaceMonitor, monitorSubject)
+		return
+	}
+	if errors.Is(err, ErrBackendNotReady) {
+		loggerPtr.Load().Debug("iface monitor deferred, backend not ready")
+		return
+	}
+	const fix = "restart ze"
+	loggerPtr.Load().Error("Ze does not hear when a network card goes up or down, because the interface monitor did not start",
+		"backend", ActiveBackendName(), "err", err, "code", codeDoctorIfaceMonitor, "fix", fix)
+	report.RaiseWarningFix(reportSourceIface, codeDoctorIfaceMonitor, monitorSubject,
+		report.FitMessage("Ze does not hear when a network card goes up or down, because the interface monitor did not start: "+err.Error()), fix)
 }
 
 // switchBack is run for a commit that changed the backend. The devices of previous are where the

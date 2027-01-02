@@ -19,6 +19,7 @@ const (
 	codeDoctorIfaceAddressAdd        = "doctor-iface-address-add"
 	codeDoctorIfaceSysctlEmit        = "doctor-iface-sysctl-emit"
 	codeDoctorIfaceVPPRestore        = "doctor-iface-vpp-restore"
+	codeDoctorIfaceMonitor           = "doctor-iface-monitor"
 	codeDoctorIfaceRollbackEmit      = "doctor-iface-rollback-emit"
 	codeDoctorIfaceStaleRouteCleanup = "doctor-iface-stale-route-cleanup"
 	codeDoctorIfaceNotGivenBack      = "doctor-iface-not-given-back"
@@ -125,6 +126,12 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 		Title:       "A step of the undo of a commit failed, and the previous config was applied over it",
 		Description: "A commit was undone, and one step that puts interfaces back in their network instance failed. Ze then applied the whole previous interface config, and that succeeded, so nothing of that config is missing. The event holds the answer of the step that failed. Compare `ze show interface` with the config when an interface was changed by hand before the commit.",
 		Examples:    []string{exampleShowErrors, exampleShowInterface, "ze show diagnostic " + codeDoctorIfaceUndoStep},
+	},
+	{
+		Code:        codeDoctorIfaceMonitor,
+		Title:       "Ze does not hear when a network card changes",
+		Description: "A commit moved the interfaces between the Linux kernel and VPP, and Ze could not start to listen for changes of the network cards there. The interfaces of the commit are made and carry traffic. Ze does not hear when a card goes up or down, appears or goes, so VRRP does not give its address to the other router when its card fails, and routes stay on a card that is down. The finding holds the answer of the system. Restart Ze to try again. The finding clears when Ze listens.",
+		Examples:    []string{exampleShowDoctor, exampleShowWarnings, "ze show diagnostic " + codeDoctorIfaceMonitor},
 	},
 	{
 		Code:        codeDoctorIfaceVPPRestore,
