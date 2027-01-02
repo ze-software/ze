@@ -1482,6 +1482,7 @@ and that would look like cleartext.
 | `ipsec-after-ze-killed` | A new `ze` starts beside that VPP on the same configuration (below) |
 | `ipsec-after-ze-killed-beside-entries` | The same once more, with the four operator entries. This check kills `ze` itself. It runs only when the one before it passed |
 | `ipsec-plugin-restart` | `ze request plugin restart ike` under traffic in both tunnels, with `unmatched bypass`. The IPsec tunnel comes back with new SAs in the same VPP process, and no packet of a protected network is on the cable in the clear. It runs only when the two before it passed |
+| `ipsec-deleted-under-traffic` | A commit deletes `vpn ipsec` while `ze` runs on, and the traffic outside the tunnel goes on (below). It runs only when the three before it passed |
 | `crypto-handler` | On a CPU with AES instructions VPP does not use OpenSSL for AES-GCM of any key size that ESP can use, for encryption and decryption, and for packets in one buffer and in a chain. A missing row or another layout of `show crypto handlers` fails. It is the last check, so its failure hides no other |
 
 The limits of `vpp-forwards-without-ze`:
@@ -1520,6 +1521,19 @@ decides. It needs no systemd. Before Ze kept its rules in VPP, two clear packets
 cable. With them the check passed on 2 January 2027. `ze request restart` needs the guest with
 systemd ([below](#a-tunnel-around-a-restart-of-ze-with-systemd-vpp-unit)).
 
+**A commit that deletes `vpn ipsec` (`ipsec-deleted-under-traffic`).** VPP drops each outbound
+packet that no entry of a bound SPD matches. So Ze has to take the SPD off the interface before
+it empties it, or nothing leaves the WAN any more. A ping runs through each tunnel, and a third
+one of 900 packets, one every 0.1 s, runs to `10.151.9.2` outside both. Then the lab commits the
+configuration without the block:
+
+1. VPP is the same process, and holds no SPD, no binding and no SA.
+2. The third ping lost at most 10 packets, which is one second. It counts both directions.
+3. A second capture shows that what the tunnel carried now leaves in the clear, because VPP
+   judges no packet without an SPD. No ESP leaves, and the WireGuard tunnel goes on.
+
+On 2 January 2027 this check was written and not run yet.
+
 `./le test deployment vpp scenario vpp-memory-without-readlink` is the run that shows
 what an unanswered `readlink` does. Its `ze` embeds a copy of the library in which one
 letter of the exported name `readlink` is changed, so the call goes to the C library.
@@ -1529,6 +1543,8 @@ and runs on.
 
 <!-- source: internal/le/test/deployment/vppevidencememory.go -- runMemoryTunnels, prove, forwardsWithoutZe, runMemoryWithoutReadlink -->
 <!-- source: internal/le/test/deployment/vppevidencepluginrestart.go -- pluginRestarts, judgePluginRestart -->
+<!-- source: internal/le/test/deployment/vppevidenceipsecdelete.go -- deletesIPsec, judgeIPsecDeleted, deletedTunnelFault, controlPingFault -->
+<!-- test: internal/le/test/deployment/vppevidenceipsecdelete_test.go TestDeletedTunnelFault, TestControlPingFault -->
 <!-- source: internal/le/test/deployment/vppevidencememoryreturn.go -- zeComesBack, zeComesBackBesideEntries, comeBack, triesEachEntry, memoryOperatorEntries -->
 <!-- source: internal/le/test/deployment/vppevidencememoryreturnjudge.go -- spdConflictFault, tunnelBackFault, oneSPDFault, tunnelSAsOnlyFault, returnWireFault, sharedGroupPosition, skippedEntryFault -->
 <!-- source: internal/le/test/deployment/vppevidencememorybuild.go -- runFromMemory, memoryContainerSpec, hideReadlink -->

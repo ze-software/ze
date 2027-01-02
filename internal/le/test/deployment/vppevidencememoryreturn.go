@@ -62,11 +62,16 @@ func (m *memoryTunnels) gatewayConfigBesideEntries(login string) string {
 // commitGateway commits the configuration of the running gateway with entries, which may
 // be empty.
 func (m *memoryTunnels) commitGateway(entries string) error {
+	return m.commitVPN(vppIPsecTunnelGWVPNWith(entries + vppIPsecTunnelGWPeer()))
+}
+
+// commitVPN commits that configuration with the block `vpn`. An empty one deletes `vpn ipsec`.
+func (m *memoryTunnels) commitVPN(vpn string) error {
 	login, err := m.vppShowLogin(m.container)
 	if err != nil {
 		return err
 	}
-	return m.reloadAndAwait(m.container, ipsecTunnelGWConfigFile, m.gatewayConfigWith(entries, login), m.ends.gw, m.ends.gwSeen)
+	return m.reloadAndAwait(m.container, ipsecTunnelGWConfigFile, m.gatewayConfigBesideVPN(vpn, login), m.ends.gw, m.ends.gwSeen)
 }
 
 // triesEachEntry asks whether VPP tries the tunnel entry when an operator entry for

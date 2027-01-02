@@ -1929,6 +1929,27 @@ func (s *ikeEngineState) shutdown(log *slog.Logger) {
 	s.releaseSPD(dp, log)
 }
 
+// leavePolicyInterface takes the SPD of VPP off its interface before releaseSPD empties it.
+// VPP drops each outbound packet that no entry of a bound SPD matches, so an interface that is
+// still bound when the final entry goes sends nothing, until the backend closes or, when that
+// close does not reach VPP, until the next ze. clearPolicyInterface keeps the same order.
+//
+// After a refusal the release goes on: the backend tries the unbind again as it closes, and it
+// deletes the SPD then, which takes it off each interface.
+func leavePolicyInterface(dp dataplane.Dataplane, log *slog.Logger) {
+	if dp == nil {
+		return
+	}
+	if !dp.RequiresPolicyInterface() {
+		return
+	}
+	if err := dp.SetPolicyInterface(""); err != nil {
+		log.Warn("ike: VPP did not take the IPsec rules off their interface before they are removed, so it can drop all traffic that leaves there until Ze has closed its part of VPP",
+			"error", err, "code", codeDoctorIPsecSPDUndoIncomplete,
+			"fix", "none if no interface is listed by: vppctl show ipsec spd bindings")
+	}
+}
+
 // releaseSPD removes the SPD this engine installed, at an exit of runEngine that leaves no rule
 // (rulesAtEnd) and at a change of the backend, as
 // the one unit applyConfig installed it as: the operator's entries, then the bound XFRM interfaces' exemptions and each interface SPD's own
@@ -1944,6 +1965,9 @@ func (s *ikeEngineState) shutdown(log *slog.Logger) {
 // holds no SPD entry and no SA (stopAllPeers ran first), which is the state before
 // the first apply (owner decision 2026-10-20, Q6 B). An exit that leaves the rules calls
 // leaveSPD in place of this.
+//
+// On VPP the SPD leaves its interface before all of that (leavePolicyInterface), so there no
+// packet meets the SPD while it is emptied.
 //
 // A removal that fails leaves its entry installed, and that entry would then outlive
 // the catch-all. So the catch-all is removed only when the SPD ledger (spd_left.go) is
@@ -1965,6 +1989,7 @@ func (s *ikeEngineState) releaseSPD(dp dataplane.Dataplane, log *slog.Logger) {
 	takeOldRulesOut(dp, log)
 	// refuse-by-default: guards retryNodeWideFinalEntry -- no entry waits for a backend that the engine leaves
 	s.entriesWait = false
+	leavePolicyInterface(dp, log)
 	// The entries leave under the answer they were installed with (spdForward).
 	removeSPDPolicies(s.spdForward.pin(dp), s.installedSPD, log)
 	s.pruneXFRMInterfaceEntries(dp, xfrmInterfacePlan{})

@@ -3,6 +3,7 @@
 // Detail: vppevidencememorybuild.go -- the ze that carries VPP, and the two containers
 // Detail: vppevidencememoryjudge.go -- what each answer has to say
 // Detail: vppevidencememoryreturn.go -- a new ze beside the VPP of the one that was killed
+// Detail: vppevidenceipsecdelete.go -- a commit that deletes `vpn ipsec` under traffic
 // Related: vppevidenceipsec_tunnel.go -- the IPsec tunnel and its checks, which this scenario reuses
 //
 // ipsec-wireguard-vpp-memory starts VPP from the memory of ze and sends packets
@@ -181,8 +182,8 @@ func (m *memoryTunnels) prove() error {
 		return err
 	}
 	if passed {
-		// It needs a ze that runs with its tunnel up.
-		if _, err := m.runChecks(m.pluginRestarts); err != nil {
+		// Both need a ze that runs with its tunnel up, and the second one ends the tunnel for good.
+		if _, err := m.runChecks(m.pluginRestarts, m.deletesIPsec); err != nil {
 			return err
 		}
 	}
@@ -270,9 +271,14 @@ func (m *memoryTunnels) gatewayConfig(login string) string {
 }
 
 // gatewayConfigWith is that configuration with the `vpn ipsec policy` blocks of entries,
-// which may be empty. DPDK is off, because its plugin probes the cards of the host, and
-// VPP takes pages of the usual size.
+// which may be empty.
 func (m *memoryTunnels) gatewayConfigWith(entries, login string) string {
+	return m.gatewayConfigBesideVPN(vppIPsecTunnelGWVPNWith(entries+vppIPsecTunnelGWPeer()), login)
+}
+
+// gatewayConfigBesideVPN is that configuration with the block `vpn`, which may be empty. DPDK
+// is off, because its plugin probes the cards of the host, and VPP takes pages of the usual size.
+func (m *memoryTunnels) gatewayConfigBesideVPN(vpn, login string) string {
 	var tb textbuf.Buffer
 	tb.Str(bgpManagedVPPBlockWithPorts(vppMount+"/"+memoryPortsFile, "", "vpp { }"))
 	tb.Str(bgpInterfaces(
@@ -289,7 +295,7 @@ func (m *memoryTunnels) gatewayConfigWith(entries, login string) string {
 		{prefix: ipsecTunnelPeerSubnet, nextHops: []string{ipsecTunnelPeerAddr}},
 		{prefix: memoryControlSubnet, nextHops: []string{ipsecTunnelPeerAddr}},
 	})
-	return tb.Byte('\n').Str(vppIPsecTunnelGWVPNWith(entries + vppIPsecTunnelGWPeer())).Str(login).String()
+	return tb.Byte('\n').Str(vpn).Str(login).String()
 }
 
 // startedFromMemory judges the VPP that runs, once ze has stored its check of it.
@@ -508,6 +514,9 @@ var memoryPings = []memoryPing{
 	{"WireGuard from the peer", ipsecTunnelNSPeer, memoryWGPeerIP, memoryWGLanHostIP},
 }
 
+// memoryControlPing is outside both tunnels, so its packets cross the cable in the clear.
+var memoryControlPing = memoryPing{"the control", ipsecTunnelNSLan, ipsecTunnelLanHostIP, memoryControlIP}
+
 func (p memoryPing) argv(count int, gap string, options ...string) []string {
 	argv := append([]string{"ip", ipNetns, fwWaitIPExec, p.netns, pingProgram, "-n"}, options...)
 	return append(argv, "-c", strconv.Itoa(count), "-i", gap,
@@ -597,8 +606,7 @@ func (m *memoryTunnels) captureShowsCleartext() (VPPCheck, error) {
 	if err := m.startCapture("control"); err != nil {
 		return VPPCheck{}, err
 	}
-	control := memoryPing{"the control", ipsecTunnelNSLan, ipsecTunnelLanHostIP, memoryControlIP}
-	text, answered := m.containerText(m.container, control.argv(1, "1")...)
+	text, answered := m.containerText(m.container, memoryControlPing.argv(1, "1")...)
 	wire, err := m.capture.read()
 	if err != nil {
 		return VPPCheck{}, err
@@ -803,14 +811,19 @@ func (m *memoryTunnels) startCapture(phase string) error {
 	return nil
 }
 
-// read ends the capture, which writes out its last packets, and reads it.
+// read ends the capture and counts its packets.
 func (c *wireCapture) read() (wireTraffic, error) {
-	c.stop()
-	text, err := c.lab.read(tcpdumpProgram, "-n", "-t", "-r", c.file)
+	text, err := c.packets()
 	if err != nil {
 		return wireTraffic{}, err
 	}
 	return parseWireTraffic(text), nil
+}
+
+// packets ends the capture, which writes out its last packets, and answers one line for each.
+func (c *wireCapture) packets() (string, error) {
+	c.stop()
+	return c.lab.read(tcpdumpProgram, "-n", "-t", "-r", c.file)
 }
 
 // runMemoryWithoutReadlink starts a ze whose library leaves readlink unanswered. It

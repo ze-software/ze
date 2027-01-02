@@ -79,7 +79,7 @@ decision.
 |-------------------|-----|
 | The rules stay | `RulesLeaver.LeaveRules` runs before the first peer stops, because a peer takes its entries out as it stops. Then the sessions and the sockets end. On Linux the SAs go, and so do the entries of the XFRM interfaces (`leaveSPD`) |
 | The old rules stay, and the new ones go | `RulesLeaver.LeaveOldRules` puts every old rule back, also those that the settlement removed: first what drops, last what lets packets pass. Then it takes out each entry that stands where no rule of Ze was before, and on Linux it gives the forwarding default back. The old SAs do not come back, so an old tunnel drops. When the dataplane answered late that it had no old rule, all goes. The running configuration has no plugin `ike` then, so the log names a correct commit in the place of its restart |
-| All goes | `releaseSPD`. On Linux it first tries the old rules once more (`takeOldRulesOut`). What the kernel keeps gives a warning that names `sudo ze ipsec hold remove`. The rules of another Ze stay, with no warning |
+| All goes | `releaseSPD`. On VPP it first takes the SPD off its interface (`leavePolicyInterface`), because VPP drops each outbound packet that no entry of a bound SPD matches: an interface that is still bound when the final entry goes sends nothing. On Linux it first tries the old rules once more (`takeOldRulesOut`). What the kernel keeps gives a warning that names `sudo ze ipsec hold remove`. The rules of another Ze stay, with no warning |
 
 After an announced restart the log says at Info that the rules stay. After an end with no
 drain and no `bye` it is a warning, because maybe no engine follows. It says what the rules do
@@ -91,7 +91,8 @@ rules out. A restart of the plugin sends neither, so it logs that warning too.
 <!-- source: cmd/ze/hub/drain.go -- DrainKindStop, DrainKindRestart -->
 <!-- source: internal/component/plugin/server/startup_removal.go -- SendBye with the reason `removed` -->
 <!-- test: internal/component/ike/engine/engine_end_test.go TestHowTheEngineEnds -->
-<!-- source: internal/component/ike/engine/apply.go -- shutdown, releaseSPD -->
+<!-- source: internal/component/ike/engine/apply.go -- shutdown, releaseSPD, leavePolicyInterface -->
+<!-- test: internal/component/ike/engine/engine_end_test.go TestReleaseTakesTheSPDOffItsInterfaceFirst -->
 <!-- source: internal/component/ike/engine/unmatched.go -- installUnmatchedEntries -->
 <!-- source: internal/component/ike/engine/child.go -- appendChildDeliveryPolicy -->
 <!-- source: internal/component/ike/engine/tunnel_hold.go -- tunnelHolds -->

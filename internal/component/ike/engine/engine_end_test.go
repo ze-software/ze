@@ -38,6 +38,8 @@ type endingDP struct {
 	leftRules []dataplane.LeftRule
 	// takenBefore counts what was taken out before LeaveRules.
 	takenBefore int
+	// removedBound are the entries of no tunnel that went while the SPD was on its interface.
+	removedBound []dataplane.SPParams
 }
 
 var (
@@ -139,7 +141,50 @@ func (d *endingDP) RemovePolicyParams(p dataplane.SPParams) error {
 	if d.left {
 		return nil
 	}
+	// The entries of a tunnel go with its peer, while the final entry still decides.
+	if d.bound != "" && p.Role != dataplane.PolicyRoleChildSA {
+		d.removedBound = append(d.removedBound, p)
+	}
 	return d.bindFinalsDP.RemovePolicyParams(p)
+}
+
+// VALIDATES: spec-ipsec-rules-outlive-a-planned-restart AC-8 on VPP: an end that takes the rules
+// out takes the SPD off its interface before the operator entries and the final entries go.
+// PREVENTS: a bound SPD without its final entry, where VPP drops each packet that leaves the
+// interface, also those that no tunnel covers.
+// METHOD: an engine on a dataplane like VPP ends with rules that go, once without a refusal and
+// once when VPP refuses the unbind. The second end still removes every rule.
+// MUTATION: without leavePolicyInterface in releaseSPD the first case finds entries that went while
+// the SPD was bound.
+func TestReleaseTakesTheSPDOffItsInterfaceFirst(t *testing.T) {
+	for name, refused := range map[string]bool{"unbound first": false, "the unbind is refused": true} {
+		t.Run(name, func(t *testing.T) {
+			dp := &endingDP{endsWithZe: true}
+			state := startWithTunnel(t, dp)
+			if dp.bound == "" || len(dp.live) == 0 {
+				t.Fatalf("the start bound %q with %d rules, so the end proves nothing", dp.bound, len(dp.live))
+			}
+			logged := &ikeGuardLog{}
+			state.log = slog.New(slog.NewTextHandler(logged, nil))
+			if refused {
+				dp.setErr = func(string) error { return errSPDRefusedByTest }
+			}
+			state.pluginsReady = true
+			state.end.heardBye(byeRemoved)
+
+			state.shutdown(state.log)
+
+			if len(dp.live) != 0 {
+				t.Errorf("%d rules are left, want none", len(dp.live))
+			}
+			if got := len(dp.removedBound) > 0; got != refused {
+				t.Errorf("%d rules went while the SPD was on %q: %+v", len(dp.removedBound), dp.bound, dp.removedBound)
+			}
+			if got := strings.Contains(logged.String(), errSPDRefusedByTest.Error()); got != refused {
+				t.Errorf("the log names the refusal: %v, want %v: %s", got, refused, logged)
+			}
+		})
+	}
 }
 
 func (d *endingDP) HoldTunnels([]dataplane.HeldPeer, []dataplane.SPParams) (bool, error) {
