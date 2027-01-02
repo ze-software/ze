@@ -74,6 +74,88 @@ func TestStaticRiskJudgesTheSessionInstance(t *testing.T) {
 	}
 }
 
+// VALIDATES: AC-32: a new static route that covers the address of the session and is at
+// least as specific as its route gives a warning, whatever protocol owns that route. When
+// the route is unknown, each new route that covers the address does. No other new route
+// gives one.
+// PREVENTS: a plain `commit now` that sends the answers to the operator to another next
+// hop with no warning, because static did not own the route before.
+func TestStaticRiskWarnsOfANewRouteThatTakesOver(t *testing.T) {
+	routes := func(t *testing.T, added, addedInInstance, addedInTable string) []staticRoute {
+		t.Helper()
+		route := func(prefix string) string {
+			if prefix == "" {
+				return ""
+			}
+			return "route " + prefix + " { next { hop 192.0.2.99 { } } }"
+		}
+		sections := buildStaticVerifySections(t, `
+static { table default { route 203.0.113.0/24 { next { hop 192.0.2.2 { } } } `+route(added)+` } }
+network { instance mgmt { table 1002; static { route 203.0.113.0/24 { next { hop 192.0.2.2 { } } } `+route(addedInInstance)+` } } }
+routing { table mgmt { id 100; static { route 203.0.113.0/24 { next { hop 192.0.2.2 { } } } `+route(addedInTable)+` } } }
+`)
+		parsed, _, err := verifyCandidateStatic(sections)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return parsed
+	}
+	running := routes(t, "", "", "")
+
+	for _, test := range []struct {
+		name                         string
+		protocol, prefix, vrf        string
+		inDefault, inInstance, named string
+		want                         string
+	}{
+		{"more specific than the BGP route", "bgp", sessionroute.Prefix, "", sessionroute.Remote + "/32", "", "", sessionroute.Remote + "/32"},
+		{"as specific as the BGP route", "bgp", sessionroute.Prefix, "", sessionroute.Prefix, "", "", sessionroute.Prefix},
+		{"more specific than the static default route", "static", "0.0.0.0/0", "", sessionroute.Prefix, "", "", sessionroute.Prefix},
+		{"the route of the session is unknown", "", "", "", "0.0.0.0/0", "", "", "0.0.0.0/0"},
+		{"in the instance of the session", "bgp", sessionroute.Prefix, "mgmt", "", sessionroute.Prefix, "", sessionroute.Prefix},
+
+		{"less specific", "bgp", sessionroute.Prefix, "", "198.51.0.0/16", "", "", ""},
+		{"elsewhere", "bgp", sessionroute.Prefix, "", "192.168.0.0/24", "", "", ""},
+		{"elsewhere, with a static session route", "static", "0.0.0.0/0", "", "192.168.0.0/24", "", "", ""},
+		{"in another instance", "bgp", sessionroute.Prefix, "", "", sessionroute.Prefix, "", ""},
+		{"in a routing table with the name of the instance", "bgp", sessionroute.Prefix, "mgmt", "", "", sessionroute.Prefix, ""},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			origin := &rpc.VerifyOrigin{Surface: "ssh", RemoteAddr: sessionroute.Remote, NetworkInstance: test.vrf, SessionRoute: &rpc.SessionRoute{
+				RouteProtocol: test.protocol, RoutePrefix: test.prefix, VRF: test.vrf,
+			}}
+			warnings := checkStaticRiskWarnings(running, routes(t, test.inDefault, test.inInstance, test.named), origin)
+			if test.want == "" {
+				if len(warnings) != 0 {
+					t.Fatalf("warnings = %+v, want none", warnings)
+				}
+				return
+			}
+			if len(warnings) != 1 {
+				t.Fatalf("warnings = %+v, want one", warnings)
+			}
+			if warnings[0].Code != riskCodeStaticAdded || warnings[0].Subject != test.want {
+				t.Fatalf("warning = %+v, want %s for %s", warnings[0], riskCodeStaticAdded, test.want)
+			}
+		})
+	}
+
+	added := routes(t, sessionroute.Prefix, "", "")
+	t.Run("first static routes of the running configuration", func(t *testing.T) {
+		origin := &rpc.VerifyOrigin{Surface: "ssh", RemoteAddr: sessionroute.Remote}
+		if warnings := checkStaticRiskWarnings(nil, added, origin); len(warnings) != 1 {
+			t.Fatalf("warnings = %+v, want one", warnings)
+		}
+	})
+	t.Run("session from the router itself", func(t *testing.T) {
+		for _, origin := range []*rpc.VerifyOrigin{nil, {LocalVerified: true, RemoteAddr: sessionroute.Remote}, {RemoteAddr: "127.0.0.1"}} {
+			if warnings := checkStaticRiskWarnings(running, routes(t, "0.0.0.0/0", "", ""), origin); len(warnings) != 0 {
+				t.Fatalf("origin %+v: warnings = %+v, want none", origin, warnings)
+			}
+		}
+	})
+}
+
 // TestStaticRiskFollowsRouteOwner starts from the data-plane answer, where the route
 // carries the mark of the FIB writer. TestPluginRiskWarnings is given the name "static"
 // by hand, which no lookup of a main-table route answers.

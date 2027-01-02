@@ -268,7 +268,8 @@ Remote commits that trigger plugin `"risk"` warnings against the committing
 session's resolved egress route also stop before apply unless you run
 `commit confirmed <seconds>`, [`commit monitored <seconds>`](config-editor.md#commit-monitored)
 or `commit now force`. A change of the static, OSPF, IS-IS or BGP route that carries your
-session is one of them. Neither `force` nor `commit monitored` bypasses
+session is one of them, and so is a new static route that would take it over. Some changes
+that can cut you off [give no warning](config-editor.md#editor-commands). Neither `force` nor `commit monitored` bypasses
 direct service ACL or interface-VRF lockouts. Run `commit verify` (SSH, Web, or
 API) to inspect live plugin warnings without applying state. Over gNMI `Set`,
 optional `ze-commit-force` metadata (`"true"` or `"1"`) overrides non-lockout

@@ -24,8 +24,23 @@ When Ze cannot tell which protocol the route came from, it warns about each chan
 affect it. When it cannot find the route at all, that is a change to any OSPF or IS-IS
 interface or BGP peer that could carry your session.
 
-Two cases still give no warning. One is an RSVP-TE route. The other is a change in another
-network instance, when the route to you is leaked from there.
+For BGP, that covers the peer that gave the route, its group and the settings of the `bgp`
+level. A session in a network instance can use a route that came from a VPN peer of the
+default instance, and that peer is covered too. A new static route gives a warning when it
+would take over from the route you use now.
+
+Some changes can still cut you off with no warning:
+
+- a change to an RSVP-TE route
+- a change in another network instance, when the route to you is leaked from there
+- a change to the route that leads to the next hop of your route
+- a change inside a filter that the BGP peer names
+- another value for the TCP MD5 password of the BGP peer
+- a change to a `bgp healthcheck` that withdraws the prefix your answers go to
+- a static route that did not work before and that you correct
+- the first static route of a router that had none
+
+When you are not sure, use `commit monitored` or `commit confirmed`.
 
 `show route lookup` now answers the prefix, the protocol and the metric of the route that
 matches, such as `0.0.0.0/0` for the default route.

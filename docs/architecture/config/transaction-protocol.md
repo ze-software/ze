@@ -256,20 +256,55 @@ and not only what it can match:
 |-------|--------------|----------------|
 | OSPF | `egress-interface` | Each interface that is enabled and not passive, and each area |
 | IS-IS | `egress-interface` | Each interface that is enabled and not passive |
-| BGP | `next-hop`, or one that is the address of no peer | Each peer and each group |
+| BGP | `next-hop`, or one that is the address of no peer | Each peer, the groups they are in, and each dynamic group |
 | static | `route-prefix` | Each route that covers `remote-addr` |
 
 The conditions are those for a known interface or peer. The warning names the OSPF or
-IS-IS interface and says that it may carry the session. An area gives one warning,
-however many interfaces it has.
+IS-IS interface, or the BGP peer, and says that it may carry the session. An area gives
+one warning, however many interfaces it has.
+
+BGP judges the peer at three levels: the bgp level, its group and the peer itself. At each
+one, every setting counts except those known to be harmless, such as a description or a new
+`update` block (`bgpRiskIgnored`), and except the blocks of the bgp level that a plugin owns,
+such as `healthcheck` and `bmp` (`bgpRiskLevel`). So a setting that the schema of BGP itself
+gains later is judged too.
+A peer of a dynamic group is judged by its group. A warning never holds a configured value.
+
+A session in a network instance can use a route that the instance imported from a VPN peer
+of the default one. The Loc-RIB path then looks its next hop up in the default table. BGP
+judges each default peer with an `mpls-vpn` family in that case, and when it cannot tell.
+
+Static also warns about a new route that covers `remote-addr` and is at least as specific
+as `route-prefix`, whatever protocol owns the route now.
+
+These changes give no warning:
+
+- a change to the route that resolves the next hop of the session's route, such as the OSPF
+  route under an iBGP one
+- a change to another peer, when the next hop is the address of a peer that did not give
+  the route. BGP takes that peer for the one that did
+- another value for a TCP MD5 password
+- a change inside a filter that the peer names, or to the route targets of the instance.
+  BGP judges its own configuration alone
+- a change to a block under `bgp` that a plugin owns, such as a `healthcheck` that withdraws
+  the prefix to which the session's answers come
+- a change in another network instance from which the route is leaked
+- a new BGP peer that later sends a better route, or a change to a static route that does not
+  carry the session yet, such as a lower `distance` or a next hop that now works
+- the first static route of a router that had none, because the commit starts the static
+  plugin and does not ask it to verify
 <!-- source: internal/plugins/ospf/verify_risk.go -- appendOSPFPossibleEgressRiskWarnings -->
 <!-- source: internal/plugins/isis/verify_risk.go -- appendISISPossibleEgressRiskWarnings -->
 <!-- source: internal/component/bgp/plugin/verify_risk.go -- checkBGPRiskWarnings -->
 <!-- source: internal/plugins/static/verify_risk.go -- routeCoversSession -->
 <!-- test: internal/plugins/ospf/verify_risk_owner_test.go TestOSPFRiskWithoutEgressJudgesEachInterface -->
 <!-- test: internal/plugins/isis/verify_risk_owner_test.go TestISISRiskWithoutEgressJudgesEachCircuit -->
-<!-- test: internal/component/bgp/plugin/verify_risk_owner_test.go TestBGPRiskWithoutRouteJudgesEachPeer -->
-<!-- test: internal/plugins/static/verify_risk_owner_test.go TestStaticRiskJudgesTheSessionInstance -->
+<!-- source: internal/component/bgp/plugin/verify_risk.go -- bgpRouteMayBeImported -->
+<!-- source: internal/plugins/static/verify_risk.go -- newStaticRouteRiskWarnings -->
+<!-- source: internal/component/plugin/server/reload.go -- appendDeferredRoutingNames -->
+<!-- test: internal/component/bgp/plugin/verify_risk_test.go TestBGPRiskJudgesEachLevelOfThePeer -->
+<!-- test: internal/component/bgp/plugin/verify_risk_owner_test.go TestBGPRiskWithoutRouteJudgesEachPeer, TestBGPRiskJudgesTheGiverOfAnImportedRoute -->
+<!-- test: internal/plugins/static/verify_risk_owner_test.go TestStaticRiskJudgesTheSessionInstance, TestStaticRiskWarnsOfANewRouteThatTakesOver -->
 <!-- source: internal/component/iface/verify_risk.go -- ResolveSessionRoute, resolveInstanceSessionRouteWith, selectedRouteOwner -->
 <!-- source: cmd/ze/hub/verify_origin.go -- resolveVerifyOriginWith -->
 <!-- source: pkg/plugin/rpc/session_route.go -- VerifyOrigin.SessionRouteFor -->

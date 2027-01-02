@@ -15,6 +15,7 @@ import (
 const (
 	riskCodeStaticRemoved = "static-session-route-removed"
 	riskCodeStaticChanged = "static-session-route-changed"
+	riskCodeStaticAdded   = "static-session-route-added"
 
 	staticRiskFix = "run commit confirmed <seconds> to apply with automatic rollback, or commit now force to override risk warnings"
 )
@@ -24,34 +25,35 @@ type staticRouteKey struct {
 	prefix netip.Prefix
 }
 
-// checkStaticRiskWarnings checks whether removing or changing a static route
-// threatens the committing session's route prefix when a static route carries the
-// session, or when nobody can tell what does. Unrelated static route edits emit
-// zero warnings.
+// checkStaticRiskWarnings warns of each static route in the committing session's
+// network instance that the commit removes, changes or adds, when that can change the
+// path of the session.
+//
+// A removed or a changed route matters when a static route carries the session, or when
+// nobody can tell what does. A new route matters whatever carries the session now. Every
+// other static route edit emits no warning.
 func checkStaticRiskWarnings(running, candidate []staticRoute, origin *rpc.VerifyOrigin) []rpc.VerifyWarning {
-	route, judged := origin.SessionRouteFor(staticevents.Namespace)
-	// refuse-by-default: guards registerStaticCallbacksWithInit -- another protocol owns the route, so no static route carries the session
-	if !judged {
+	if origin == nil {
 		return nil
 	}
-	if len(running) == 0 {
+	if origin.LocalVerified {
 		return nil
+	}
+	warnings := newStaticRouteRiskWarnings(running, candidate, origin)
+	route, judged := origin.SessionRouteFor(staticevents.Namespace)
+	// Another protocol owns the route, so no running static route carries the session.
+	if !judged {
+		return warnings
 	}
 
 	routePrefix, _ := netip.ParsePrefix(strings.TrimSpace(route.RoutePrefix))
 	remoteAddr := parseOriginAddr(origin.RemoteAddr)
 	if !routePrefix.IsValid() && !remoteAddr.IsValid() {
-		return nil
+		return warnings
 	}
 	vrf := strings.TrimSpace(route.VRF)
 
-	candByKey := make(map[staticRouteKey]staticRoute, len(candidate))
-	for i := range candidate {
-		r := candidate[i]
-		candByKey[staticRouteKey{table: r.Table, prefix: r.Prefix}] = r
-	}
-
-	var warnings []rpc.VerifyWarning
+	candByKey := staticRoutesByKey(candidate)
 	for i := range running {
 		r := &running[i]
 		if !routeInSessionVRF(*r, vrf) {
@@ -71,7 +73,7 @@ func checkStaticRiskWarnings(running, candidate []staticRoute, origin *rpc.Verif
 			})
 			continue
 		}
-		if staticForwardingChanged(*r, next) {
+		if staticForwardingChanged(*r, *next) {
 			warnings = append(warnings, rpc.VerifyWarning{
 				Code:     riskCodeStaticChanged,
 				Severity: rpc.VerifyWarningSeverityRisk,
@@ -84,11 +86,70 @@ func checkStaticRiskWarnings(running, candidate []staticRoute, origin *rpc.Verif
 	return warnings
 }
 
+// newStaticRouteRiskWarnings warns of each route the commit adds that can take the
+// session over from the route that carries it: one that covers the remote address and is
+// at least as specific as that route. When the prefix of that route is unknown, each new
+// route that covers the remote address can.
+func newStaticRouteRiskWarnings(running, candidate []staticRoute, origin *rpc.VerifyOrigin) []rpc.VerifyWarning {
+	remote := parseOriginAddr(origin.RemoteAddr)
+	if !remote.IsValid() {
+		return nil
+	}
+	// No static route carries a loopback session.
+	if remote.IsLoopback() {
+		return nil
+	}
+	var route rpc.SessionRoute
+	if origin.SessionRoute != nil {
+		route = *origin.SessionRoute
+	}
+	sessionPrefix, _ := netip.ParsePrefix(strings.TrimSpace(route.RoutePrefix))
+	vrf := strings.TrimSpace(route.VRF)
+
+	runByKey := staticRoutesByKey(running)
+	var warnings []rpc.VerifyWarning
+	for i := range candidate {
+		r := &candidate[i]
+		if _, existed := runByKey[staticRouteKey{table: r.Table, prefix: r.Prefix}]; existed {
+			continue
+		}
+		if !routeInSessionVRF(*r, vrf) {
+			continue
+		}
+		if !r.Prefix.Contains(remote) {
+			continue
+		}
+		if sessionPrefix.IsValid() && r.Prefix.Bits() < sessionPrefix.Bits() {
+			continue
+		}
+		warnings = append(warnings, rpc.VerifyWarning{
+			Code:     riskCodeStaticAdded,
+			Severity: rpc.VerifyWarningSeverityRisk,
+			Subject:  r.Prefix.String(),
+			Message:  "adds static route " + r.Prefix.String() + " that can take over the committing session path",
+			Fix:      staticRiskFix,
+		})
+	}
+	return warnings
+}
+
+// staticRoutesByKey indexes routes. The values alias routes, so a caller MUST NOT write
+// to them.
+func staticRoutesByKey(routes []staticRoute) map[staticRouteKey]*staticRoute {
+	byKey := make(map[staticRouteKey]*staticRoute, len(routes))
+	for i := range routes {
+		byKey[staticRouteKey{table: routes[i].Table, prefix: routes[i].Prefix}] = &routes[i]
+	}
+	return byKey
+}
+
+// routeInSessionVRF reports whether r is in the table of the session's network instance.
+// A routing table that has the name of the instance is another table.
 func routeInSessionVRF(r staticRoute, vrf string) bool {
 	if vrf == "" {
 		return r.Table == 0
 	}
-	return r.TableName == vrf
+	return r.NetworkInstance == vrf
 }
 
 func routeCoversSession(candidate, routePrefix netip.Prefix, remoteAddr netip.Addr) bool {

@@ -42,7 +42,7 @@ func bgpConformanceTrees() (treeA, treeB map[string]any) {
 			},
 			bgpKeyPeer: map[string]any{
 				"edge1": map[string]any{
-					"description": "conformance-alpha",
+					bgpKeyDescription: "conformance-alpha",
 					bgpKeyConnection: map[string]any{
 						bgpKeyLocal:  map[string]any{"ip": "127.0.0.1", "accept": "false"},
 						bgpKeyRemote: map[string]any{"ip": "192.0.2.1", "connect": "true"},
@@ -65,7 +65,7 @@ func bgpConformanceTrees() (treeA, treeB map[string]any) {
 			},
 			bgpKeyPeer: map[string]any{
 				"edge2": map[string]any{
-					"description": "conformance-beta",
+					bgpKeyDescription: "conformance-beta",
 					bgpKeyConnection: map[string]any{
 						bgpKeyLocal:  map[string]any{"ip": "127.0.0.1", "accept": "false"},
 						bgpKeyRemote: map[string]any{"ip": "192.0.2.2", "connect": "true"},
