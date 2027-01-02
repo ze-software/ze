@@ -567,6 +567,10 @@ func parseAndVerifyFirewallSections(sections []sdk.ConfigSection, base *firewall
 	if err := validateConfiguredFirewallTables(cfg); err != nil {
 		return nil, err
 	}
+	// A commit alone is refused for it. A start loads the other rules and reports it.
+	if err := refuseSelectedPatterns(cfg); err != nil {
+		return nil, err
+	}
 	if err := RunVerifier(cfg.Backend, cfg.desiredTables()); err != nil {
 		return nil, err
 	}
@@ -583,9 +587,6 @@ func validateConfiguredFirewallTables(cfg *firewallConfig) error {
 	}
 	if kernel {
 		if err := refuseZeMarkSets(cfg.Tables); err != nil {
-			return err
-		}
-		if err := refuseSelectedPatterns(cfg); err != nil {
 			return err
 		}
 	}
@@ -806,6 +807,7 @@ func configureAtStart(sections []sdk.ConfigSection, activeCfg *atomic.Pointer[fi
 		return fmt.Errorf("firewall config apply: %w", err)
 	}
 	activeCfg.Store(cfg)
+	reportSelectedPatterns(cfg, log)
 	log.Info("firewall config applied",
 		"tables", len(cfg.StaticTables),
 		"sourced-tables-pending", len(cfg.SourcedTables),
@@ -1017,6 +1019,7 @@ func runEngine(conn net.Conn) int {
 		previousFlush := FlushOnShutdownEnabled()
 		setFlushOnShutdown(cfg.FlushOnShutdown)
 		activeCfg.Store(cfg)
+		reportSelectedPatterns(cfg, log)
 
 		// This undo puts back all that this commit changed. Each part goes back also when
 		// another one fails: when the previous backend does not load, the registry and the
@@ -1029,6 +1032,7 @@ func runEngine(conn net.Conn) int {
 			if previous == nil {
 				previous = &firewallConfig{}
 			}
+			reportSelectedPatterns(previous, log)
 			emitGlobalOptionsSysctlDefaults(eb, previous.RawData, true, log)
 			loadErr := loadPreviousBackend()
 			tablesErr := reader.rollbackAndRestoreSnapshot(context.Background(), previous, snap)

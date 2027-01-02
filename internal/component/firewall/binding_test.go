@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -14,6 +15,7 @@ import (
 	"github.com/ze-software/ze/internal/component/iface"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/report"
+	"github.com/ze-software/ze/internal/core/slogutil"
 	sdk "github.com/ze-software/ze/pkg/plugin/sdk"
 )
 
@@ -646,4 +648,42 @@ func TestPatternOverASelectedInterfaceIsRefused(t *testing.T) {
 	for _, pattern := range []string{"ppp*", "l2tp*", "lab*", "uplink"} {
 		assert.NoError(t, verify("input-interface", pattern), pattern)
 	}
+}
+
+// VALIDATES: a start with a pattern that a commit refuses loads every rule, and an operator
+// sees the rule, the interface and the fix. The finding goes with the next configuration.
+// PREVENTS: a router that starts with no firewall at all for one rule that matches nothing.
+func TestStartReportsAPatternOverASelectedInterface(t *testing.T) {
+	applied := installReadbackBackend(t, backendKernel)
+	start := func(pattern string) {
+		t.Helper()
+		var active atomic.Pointer[firewallConfig]
+		require.NoError(t, configureAtStart([]sdk.ConfigSection{
+			{Root: configRootInterface, Data: `{"interface":{"backend":"kernel","ethernet":{"uplink":{"mac":{"match":"a0:36:9f:12:34:56"}}}}}`},
+			{Root: ConfigRoot, Data: `{"firewall":{"backend":"kernel","table":{"web":{"family":"inet","chain":{"fwd":{"type":"filter","hook":"forward","priority":"0","policy":"drop","term":{"t":{"when":{"input-interface":"` +
+				pattern + `"},"then":{"drop":{}}}}}}}}}}`},
+		}, &active, nil, slogutil.DiscardLogger()))
+	}
+	finding := func() *report.Issue {
+		issues := report.Warnings()
+		for i := range issues {
+			if issues[i].Code == codeDoctorFirewallInterfacePattern {
+				return &issues[i]
+			}
+		}
+		return nil
+	}
+	t.Cleanup(func() {
+		report.ClearWarning(reportSourceFirewall, codeDoctorFirewallInterfacePattern, patternSubject)
+	})
+
+	start("up*")
+	require.Len(t, *applied, 1, "the start loads the table")
+	found := finding()
+	require.NotNil(t, found)
+	assert.Contains(t, found.Message, "uplink")
+	assert.Contains(t, found.Fix, "set policy interface-group up-interfaces interface [ uplink ]")
+
+	start("ppp*")
+	assert.Nil(t, finding())
 }

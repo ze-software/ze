@@ -11,6 +11,7 @@ const (
 	codeDoctorFirewallClose             = "doctor-firewall-close"
 	codeDoctorFirewallContributedTables = "doctor-firewall-contributed-tables"
 	codeDoctorFirewallInterfaceDevice   = "doctor-firewall-interface-device"
+	codeDoctorFirewallInterfacePattern  = "doctor-firewall-interface-pattern"
 	codeDoctorFirewallLateRefusal       = "doctor-firewall-late-refusal"
 	codeDoctorFirewallSetOverlap        = "doctor-firewall-set-overlap"
 	codeSourcedGroupPending             = "doctor-firewall-sourced-group-pending"
@@ -72,6 +73,15 @@ var doctorDiagnosticCodes = []diagnostic.CodeMeta{
 			"Ze asks again at each load of the rules and every 5 seconds between them, and loads the rules when the device is another one. " +
 			"The finding clears when Ze finds the device, or when no rule names the interface.",
 		Examples: []string{exampleShowWarnings, "ze show interface scan", contributionInspect, "ze show diagnostic " + codeDoctorFirewallInterfaceDevice},
+	},
+	{
+		Code:  codeDoctorFirewallInterfacePattern,
+		Title: "A firewall rule names interfaces by a pattern that matches none of their packets",
+		Description: "Ze started with a rule on a pattern such as `up*` that fits the name of an interface with a `mac match` or an `os-name`. " +
+			"The kernel compares a pattern with its own names, so the rule takes no packet of that interface. A commit refuses such a rule, and a start loads it with the others. " +
+			"The finding names the rule, the interface and the commands that replace the pattern by an interface group. " +
+			"It clears when a commit takes the rule away.",
+		Examples: []string{exampleShowWarnings, contributionInspect, "ze show diagnostic " + codeDoctorFirewallInterfacePattern},
 	},
 	{
 		Code:  codeDoctorFirewallLateRefusal,
@@ -139,6 +149,9 @@ func init() {
 	}
 	if err := diagnostic.RegisterEventCode(diagnostic.EventCode{Code: codeDoctorFirewallInterfaceDevice}); err != nil {
 		panic("BUG: firewall: interface-device event code registration refused: " + err.Error())
+	}
+	if err := diagnostic.RegisterEventCode(diagnostic.EventCode{Code: codeDoctorFirewallInterfacePattern}); err != nil {
+		panic("BUG: firewall: interface-pattern event code registration refused: " + err.Error())
 	}
 	for _, event := range sourcedGroupEventCodes {
 		if err := diagnostic.RegisterEventCode(event); err != nil {

@@ -1,26 +1,35 @@
 // Design: docs/architecture/firewall/README.md -- a pattern over an interface that has a selector
-// Related: engine.go -- validateConfiguredFirewallTables, which calls refuseSelectedPatterns
+// Related: engine.go -- parseAndVerifyFirewallSections and configureAtStart, the check of a commit and of a start
 // Related: binding.go -- the devices of names, which a pattern does not get
 
 package firewall
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"log/slog"
 	"maps"
 	"slices"
 	"strings"
 
 	ni "github.com/ze-software/ze/internal/core/networkinstance"
 	"github.com/ze-software/ze/internal/core/opererr"
+	"github.com/ze-software/ze/internal/core/report"
 	"github.com/ze-software/ze/internal/core/textbuf"
 )
+
+// patternSubject is the subject of the finding: it is about the configuration as a whole.
+const patternSubject = "configuration"
 
 // refuseSelectedPatterns refuses a rule on a pattern such as "up*" that fits the name of an
 // interface with a mac match or an os-name. The kernel compares a pattern with its own names,
 // so the rule would match nothing of that interface. A pattern for the sessions that Ze names,
-// such as "ppp*", fits no such interface and passes.
+// such as "ppp*", fits no such interface and passes. VPP takes no pattern at all.
 func refuseSelectedPatterns(cfg *firewallConfig) error {
+	if cfg.Backend != backendKernel {
+		return nil
+	}
 	if cfg.RawData == "" {
 		return nil
 	}
@@ -83,4 +92,23 @@ func refuseSelectedPattern(leafPath, pattern, prefix string, fits []string) erro
 	fix := tb.Reset().Str("set policy interface-group ").Str(group).Str(" interface [ ").Str(names).
 		Str(" ], then set ").Str(leafPath).Str(" @").Str(group).String()
 	return opererr.New(problem, why, fix)
+}
+
+// reportSelectedPatterns says for a configuration that runs what refuseSelectedPatterns says
+// for a commit. A start MUST NOT refuse it: the router would be without every other rule. The
+// finding goes when a configuration without such a rule runs.
+func reportSelectedPatterns(cfg *firewallConfig, log *slog.Logger) {
+	err := refuseSelectedPatterns(cfg)
+	if err == nil {
+		report.ClearWarning(reportSourceFirewall, codeDoctorFirewallInterfacePattern, patternSubject)
+		return
+	}
+	fix := "ze config validate"
+	if refusal, ok := errors.AsType[*opererr.Error](err); ok {
+		fix = refusal.Fix()
+	}
+	log.Warn("firewall: a rule names interfaces by a pattern that matches none of their packets. The other rules are loaded",
+		"code", codeDoctorFirewallInterfacePattern, "error", err)
+	report.RaiseWarningFix(reportSourceFirewall, codeDoctorFirewallInterfacePattern, patternSubject,
+		err.Error(), fix)
 }

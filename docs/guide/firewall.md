@@ -930,7 +930,10 @@ interface in a group and name the group:
 set policy interface-group up-interfaces interface [ uplink ]
 set firewall table filter chain input term no-telnet when input-interface @up-interfaces
 ```
-<!-- source: internal/component/firewall/validate_interface_pattern.go -- refuseSelectedPatterns -->
+
+A start does not refuse it. Ze loads every rule, and `ze show warnings` has
+`doctor-firewall-interface-pattern` with the same commands.
+<!-- source: internal/component/firewall/validate_interface_pattern.go -- refuseSelectedPatterns, reportSelectedPatterns -->
 <!-- source: internal/component/l2tp/ppp/kernel/devppp_linux.go -- DevPPPSetup -->
 <!-- source: internal/plugins/firewall/nft/lower_linux.go -- lowerIfaceMatch -->
 

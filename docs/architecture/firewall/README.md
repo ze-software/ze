@@ -158,10 +158,10 @@ A flowtable also needs its device to exist, because Linux before v6.16 refuses i
 
 A member of a network instance is in the binding of a table only when a match of the table reads the members, so a change of its card writes no other table. VPP reads the members of every table.
 
-With the kernel backend, the check of a commit refuses a pattern that fits the name of an interface with a `mac match` or an `os-name`, or of its VLAN. The pattern would match no packet of it. The refusal gives the commands for an interface group.
+With the kernel backend, the check of a commit refuses a pattern that fits the name of an interface with a `mac match` or an `os-name`, or of its VLAN. The pattern would match no packet of it. The refusal gives the commands for an interface group. A start loads such a rule with the others and raises `doctor-firewall-interface-pattern`, because a router with no firewall is worse than a rule that matches nothing.
 <!-- source: internal/component/firewall/binding.go -- bindTables, resolveDevice, bindingEqual, Table.InterfaceDevice, Table.OnDevices, BoundDevice, AbsentDevice -->
 <!-- source: internal/component/firewall/binding_report.go -- deviceDoubts.report, doubtCause -->
-<!-- source: internal/component/firewall/validate_interface_pattern.go -- refuseSelectedPatterns -->
+<!-- source: internal/component/firewall/validate_interface_pattern.go -- refuseSelectedPatterns, reportSelectedPatterns -->
 <!-- source: internal/component/firewall/register_contribution.go -- parseContribution -->
 <!-- test: internal/component/firewall/binding_test.go TestTableIsBoundOnceForEachOwner, TestVPPIsAskedForEachInterface, TestInterfaceThatIsGoneLosesItsDevice, TestUnknownDeviceIsAFinding, TestEachCauseHasItsFix, TestFlowtableFollowsTheLifeOfADevice, TestDeviceBackWithItsIndexIsWritten, TestOnDevicesWritesEveryForm, TestBindingHasOneTimeBudget, TestPatternOverASelectedInterfaceIsRefused -->
 <!-- test: internal/component/firewall/plugins/irr/interface_leaves_test.go TestEveryFirewallLeafFollowsItsInterface -->

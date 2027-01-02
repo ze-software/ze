@@ -2481,6 +2481,11 @@ the rules asks, and so does the look that the firewall makes every 5 seconds. Th
 follows the cause. The finding clears when Ze finds the device, or when no rule names the
 interface.
 
+`doctor-firewall-interface-pattern` reports a rule on a pattern that a commit refuses and a
+start loads, because the pattern matches no packet of an interface with a `mac match` or an
+`os-name`. It clears when a configuration without such a rule runs.
+<!-- source: internal/component/firewall/validate_interface_pattern.go -- reportSelectedPatterns -->
+
 `doctor-firewall-reapply` also reports rules that the dataplane did not take when Ze loaded
 them again for the new device of an interface. Its subject is then the interface, and not
 `dataplane`. It clears at the next load that succeeds. After a plain refusal it also clears
