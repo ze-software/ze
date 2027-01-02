@@ -38,6 +38,7 @@ func init() {
 	leroot.RegisterShape(area, command.ShapeDoc)
 
 	// `./le commit create` judges what the commit adds and takes away.
+	// ze point: none -- metric naming policy is declared in docs/plugin-development/metrics.md rather than ai/rules/
 	changecheck.Register(changecheck.Check{Name: area + " check", Judge: judgeChange})
 }
 
