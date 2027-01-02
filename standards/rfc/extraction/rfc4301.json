@@ -4,9 +4,9 @@
   "register": "rfc2119",
   "source-path": "standards/rfc/full/rfc4301.txt",
   "source-sha": "263fd9a78175c888",
-  "signed-off": "2026-11-19",
+  "signed-off": "2027-01-02",
   "reviewer": "claude",
-  "resign-reason": "Re-walked 2026-11-19 for site 5.2:3 only: section 5.2 step 5, \"If an IPsec system receives an inbound packet on an SA and the packet's header fields are not consistent with the selectors for the SA, it MUST discard the packet.\", was mapped to RFC4301-5.2-2, whose row quotes the second sentence of step 4 and not this one, so the step 5 MUST had no row quoting it. The site now maps to a new declared row, RFC4301-5.2-11, and RFC4301-5.2-2, which no other site maps because step 4 carries no RFC 2119 keyword of its own (its MUST is the lead-in, site 5.2:1), is declared unsourced for section 5.2 beside the other step rows; every other site and section is unchanged. Previous re-walk, 2026-10-30, for site 4.4.1:10 only: the 2026-09-30 walk excluded it as feature-out-of-scope on the ground that ze does not decorrelate, but no owner decision declines decorrelation, and an unowned decline is a gap. The site maps to RFC4301-4.4.1-13, annotated {gap}.",
+  "resign-reason": "Re-walked 2027-01-02 for site 5.2:4 only: it was excluded as binds-another-role because Ze nests no SA, so that no packet of Ze's re-crosses the boundary. Ze forwards what a tunnel brings, also out of the WAN again, and section 5.2 names nested SAs with 'e.g.', as an example. The site maps to the new row RFC4301-5.2-12, annotated {gap}; every other site and section is unchanged. Previous re-walk, 2026-11-19, for site 5.2:3 only: section 5.2 step 5, \"If an IPsec system receives an inbound packet on an SA and the packet's header fields are not consistent with the selectors for the SA, it MUST discard the packet.\", was mapped to RFC4301-5.2-2, whose row quotes the second sentence of step 4 and not this one, so the step 5 MUST had no row quoting it. The site now maps to a new declared row, RFC4301-5.2-11, and RFC4301-5.2-2, which no other site maps because step 4 carries no RFC 2119 keyword of its own (its MUST is the lead-in, site 5.2:1), is declared unsourced for section 5.2 beside the other step rows; every other site and section is unchanged. Previous re-walk, 2026-10-30, for site 4.4.1:10 only: the 2026-09-30 walk excluded it as feature-out-of-scope on the ground that ze does not decorrelate, but no owner decision declines decorrelation, and an unowned decline is a gap. The site maps to RFC4301-4.4.1-13, annotated {gap}.",
   "sections": [
     {
       "id": "front",
@@ -823,9 +823,8 @@
     {
       "id": "5.2:4",
       "quote": "If so, then as with ALL outbound traffic that is to be bypassed, the packet MUST be matched against an SPD-O entry.",
-      "disposition": "excluded",
-      "excluded-kind": "binds-another-role",
-      "reason": "Conditional on nested-SA processing: the sentence binds only a packet the inbound forwarding function 'may cause ... to be sent (outbound) across the IPsec boundary for additional inbound IPsec processing, e.g., in support of nested SAs' (section 5.2). Ze fills no such role: it configures no nested SAs, neither in Go nor through XFRM bundles (the XFRM policy builder in internal/component/ike/dataplane/xfrm_linux.go writes one template for a PROTECT policy and none for BYPASS, so no policy chains a second SA), so no packet of Ze's re-crosses the boundary. Row RFC4301-5.2-5 retired 2026-09-29 (rfc/corrections/rfc4301.md, ruling R15). The SPD-O entry of a bypass entry is RFC4301-4.4.1-12."
+      "disposition": "mapped",
+      "mapped-to": "RFC4301-5.2-12"
     },
     {
       "id": "6:1",
