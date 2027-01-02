@@ -80,7 +80,11 @@ The long record of the old session, with every detail, is
    `commit-confirmed-returns-control.ci`. Tell session 14573 when it is in: it builds on it. Then
    `spec-ipsec-tunnel-traffic-never-in-clear` (approved; order of its phases 1, 4, 3), and last
    `spec-ipsec-refused-commits-keep-the-rules` (refused once, corrected, needs a new judge).
-8. **Smaller:** the Ubuntu guest of `./le test qemu vpp-unit` is red, because the stock kernel of
+8. **Two stale RFC verdicts:** RFC4301-5.2-1 and RFC4301-5.2-9, because ff99eabdd8 changed
+   `releaseSPD` (`internal/component/ike/engine/apply.go`). `./le rfc reseal` refuses them. An agent
+   that did not write the change audits both again with the skill `ze-rfc-audit`. Session 18937
+   found this and leaves both to this work.
+9. **Smaller:** the Ubuntu guest of `./le test qemu vpp-unit` is red, because the stock kernel of
    24.04 (6.8) cannot run VPP under Ze. `plan/release/validation/spec-vpp-direct-start-other-hosts.md`
    wants the newest kernel there. The help text of `vpp-unit` does not name the new guest. The
    fixes for the review of 12ea086003 were not reviewed again.
