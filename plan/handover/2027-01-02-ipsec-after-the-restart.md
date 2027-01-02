@@ -84,7 +84,16 @@ The long record of the old session, with every detail, is
    `releaseSPD` (`internal/component/ike/engine/apply.go`). `./le rfc reseal` refuses them. An agent
    that did not write the change audits both again with the skill `ze-rfc-audit`. Session 18937
    found this and leaves both to this work.
-9. **Smaller:** the Ubuntu guest of `./le test qemu vpp-unit` is red, because the stock kernel of
+9. **The nightly BGP scenario `l3vpn-pe-vpp-frr` is red** (run 53131353538 on bc78e9a42c, 1 January):
+   the Ze of the lab carries no VPP, says "bundle missing, leaving VPP stopped", and leaves the
+   `/usr/bin/vpp` of the image unused, as it should since 2db8b98f33. So the lab has to get a Ze that
+   carries Ze's own VPP. Nothing in `test/interop` or `internal/le/interoplab/bgp` changed since that
+   run. Start at `internal/le/interoplab/bgp/prepare_l3vpn_pe_vpp_frr.go` and
+   `test/interop/Dockerfile.ze`, and look how the VPP labs of `internal/le/test/deployment` get
+   theirs. Check also why the appliance build of the nightly found no bundle on its runner: that can
+   have the same cause, and nobody has looked. The log is `tmp/ci-triage/n53131353538.txt`. Reported
+   by the CI triage session (59534) at Thomas's request.
+10. **Smaller:** the Ubuntu guest of `./le test qemu vpp-unit` is red, because the stock kernel of
    24.04 (6.8) cannot run VPP under Ze. `plan/release/validation/spec-vpp-direct-start-other-hosts.md`
    wants the newest kernel there. The help text of `vpp-unit` does not name the new guest. The
    fixes for the review of 12ea086003 were not reviewed again.
