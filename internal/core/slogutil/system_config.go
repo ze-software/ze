@@ -213,6 +213,7 @@ func applyLogLevels(cfg *SystemLogConfig, warnWriter io.Writer) {
 		}
 		key := subsystemLevelKey(sub)
 		if !env.IsFromConfig(key) {
+			env.RemoveCrossLayerOverride(key, layerConfig)
 			continue
 		}
 		if err := env.Unset(key); err != nil {
@@ -310,24 +311,38 @@ func applyLogSetting(envKey, value string, isLevel, isFacility bool, warnWriter 
 	// Only a level is replaced by a later configuration. A facility belongs to
 	// the syslog outputs: its first value stays until a restart.
 	existing := env.Get(envKey)
-	if existing != "" && (!isLevel || !env.IsFromConfig(envKey)) {
-		if !strings.EqualFold(existing, value) {
-			winning := layerEnv
-			if env.HasCLI(envKey) {
-				winning = layerCLI
+	if keepExistingLogSetting(existing, isLevel, envKey) {
+		if strings.EqualFold(existing, value) {
+			if isLevel {
+				env.RemoveCrossLayerOverride(envKey, layerConfig)
 			}
-			env.RecordCrossLayerOverride(env.CrossLayerOverride{
-				Key:             envKey,
-				WinningLayer:    winning,
-				OverriddenLayer: layerConfig,
-				Value:           existing,
-			})
+			return
 		}
+		winning := layerEnv
+		if env.HasCLI(envKey) {
+			winning = layerCLI
+		}
+		env.RecordCrossLayerOverride(env.CrossLayerOverride{
+			Key:             envKey,
+			WinningLayer:    winning,
+			OverriddenLayer: layerConfig,
+			Value:           existing,
+		})
 		return
 	}
 	if err := env.SetFromConfig(envKey, value); err != nil {
 		writeWarn(warnWriter, "warning: cannot apply %s=%s: %v\n", envKey, value, err)
 	}
+}
+
+func keepExistingLogSetting(existing string, isLevel bool, envKey string) bool {
+	if existing == "" {
+		return false
+	}
+	if !isLevel {
+		return true
+	}
+	return !env.IsFromConfig(envKey)
 }
 
 // SystemLogEnvEntries returns the deterministic `"key=value"` env entries

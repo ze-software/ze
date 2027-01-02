@@ -158,3 +158,48 @@ func TestReloadedLevelLeavesTheOutputs(t *testing.T) {
 	assert.Equal(t, "local3", env.Get(envKeySyslogFacility))
 	assert.True(t, env.IsFromConfig(envKeySyslogFacility), "a Ze that replaces this one must not take it for the operator's")
 }
+
+// VALIDATES: repeated ApplySystemLogConfig and ApplySystemLogLevels calls when
+// CLI or env log settings override config keep at most one CrossLayerOverride
+// entry per overridden key, and clear stale config-overridden entries when a
+// reload reverts to the same value or removes a subsystem override.
+// PREVENTS: duplicate CrossLayerOverride entries accumulating on every accepted
+// configuration reload.
+func TestReloadedLevelDeduplicatesCrossLayerOverrides(t *testing.T) {
+	startLevelTest(t, "levels.sub")
+	t.Cleanup(env.ClearCLI)
+	env.ClearCLI()
+
+	t.Setenv(envKeyBaseLevel, "info")
+	env.ResetCache()
+	env.SetCLI("ze.log.levels.sub", "info")
+
+	ApplySystemLogConfig(levelsConfig("err", map[string]string{"levels.sub": "err"}))
+	ApplySystemLogLevels(levelsConfig("debug", map[string]string{"levels.sub": "debug"}))
+	ApplySystemLogLevels(levelsConfig("debug", map[string]string{"levels.sub": "debug"}))
+
+	want := []env.CrossLayerOverride{
+		{
+			Key:             envKeyBaseLevel,
+			WinningLayer:    layerEnv,
+			OverriddenLayer: layerConfig,
+			Value:           "info",
+		},
+		{
+			Key:             "ze.log.levels.sub",
+			WinningLayer:    layerCLI,
+			OverriddenLayer: layerConfig,
+			Value:           "info",
+		},
+	}
+	assert.Equal(t, want, env.CrossLayerOverrides())
+
+	// Reverting config to match env and removing the subsystem override clears
+	// both config-overridden records.
+	ApplySystemLogLevels(levelsConfig("info", nil))
+	assert.Empty(t, env.CrossLayerOverrides())
+
+	// A later conflicting reload records each key once again.
+	ApplySystemLogLevels(levelsConfig("debug", map[string]string{"levels.sub": "err"}))
+	assert.Equal(t, want, env.CrossLayerOverrides())
+}

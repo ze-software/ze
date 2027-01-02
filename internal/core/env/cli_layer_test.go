@@ -184,3 +184,80 @@ func TestCLIOverridesEnvAndPropagatesThroughShellSafe(t *testing.T) {
 		assert.NotContains(t, entry, "ZE_TEST_SECRET_VAL")
 	}
 }
+
+// VALIDATES: RecordCrossLayerOverride updates an existing entry in place when
+// called again for the same normalized key (including aliases and alternate
+// spellings), WinningLayer, and OverriddenLayer, preserving Secret redaction,
+// while keeping distinct layer pairs separate; RemoveCrossLayerOverride drops
+// only matching overriddenLayer entries.
+// PREVENTS: Duplicate CrossLayerOverride entries accumulating across config
+// reloads or stale config-overridden entries persisting after removal.
+func TestRecordCrossLayerOverrideDeduplicatesAndUpdatesInPlace(t *testing.T) {
+	t.Cleanup(ClearCLI)
+	ClearCLI()
+
+	RecordCrossLayerOverride(CrossLayerOverride{
+		Key:             "ze.test.alias.alt",
+		WinningLayer:    "env",
+		OverriddenLayer: "config",
+		Value:           "first",
+	})
+	RecordCrossLayerOverride(CrossLayerOverride{
+		Key:             "ze.test.alias.canonical",
+		WinningLayer:    "env",
+		OverriddenLayer: "config",
+		Value:           "second",
+	})
+	RecordCrossLayerOverride(CrossLayerOverride{
+		Key:             "ZE_TEST_ALIAS_ALT",
+		WinningLayer:    "cli",
+		OverriddenLayer: "env",
+		Value:           "from-cli",
+	})
+
+	overrides := CrossLayerOverrides()
+	require.Len(t, overrides, 2)
+	assert.Equal(t, CrossLayerOverride{
+		Key:             "ze.test.alias.canonical",
+		WinningLayer:    "env",
+		OverriddenLayer: "config",
+		Value:           "second",
+	}, overrides[0])
+	assert.Equal(t, CrossLayerOverride{
+		Key:             "ZE_TEST_ALIAS_ALT",
+		WinningLayer:    "cli",
+		OverriddenLayer: "env",
+		Value:           "from-cli",
+	}, overrides[1])
+
+	// Repeated recording of a Secret key keeps length unchanged and strips Value.
+	RecordCrossLayerOverride(CrossLayerOverride{
+		Key:             "ze.test.secret.val",
+		WinningLayer:    "cli",
+		OverriddenLayer: "env",
+		Value:           "secret-one",
+	})
+	RecordCrossLayerOverride(CrossLayerOverride{
+		Key:             "ZE_TEST_SECRET_VAL",
+		WinningLayer:    "cli",
+		OverriddenLayer: "env",
+		Value:           "secret-two",
+	})
+
+	overrides = CrossLayerOverrides()
+	require.Len(t, overrides, 3)
+	assert.Equal(t, CrossLayerOverride{
+		Key:             "ZE_TEST_SECRET_VAL",
+		WinningLayer:    "cli",
+		OverriddenLayer: "env",
+		Value:           "",
+		Secret:          true,
+	}, overrides[2])
+
+	// RemoveCrossLayerOverride removes only the matching overriddenLayer.
+	RemoveCrossLayerOverride("ze.test.alias.canonical", "config")
+	overrides = CrossLayerOverrides()
+	require.Len(t, overrides, 2)
+	assert.Equal(t, "ZE_TEST_ALIAS_ALT", overrides[0].Key)
+	assert.Equal(t, "env", overrides[0].OverriddenLayer)
+}

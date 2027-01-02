@@ -159,16 +159,72 @@ func CLIOverrideEntries() []RawEntry {
 
 // RecordCrossLayerOverride records a normal override where a higher-priority
 // layer replaced a value from a lower layer (CLI over env, CLI over config, or
-// env over config). Values for Secret keys are always stripped before storage.
+// env over config). Repeated recordings for the same normalized key,
+// WinningLayer, and OverriddenLayer update the existing entry in place. Values
+// for Secret keys are always stripped before storage.
 // Safe for concurrent use.
 func RecordCrossLayerOverride(o CrossLayerOverride) {
-	if o.Secret || IsSecret(o.Key) {
+	canonical, norm := crossLayerKey(o.Key)
+	if isCrossLayerSecret(o, canonical) {
 		o.Secret = true
 		o.Value = ""
 	}
 	crossLayerMu.Lock()
+	defer crossLayerMu.Unlock()
+	for i := range crossLayerOverrides {
+		if sameCrossLayerTarget(crossLayerOverrides[i], norm, o.WinningLayer, o.OverriddenLayer) {
+			crossLayerOverrides[i] = o
+			return
+		}
+	}
 	crossLayerOverrides = append(crossLayerOverrides, o)
-	crossLayerMu.Unlock()
+}
+
+// RemoveCrossLayerOverride removes any recorded cross-layer override matching
+// key (after alias and spelling normalization) and overriddenLayer.
+// Safe for concurrent use.
+func RemoveCrossLayerOverride(key, overriddenLayer string) {
+	_, norm := crossLayerKey(key)
+	crossLayerMu.Lock()
+	defer crossLayerMu.Unlock()
+	crossLayerOverrides = slices.DeleteFunc(crossLayerOverrides, func(o CrossLayerOverride) bool {
+		if o.OverriddenLayer != overriddenLayer {
+			return false
+		}
+		_, existingNorm := crossLayerKey(o.Key)
+		return existingNorm == norm
+	})
+}
+
+func crossLayerKey(key string) (canonical, norm string) {
+	canonical = resolveAlias(key)
+	norm = normalize(canonical)
+	if owner, ok := spellings[norm]; ok {
+		canonical = owner
+		norm = normalize(canonical)
+	}
+	return canonical, norm
+}
+
+func isCrossLayerSecret(o CrossLayerOverride, canonical string) bool {
+	if o.Secret {
+		return true
+	}
+	if IsSecret(o.Key) {
+		return true
+	}
+	return IsSecret(canonical)
+}
+
+func sameCrossLayerTarget(existing CrossLayerOverride, norm, winningLayer, overriddenLayer string) bool {
+	if existing.WinningLayer != winningLayer {
+		return false
+	}
+	if existing.OverriddenLayer != overriddenLayer {
+		return false
+	}
+	_, existingNorm := crossLayerKey(existing.Key)
+	return existingNorm == norm
 }
 
 // CrossLayerOverrides returns a snapshot copy of recorded cross-layer overrides.
