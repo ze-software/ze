@@ -88,6 +88,23 @@ type lspKey struct {
 	LSPID          uint16
 }
 
+// tunnelLSPKey identifies a tunnel LSP across merge-branch senders (RFC 4090 Section 7.1.1).
+type tunnelLSPKey struct {
+	TunnelEndpoint netip.Addr
+	TunnelID       uint16
+	ExtTunnelID    uint32
+	LSPID          uint16
+}
+
+func tunnelLSPKeyOf(k lspKey) tunnelLSPKey {
+	return tunnelLSPKey{
+		TunnelEndpoint: k.TunnelEndpoint,
+		TunnelID:       k.TunnelID,
+		ExtTunnelID:    k.ExtTunnelID,
+		LSPID:          k.LSPID,
+	}
+}
+
 func (k lspKey) String() string {
 	var buf []byte
 	buf = append(buf, k.TunnelEndpoint.String()...)
@@ -256,8 +273,9 @@ const labelImplicitNull = 3
 
 // lspTable manages all LSPs at this node. Thread-safe.
 type lspTable struct {
-	mu   sync.RWMutex
-	lsps map[lspKey]*LSP
+	mu       sync.RWMutex
+	lsps     map[lspKey]*LSP
+	byTunnel map[tunnelLSPKey]int
 
 	nextLabel uint32
 	freed     []uint32 // labels returned by ReleaseLabel, reused before nextLabel
@@ -267,6 +285,7 @@ type lspTable struct {
 func newLSPTable() *lspTable {
 	return &lspTable{
 		lsps:      make(map[lspKey]*LSP),
+		byTunnel:  make(map[tunnelLSPKey]int),
 		nextLabel: firstDynamicLabel,
 	}
 }
@@ -316,6 +335,13 @@ func (t *lspTable) hasRoom(key lspKey) bool {
 	return len(t.lsps) < receivedLSPsMax
 }
 
+// hasTunnel reports whether the table holds any LSP sharing key's tunnel and LSP ID.
+func (t *lspTable) hasTunnel(key lspKey) bool {
+	t.mu.RLock()
+	defer t.mu.RUnlock()
+	return t.byTunnel[tunnelLSPKeyOf(key)] > 0
+}
+
 // GetOrCreate returns the LSP for the given key, creating it if absent.
 func (t *lspTable) GetOrCreate(key lspKey) (*LSP, bool) {
 	t.mu.Lock()
@@ -330,6 +356,10 @@ func (t *lspTable) GetOrCreate(key lspKey) (*LSP, bool) {
 			LastChanged: now,
 		}
 		t.lsps[key] = lsp
+		if t.byTunnel == nil {
+			t.byTunnel = make(map[tunnelLSPKey]int)
+		}
+		t.byTunnel[tunnelLSPKeyOf(key)]++
 	}
 	return lsp, exists
 }
@@ -349,6 +379,11 @@ func (t *lspTable) Remove(key lspKey) *LSP {
 	lsp, ok := t.lsps[key]
 	if ok {
 		delete(t.lsps, key)
+		tk := tunnelLSPKeyOf(key)
+		t.byTunnel[tk]--
+		if t.byTunnel[tk] <= 0 {
+			delete(t.byTunnel, tk)
+		}
 	}
 	return lsp
 }

@@ -773,6 +773,24 @@ func (e *engine) refreshBackupForwarding(lsp *LSP, inner, pathMTU uint32) error 
 	return e.programBackupStack(in, imposedLabels(label, inner), hop, pathMTU)
 }
 
+// couldMergeBackupPath reports whether msg carries the shape of a facility-backup
+// branch PATH that may merge into an existing protected LSP without allocating a
+// new lspTable slot.
+func couldMergeBackupPath(src netip.Addr, msg *ParsedMessage) bool {
+	if msg.HasFastReroute {
+		return false
+	}
+	if msg.HasSessionAttr {
+		if msg.SessionAttr.Flags&SessAttrLocalProtection != 0 {
+			return false
+		}
+	}
+	if !msg.HasHop {
+		return false
+	}
+	return msg.Hop.NextHop == src
+}
+
 // mergeBackupPath joins a facility-backup sender to the protected downstream
 // PATH, retaining independent upstream refresh deadlines and RESV destinations.
 // RFC 4090 Section 7.1.1: the final PATH "MUST be that of the protected LSP".
@@ -791,8 +809,7 @@ func (e *engine) mergeBackupPath(src netip.Addr, msg *ParsedMessage, rem []eroHo
 		})
 		return false
 	}
-	if msg.HasFastReroute || msg.HasSessionAttr && msg.SessionAttr.Flags&SessAttrLocalProtection != 0 ||
-		!msg.HasHop || msg.Hop.NextHop != src {
+	if !couldMergeBackupPath(src, msg) {
 		return false
 	}
 	for _, lsp := range e.table.All() {

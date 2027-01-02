@@ -541,7 +541,11 @@ func (e *engine) handlePath(src netip.Addr, msg *ParsedMessage) {
 	// The LSPs this node holds keep their labels and their bandwidth. RFC 2205
 	// Appendix B, Error Code 22, "Traffic Control System error", tells the sender:
 	// its value is specific to the system, and RSVP does not read it.
-	if !e.table.hasRoom(keyFromMessage(msg)) {
+	// A facility-backup PATH merges into an existing protected LSP without
+	// allocating a new table slot (RFC 4090 Section 7.1.1).
+	key := keyFromMessage(msg)
+	mayMerge := couldMergeBackupPath(src, msg) && e.table.hasTunnel(key)
+	if !e.table.hasRoom(key) && !mayMerge {
 		e.noteLSPTableFull(src, msg)
 		e.sendPathErr(src, msg, ErrCodeTrafficControlSystem, 0)
 		return
@@ -572,6 +576,11 @@ func (e *engine) handlePath(src netip.Addr, msg *ParsedMessage) {
 		return
 	}
 	if e.mergeBackupPath(src, msg, selected.ERO) {
+		return
+	}
+	if !e.table.hasRoom(key) {
+		e.noteLSPTableFull(src, msg)
+		e.sendPathErr(src, msg, ErrCodeTrafficControlSystem, 0)
 		return
 	}
 	if !selected.Route.NextHop.IsValid() && e.isLocalAddress(msg.Session.TunnelEndpoint) {
