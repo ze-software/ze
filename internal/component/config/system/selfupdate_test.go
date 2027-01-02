@@ -25,6 +25,7 @@ import (
 
 	"github.com/ze-software/ze/internal/component/config/storage"
 	"github.com/ze-software/ze/internal/core/diagnostic"
+	"github.com/ze-software/ze/internal/core/env"
 	"github.com/ze-software/ze/internal/core/installlayout"
 	"github.com/ze-software/ze/internal/core/opererr"
 	"github.com/ze-software/ze/internal/core/report"
@@ -1865,6 +1866,11 @@ func TestUpdateInstallsVersionDirectory(t *testing.T) {
 	ts := newSignedTestServer(t, manifest, archiveBytes)
 
 	t.Setenv("ZE_VERSION", "26.01.41")
+	t.Cleanup(env.ResetCache)
+	t.Setenv("ze.log", "")
+	if err := env.SetFromConfig("ze.log", "err"); err != nil {
+		t.Fatal(err)
+	}
 
 	var gotRestartPath string
 	var gotRestartEnv []string
@@ -1940,6 +1946,9 @@ func TestUpdateInstallsVersionDirectory(t *testing.T) {
 	for _, entry := range gotRestartEnv {
 		if strings.HasPrefix(entry, envPrefixZeVersion) {
 			t.Errorf("restart environment still carries %q; ZE_VERSION must be stripped", entry)
+		}
+		if strings.HasPrefix(entry, "ze.log=") {
+			t.Errorf("restart environment carries %q, which the configuration wrote: the new Ze takes it for the operator's", entry)
 		}
 	}
 

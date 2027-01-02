@@ -105,7 +105,7 @@ func ApplyEnvConfig(configValues map[string]map[string]string) {
 			recordAndLogConfigOverride(p.envKey, winningLayer, existing, env.IsSecret(p.envKey))
 			continue
 		}
-		_ = env.Set(p.envKey, value)
+		_ = env.SetFromConfig(p.envKey, value)
 		applyEnvLogger().Debug("apply-env: set from config",
 			"key", p.envKey, "value", value, "section", p.section, "option", p.option)
 	}

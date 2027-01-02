@@ -482,6 +482,43 @@ func TestRelayStderrReportsAReadFailure(t *testing.T) {
 	}
 }
 
+// TestRelayFollowsTheConfiguredLevel writes one debug line before the relay
+// level of the configuration is in force and one after it, as a plugin that
+// starts ahead of the configuration does.
+//
+// VALIDATES: the relay judges each line by the level in force when it arrives.
+// PREVENTS: `system log relay debug` reaching a plugin only when it starts again.
+func TestRelayFollowsTheConfiguredLevel(t *testing.T) {
+	t.Cleanup(env.ResetCache)
+	t.Setenv("ze.log.relay", "")
+	env.ResetCache()
+	var out strings.Builder
+	captureRelay(t, &out)
+
+	read, write := io.Pipe()
+	done := make(chan struct{})
+	p := &Process{config: plugin.PluginConfig{Name: "test-plugin"}}
+	go func() {
+		defer close(done)
+		p.relayStderrFrom(read)
+	}()
+	// A pipe hands a write over whole, and the scanner asks for more only after
+	// it has relayed the line, so the empty line marks the first one as judged.
+	line := func(text string) {
+		_, err := io.WriteString(write, text+"\n")
+		require.NoError(t, err)
+	}
+	line(`time=2026-01-01 level=DEBUG msg="before the level"`)
+	line("")
+	require.NoError(t, env.SetFromConfig("ze.log.relay", "debug"))
+	line(`time=2026-01-01 level=DEBUG msg="after the level"`)
+	require.NoError(t, write.Close())
+	<-done
+
+	require.NotContains(t, out.String(), "before the level")
+	require.Contains(t, out.String(), "after the level")
+}
+
 // TestRelayStderrReportsAnOverLongLine covers the failure mode with no
 // underlying I/O error: one plugin log line above bufio.MaxScanTokenSize.
 func TestRelayStderrReportsAnOverLongLine(t *testing.T) {

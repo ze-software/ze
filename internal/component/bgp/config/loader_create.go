@@ -424,7 +424,8 @@ func createInstanceFileReloadFunc(store storage.Storage, cliPlugins []string, ra
 		if err != nil {
 			return nil, reactor.Globals{}, reactor.UpdateDelay{}, nil, fmt.Errorf("read config %s: %w", configPath, err)
 		}
-		loaded, err := config.LoadConfig(string(data), configPath, cliPlugins)
+		// Publishes nothing, as in createReloadFunc.
+		loaded, err := config.ReadCandidateConfig(string(data), configPath, cliPlugins)
 		if err != nil {
 			return nil, reactor.Globals{}, reactor.UpdateDelay{}, nil, fmt.Errorf("parse config: %w", err)
 		}
@@ -495,8 +496,9 @@ func createReloadFunc(store storage.Storage, cliPlugins []string, ran func() boo
 		}
 
 		// Use the daemon loader so hierarchical and set-format candidates take
-		// the same path. The web editor stages set commands.
-		loaded, err := config.LoadConfig(string(data), configPath, cliPlugins)
+		// the same path. The web editor stages set commands. It publishes
+		// nothing: this also runs while the candidate is only being verified.
+		loaded, err := config.ReadCandidateConfig(string(data), configPath, cliPlugins)
 		if err != nil {
 			return nil, reactor.Globals{}, nil, fmt.Errorf("parse config: %w", err)
 		}

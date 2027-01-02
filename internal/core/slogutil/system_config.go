@@ -172,17 +172,74 @@ func ApplySystemLogConfig(cfg *SystemLogConfig) {
 	applySystemLogConfigTo(cfg, os.Stderr)
 }
 
+// applyLogConfigMu serializes the writers of activeLogConfig that derive the
+// next value from the current one. Readers load the pointer without it.
+var applyLogConfigMu sync.Mutex
+
+// ApplySystemLogLevels puts the levels of cfg in force in the running process:
+// the base level, the relay level and the level of each subsystem. A level that
+// cfg no longer holds returns to the default. A level given on the command line
+// or in the environment wins, and so does one set by SetLevel.
+//
+// It leaves the outputs (streams, buffer, syslog targets and facilities) as
+// ApplySystemLogConfig opened them at start: those change at a restart.
+// Safe for concurrent use.
+func ApplySystemLogLevels(cfg *SystemLogConfig) {
+	normalized := normalizeSystemLogConfig(cfg)
+
+	applyLogConfigMu.Lock()
+	defer applyLogConfigMu.Unlock()
+
+	applyLogLevels(&normalized, os.Stderr)
+
+	active := ActiveSystemLogConfig()
+	active.Level = normalized.Level
+	active.Relay = normalized.Relay
+	active.Subsystems = normalized.Subsystems
+	activeLogConfig.Store(&active)
+
+	refreshRegisteredLevels()
+}
+
+// applyLogLevels writes the levels of cfg to the environment, where getLogEnv
+// reads them, and removes the level of each subsystem that the active
+// configuration set and cfg does not. The caller MUST hold applyLogConfigMu,
+// and MUST store the levels of cfg in activeLogConfig afterwards.
+func applyLogLevels(cfg *SystemLogConfig, warnWriter io.Writer) {
+	active := ActiveSystemLogConfig()
+	for _, sub := range slices.Sorted(maps.Keys(active.Subsystems)) {
+		if _, kept := cfg.Subsystems[sub]; kept {
+			continue
+		}
+		key := subsystemLevelKey(sub)
+		if !env.IsFromConfig(key) {
+			continue
+		}
+		if err := env.Unset(key); err != nil {
+			writeWarn(warnWriter, "warning: cannot remove log level %s: %v\n", key, err)
+		}
+	}
+
+	applyLogSetting(envKeyBaseLevel, cfg.Level, true, false, warnWriter)
+	applyLogSetting("ze.log.relay", cfg.Relay, true, false, warnWriter)
+	for _, sub := range slices.Sorted(maps.Keys(cfg.Subsystems)) {
+		applyLogSetting(subsystemLevelKey(sub), cfg.Subsystems[sub], true, false, warnWriter)
+	}
+}
+
+// subsystemLevelKey returns the environment key that holds the level of sub.
+func subsystemLevelKey(sub string) string {
+	var tb textbuf.Buffer
+	return tb.Str("ze.log.").Str(sub).String()
+}
+
 func applySystemLogConfigTo(cfg *SystemLogConfig, warnWriter io.Writer) {
 	normalized := normalizeSystemLogConfig(cfg)
 
-	applyLogSetting(envKeyBaseLevel, normalized.Level, true, false, warnWriter)
-	applyLogSetting("ze.log.relay", normalized.Relay, true, false, warnWriter)
+	applyLogConfigMu.Lock()
+	defer applyLogConfigMu.Unlock()
 
-	for _, sub := range slices.Sorted(maps.Keys(normalized.Subsystems)) {
-		var tb textbuf.Buffer
-		key := tb.Str("ze.log.").Str(sub).String()
-		applyLogSetting(key, normalized.Subsystems[sub], true, false, warnWriter)
-	}
+	applyLogLevels(&normalized, warnWriter)
 
 	applyLogSetting(envKeySyslogFacility, normalized.Syslog.Facility, false, true, warnWriter)
 	for _, sub := range slices.Sorted(maps.Keys(normalized.Syslog.Subsystems)) {
@@ -250,7 +307,10 @@ func applyLogSetting(envKey, value string, isLevel, isFacility bool, warnWriter 
 			return
 		}
 	}
-	if existing := env.Get(envKey); existing != "" {
+	// Only a level is replaced by a later configuration. A facility belongs to
+	// the syslog outputs: its first value stays until a restart.
+	existing := env.Get(envKey)
+	if existing != "" && (!isLevel || !env.IsFromConfig(envKey)) {
 		if !strings.EqualFold(existing, value) {
 			winning := layerEnv
 			if env.HasCLI(envKey) {
@@ -265,7 +325,9 @@ func applyLogSetting(envKey, value string, isLevel, isFacility bool, warnWriter 
 		}
 		return
 	}
-	_ = env.Set(envKey, value)
+	if err := env.SetFromConfig(envKey, value); err != nil {
+		writeWarn(warnWriter, "warning: cannot apply %s=%s: %v\n", envKey, value, err)
+	}
 }
 
 // SystemLogEnvEntries returns the deterministic `"key=value"` env entries

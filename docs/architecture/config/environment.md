@@ -542,6 +542,12 @@ test fixtures use it to find the store root a daemon they start will open.
 <!-- source: internal/core/env/env.go -- LookupIn, effectiveValues -->
 `Set()` removes other spellings of the canonical key and publishes one canonical
 OS entry, so a cache reset or a child process sees the value just written.
+`SetFromConfig()` does the same for a value of the configuration file and records
+that origin, which `IsFromConfig()` answers until another `Set()`, `Unset()` or
+`ResetCache()`. Log levels use it: a later commit replaces the level an earlier
+configuration wrote, and never one the operator gave.
+<!-- source: internal/core/env/env.go -- SetFromConfig, IsFromConfig -->
+<!-- source: internal/core/slogutil/system_config.go -- applyLogSetting -->
 `ResetCache()` rereads the environment; it does not remove inherited values.
 Tests that use `t.Setenv` directly MUST remove every conflicting spelling before
 setting an alias-only fixture and resetting the cache. Setting a dotted key to

@@ -558,7 +558,7 @@ func (su *selfUpdater) restart() error {
 	if err != nil {
 		return err
 	}
-	return su.restartFunc(launcherPath, envWithoutVersion(os.Environ()))
+	return su.restartFunc(launcherPath, envWithoutVersion(env.EnvironWithoutConfig()))
 }
 
 func (su *selfUpdater) handleRestart(ctx context.Context, newVer string) {

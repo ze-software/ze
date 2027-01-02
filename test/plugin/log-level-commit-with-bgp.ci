@@ -1,0 +1,70 @@
+# Test: a commit that changes the log level changes it in the running daemon with BGP
+# Question: docs/guide/logging.md promises that a reload updates the log levels at once. Does it?
+# VALIDATES: after `commit now`, `show log levels` has the new level without a restart.
+# PREVENTS: a level that only a restart applies, while the commit is accepted in silence.
+option=storage:value=disk
+option=timeout:value=90s
+
+tmpfs=log-level-commit-with-bgp.conf:terminator=EOF_CONF
+system {
+    authentication {
+        user admin {
+            password "$2a$04$UlwuiuH82Unfsq.XEMPGJeDkXwbm3KW.nvVaVXOd/JeFK8VjMjrQO"
+        }
+    }
+}
+
+environment {
+    ssh {
+        enabled true
+        server main {
+            ip 127.0.0.1;
+            port $PORT2;
+        }
+    }
+}
+
+bgp {
+    filter {
+        import { final accept; }
+        export { final accept; }
+    }
+    router-id 1.2.3.4
+    session {
+        asn {
+            local 65000
+        }
+    }
+    peer peer1 {
+        connection {
+            remote {
+                ip 127.0.0.2
+            }
+            local {
+                ip 127.0.0.1
+                accept false
+            }
+        }
+        session {
+            asn {
+                remote 65001
+            }
+        }
+    }
+}
+EOF_CONF
+
+tmpfs=log-level-commit-with-bgp.script:terminator=EOF_SCRIPT
+cli show log levels
+has warn
+lacks debug
+send set system log level debug
+send commit now
+wait Session committed:
+cli show log levels
+has debug
+EOF_SCRIPT
+
+cmd=foreground:seq=1:exec=ze start log-level-commit-with-bgp.conf:timeout=90s
+cmd=foreground:seq=2:exec=le test fixture plugin/session-editor $PORT2 log-level-commit-with-bgp.conf log-level-commit-with-bgp.script:timeout=90s
+expect=exit:code=0

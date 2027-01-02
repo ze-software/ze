@@ -1003,7 +1003,9 @@ func TestLazyLoggerCachesResult(t *testing.T) {
 func TestLazyLoggerConfigFileIntegration(t *testing.T) {
 	resetEnvCache(t)
 	t.Cleanup(ResetSystemLogConfig)
-	// Clear env var
+	// Clear env vars: a base level that another test left in the environment
+	// reads as the operator's, which wins over the configuration.
+	t.Setenv("ze.log", "")
 	t.Setenv("ze.log.integrated", "")
 
 	// Simulate config loading: first declare lazy logger, then apply config

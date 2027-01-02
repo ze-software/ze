@@ -81,6 +81,18 @@ level. The daemon reads the active configuration and any rollback candidates
 without publishing these settings, then applies the accepted configuration's
 settings. Read-only callers such as `ze doctor` and candidate validation also
 leave the process's environment untouched.
+
+A reload publishes in two steps. The hub's loader (`config.LoadReloadConfig`)
+plumbs the `environment/` leaves that have no value yet. Once the whole reload is
+accepted, the hub calls `config.PublishLogLevels`, which puts the levels of
+`system { log { ... } }` in force and leaves its outputs to a restart. So a
+refused commit leaves no level behind, but an `environment/` leaf that it sets for
+the first time stays in the process. The BGP loaders read the same candidate for
+their peers through `config.ReadCandidateConfig`, which lays the
+`ze.<config-path>` overrides over the tree and publishes nothing.
+<!-- source: internal/component/config/loader.go -- LoadReloadConfig, PublishLogLevels, ReadCandidateConfig -->
+<!-- source: cmd/ze/hub/main_reload.go -- runReloadContext -->
+<!-- source: internal/component/bgp/config/loader_create.go -- createReloadFunc, createInstanceFileReloadFunc -->
 <!-- source: internal/component/config/apply_env.go -- ApplyEnvConfig, envPlumbingTable -->
 <!-- source: internal/component/config/system_log.go -- ExtractSystemLogConfig -->
 <!-- source: internal/core/slogutil/system_config.go -- ApplySystemLogConfig -->

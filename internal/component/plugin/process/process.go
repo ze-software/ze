@@ -1547,14 +1547,15 @@ func drainStderrRelay(relayDone <-chan struct{}, read *stderrRelayReader) {
 // default WARN filter -- see known-failures entry "SDK NewFromTLSEnv missing
 // initCallbackDefaults" for the bug this masked.
 func (p *Process) relayStderrFrom(stderr io.Reader) {
-	// Get configured relay level
-	relayLevel, enabled := slogutil.RelayLevel()
 	var inPanic bool
 	scanner := bufio.NewScanner(stderr)
 	for scanner.Scan() {
 		line := scanner.Text()
 		p.captureTerminalStderr(line)
 		p.stderrTail.Add(line)
+		// Read for each line: a plugin starts before the configuration is in
+		// force, and a commit changes the level while the plugin runs.
+		relayLevel, enabled := slogutil.RelayLevel()
 		if !enabled {
 			continue
 		}
@@ -1587,7 +1588,7 @@ func (p *Process) relayStderrFrom(stderr io.Reader) {
 	// A relay that stopped says so.
 	err := scanner.Err()
 	p.noteTerminalStderrFailure(err)
-	if !enabled {
+	if _, enabled := slogutil.RelayLevel(); !enabled {
 		return // Disabled relay keeps ordinary plugins' prior discard behavior.
 	}
 	if errors.Is(err, os.ErrDeadlineExceeded) {

@@ -69,9 +69,10 @@ func LoadConfig(input, configPath string, cliPlugins []string) (*LoadConfigResul
 }
 
 // LoadReloadConfig keeps an accepted verifier when the same plaintext input
-// still occupies the same credential path in the daemon's source. It leaves
-// running syslog outputs untouched until restart while recording the file's
-// pre-override `system { log { ... } }` on the returned tree.
+// still occupies the same credential path in the daemon's source. It applies
+// nothing of `system { log { ... } }`, whose pre-override form it records on the
+// returned tree: the caller puts the levels in force with PublishLogLevels once
+// the reload is accepted, and the outputs wait for a restart.
 //
 // Reload also refuses listener port conflicts, including addresses opened by a
 // service enabled with an empty server list (AC-25); startup keeps empty-list
@@ -134,6 +135,16 @@ func ReadConfig(input, configPath string, cliPlugins []string) (*LoadConfigResul
 	return loadConfig(input, configPath, cliPlugins, nil, false, generatePasswordHash)
 }
 
+// ReadCandidateConfig answers the tree a reload applies for input, overrides of
+// the configuration path included (ApplyConfigPathOverrides), and publishes
+// nothing of it. ReadConfig leaves those overrides out, and LoadConfig puts the
+// settings of the file in force. A component that builds its own part of a
+// reload from the candidate calls it: the candidate can still be refused, and
+// the hub publishes for the whole reload.
+func ReadCandidateConfig(input, configPath string, cliPlugins []string) (*LoadConfigResult, error) {
+	return loadConfig(input, configPath, cliPlugins, func(*Tree) {}, false, generatePasswordHash)
+}
+
 // LoadRunningConfig reconstructs an already validated canonical running map and
 // resolves its plugins through the ordinary loader finalizer. It MUST NOT parse
 // file bytes, publish environment settings or hash canonical credentials again.
@@ -161,7 +172,8 @@ func LoadRunningConfig(running map[string]any, configPath string, cliPlugins []s
 
 // loadConfig is the shared parser and finalizer for file configuration.
 // publish is called with the validated tree at the point where refusal by the
-// validators is no longer possible; nil publishes nothing, which is
+// validators is no longer possible, and after the overrides of the
+// configuration path are laid over the tree; nil does neither, which is
 // ReadConfig's whole difference. When startMode is true, failures scoped to a
 // registered block drop that block from the in-memory tree, or keep it there when
 // it is a closed block, instead of refusing the whole load.
@@ -369,9 +381,20 @@ func PublishEnvironment(tree *Tree) {
 	ApplyEnvConfig(envValues)
 }
 
-// publishReloadEnvironment applies environment-block settings during reload
-// without replacing live syslog outputs (which stay on their boot connections
-// until restart, reported via doctor-log-syslog-restart).
+// PublishLogLevels puts the levels of the tree's `system { log { ... } }` in
+// force in this process. The caller MUST be the reload that accepted tree, after
+// nothing can refuse it any more, so a refused commit leaves no level behind. The
+// outputs of the block stay as the start opened them until a restart
+// (doctor-log-syslog-restart reports a difference).
+func PublishLogLevels(tree *Tree) {
+	sysLog := ExtractSystemLogConfig(tree)
+	slogutil.ApplySystemLogLevels(&sysLog)
+}
+
+// publishReloadEnvironment applies environment-block settings during reload.
+// It applies nothing of `system { log { ... } }`: PublishLogLevels puts the
+// levels in force once the reload is accepted, and the outputs wait for a
+// restart.
 func publishReloadEnvironment(tree *Tree) {
 	envValues := ExtractEnvironment(tree)
 	ApplyEnvConfig(envValues)

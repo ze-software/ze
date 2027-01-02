@@ -21,7 +21,7 @@ const baseLogLevelKey = "ze.log"
 // puts back whatever it found when the test ends.
 //
 // A config whose system log block names a level publishes it process-wide
-// (env.Set of ze.log, written only while the key is unset), so a test that
+// (ze.log, unless the environment the test started with sets it), so a test that
 // loads such a config leaks the level into every test that runs after it, and
 // a test that asserts the block was not applied needs the key unset to prove
 // anything. Every spelling env treats as the same key (case, dot or

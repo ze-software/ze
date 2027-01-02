@@ -160,6 +160,9 @@ each layer:
 3. Config file `system { log { subsystem { bgp.peer debug; } } }`, then `system { log { level warn; } }`
 4. Default: `warn`
 
+So `ze --log debug start` wins over every level in the config file, the level of
+a subsystem included.
+
 Normal cross-layer overrides (`CLI > env`, `CLI > config`, `env > config`) log
 an informational `INFO` line and raise no warning. At runtime, `request log
 level <subsystem> <level>` overrides the resolved level for that subsystem
@@ -250,9 +253,22 @@ source, Ze opens no network socket and writes to stderr.
 ### Restart Required for `system log` Output Changes (`doctor-log-syslog-restart`)
 
 The running daemon and its forked plugins keep the `system log` outputs (syslog
-collectors, local sockets, streams, and buffer settings) they opened at launch
-until Ze restarts; a live reload updates log levels and environment values
-without re-opening syslog sockets or replacing forked-plugin log destinations.
+collectors, local sockets, streams, facilities, and buffer settings) they opened
+at launch until Ze restarts.
+
+Log levels need no restart. Once a commit or a reload is accepted, its base level
+and the level of each subsystem are in force in the daemon, and a level that it
+deleted returns to the default. A refused commit changes no level. A level given
+on the command line, in the environment or with `request log level` still wins
+([Priority Order](#priority-order)). The `relay` level follows a commit too. A
+plugin that runs as its own process reads its own levels when it starts.
+
+A setting of the `environment` block that Ze holds as an environment variable
+keeps the value Ze already runs with until Ze restarts. One that had no value is
+taken at the first commit or reload that sets it.
+<!-- source: internal/core/slogutil/system_config.go -- ApplySystemLogLevels, applyLogLevels -->
+<!-- source: internal/component/config/loader.go -- PublishLogLevels, publishReloadEnvironment -->
+<!-- source: internal/component/config/apply_env.go -- ApplyEnvConfig -->
 
 After each accepted reload, Ze compares the boot-time active `system log`
 outputs against the newly committed configuration:

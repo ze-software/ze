@@ -231,10 +231,23 @@ var runtimeLevelOverrides sync.Map // map[string]slog.Level
 // filterRegistry tracks subsystem names to their *filterHandler for runtime filter changes.
 var filterRegistry sync.Map // map[string]*filterHandler
 
-// getLogEnv returns the log level for a subsystem using hierarchical lookup.
-// Walks from most specific to least specific: ze.log.bgp.fsm → ze.log.bgp → ze.log
+// getLogEnv returns the log level for a subsystem. The command line wins over
+// the environment, and the environment over the configuration. Within each of
+// them the most specific key wins: ze.log.bgp.fsm, then ze.log.bgp, then ze.log.
 // At each level, checks dot, lowercase underscore, and uppercase underscore notation.
 func getLogEnv(subsystem string) string {
+	if v := lookupLogLevel(subsystem, env.HasCLI); v != "" {
+		return v
+	}
+	if v := lookupLogLevel(subsystem, func(key string) bool { return !env.IsFromConfig(key) }); v != "" {
+		return v
+	}
+	return lookupLogLevel(subsystem, func(string) bool { return true })
+}
+
+// lookupLogLevel returns the level of the most specific key of subsystem that
+// holds one and that accept takes.
+func lookupLogLevel(subsystem string, accept func(key string) bool) string {
 	// Build path segments: ["bgp", "fsm"] for "bgp.fsm"
 	parts := strings.Split(subsystem, ".")
 
@@ -248,7 +261,7 @@ func getLogEnv(subsystem string) string {
 			key = tb.Str("ze.log.").Join(parts[:i], ".").String()
 		}
 
-		if v := env.Get(key); v != "" {
+		if v := env.Get(key); v != "" && accept(key) {
 			return v
 		}
 	}

@@ -1562,6 +1562,9 @@ func runReloadContext(ctx context.Context, source reloadSource, s *pluginserver.
 			reconcileDaemonUser(parsedTree)
 		}
 		runningconfig.ClearStartOmission()
+		if parsedTree != nil {
+			zeconfig.PublishLogLevels(parsedTree)
+		}
 		reconcileLogSyslogRestartFromTree(parsedTree, slogutil.Logger("daemon.reload"))
 		storeAcceptedConfigTree(parsedTree)
 		if owner := activeClientOwner.Load(); owner != nil {

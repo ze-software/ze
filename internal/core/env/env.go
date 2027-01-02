@@ -60,6 +60,10 @@ var (
 	cacheMu   sync.RWMutex
 )
 
+// fromConfig holds the normalized keys whose cached value SetFromConfig wrote.
+// Bounded by the keys a configuration can set. Protected by cacheMu.
+var fromConfig = make(map[string]bool)
+
 // separators rewrites each character this package reads as a key separator to
 // the underscore. The hyphen is one because a shell identifier holds neither a
 // dot nor a hyphen: dash drops every inherited variable whose name is not an
@@ -427,6 +431,42 @@ func lookupCacheLocked(canonical, rawKey string) (string, bool) {
 // removed so a cache reset and a child process read the same canonical value.
 // Aborts if the key was not registered via MustRegister (programming error).
 func Set(key, value string) error {
+	return set(key, value, false)
+}
+
+// SetFromConfig is Set for a value that came from the configuration file, and
+// it records that origin. The OS environment holds the value either way, so
+// without the record a later configuration cannot tell its own earlier value,
+// which it replaces, from one the operator gave, which wins over it.
+func SetFromConfig(key, value string) error {
+	return set(key, value, true)
+}
+
+// IsFromConfig reports whether the environment value of key is the one
+// SetFromConfig wrote last. A later Set, Unset or ResetCache ends that.
+// Safe for concurrent use.
+func IsFromConfig(key string) bool {
+	norm := normalize(resolveAlias(key))
+	cacheMu.RLock()
+	defer cacheMu.RUnlock()
+	return fromConfig[norm]
+}
+
+// EnvironWithoutConfig returns the OS environment of this process without the
+// values that SetFromConfig wrote. A process that replaces this one and reads
+// the configuration itself takes this: with those values it would hold them for
+// the operator's, and no later configuration could change them.
+// Safe for concurrent use.
+func EnvironWithoutConfig() []string {
+	cacheMu.RLock()
+	defer cacheMu.RUnlock()
+	return slices.DeleteFunc(os.Environ(), func(entry string) bool {
+		name, _, _ := strings.Cut(entry, "=")
+		return fromConfig[normalize(name)]
+	})
+}
+
+func set(key, value string, configured bool) error {
 	canonical := resolveAlias(key)
 	mustBeRegistered(canonical)
 	ensureCache()
@@ -448,6 +488,11 @@ func Set(key, value string) error {
 		}
 	}
 	cache[norm] = value
+	if configured {
+		fromConfig[norm] = true
+	} else {
+		delete(fromConfig, norm)
+	}
 	return nil
 }
 
@@ -480,6 +525,7 @@ func Unset(key string) error {
 	}
 	for norm := range norms {
 		delete(cache, norm)
+		delete(fromConfig, norm)
 	}
 	return firstErr
 }
@@ -567,6 +613,7 @@ func ResetCache() {
 	cacheOnce = sync.Once{}
 	cache = nil
 	secretCleared = make(map[string]bool)
+	fromConfig = make(map[string]bool)
 	cacheMu.Unlock()
 
 	deprecatedWarnedMu.Lock()
